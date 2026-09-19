@@ -1,0 +1,120 @@
+{{define "content"}}
+{{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+<article class="article">
+  <div class="article-register"><span>ENTRY / {{protocolID .Publication.Slug}}</span><span>SERIES / {{seriesLabel .Publication}}</span><span>ACCESS / {{.AccessLabel}}</span></div>
+  <header class="article-header">
+    <div class="story-meta"><span>{{.Publication.Kind}}</span><span>{{seriesLabel .Publication}}</span><span>{{readingTime .Publication}} min read</span><span>{{.AccessLabel}}</span></div>
+    <h1>{{.Publication.Title}}</h1><p class="article-dek">{{.Publication.Dek}}</p>
+    <div class="article-byline">{{range .Publication.Authors}}{{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="avatar avatar--large">{{initials .Name}}</span>{{end}}<div><p>By {{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p><time>Published {{date $.Publication.PublishedAt}}</time></div>{{end}}</div>
+  </header>
+  <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy"><b>{{.AccessLabel}}</b><span>{{.AccessExplanation}}</span>{{if .Publication.PublicAt}}{{if ne .ArticleAccess "public"}}<time>Public release: {{date .Publication.PublicAt}}</time>{{end}}{{end}}</aside>
+  {{if .OpenAccessCampaign}}
+  <section class="open-access-campaign open-access-campaign--{{.OpenAccessCampaign.State}}" id="fund-open-access" aria-labelledby="open-access-title">
+    <div class="open-access-campaign__signal" aria-hidden="true"><span>PUBLIC ACCESS</span><b>{{.OpenAccessCampaign.ProgressPercent}}%</b></div>
+    <div class="open-access-campaign__copy">
+      {{if eq .OpenAccessCampaign.State "funding"}}
+      <p class="eyebrow">Collective release</p><h2 id="open-access-title">Help open this reporting to everyone.</h2>
+      <p>Reader purchases count toward a permanent public release. Ten annual memberships, 1,000 {{formatUSD .OpenAccessCampaign.ArticlePriceCents}} article unlocks, or production cost plus 25% opens the full article—whichever target is highest.</p>
+      <div class="open-access-progress"><progress max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress><div><b>{{formatUSD .OpenAccessCampaign.FundedCents}} funded</b><span>{{formatUSD .OpenAccessCampaign.TargetCents}} target · {{formatUSD .OpenAccessCampaign.RemainingCents}} to go</span></div></div>
+      {{if .User}}
+        {{if .OpenAccessCheckout}}<form class="open-access-actions" method="post" action="/p/{{.Publication.Slug}}/open-access/checkout">
+          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
+          <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
+          <label class="open-access-credit"><input type="checkbox" name="public_attribution" value="yes"> Credit my Bitcoin++ profile if this article opens</label>
+          <div>
+            {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="article_unlock">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</button>{{end}}
+            {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="annual_membership">Join for a year · {{formatUSD 21000}}</button>{{end}}
+            <button class="button" name="kind" value="direct_funding">Make it free for everyone · {{formatUSD .OpenAccessCampaign.RemainingCents}}</button>
+          </div>
+        </form>{{else}}<p class="open-access-campaign__status">Checkout is awaiting the shared Bitcoin++ commerce connection.</p>{{end}}
+      {{else}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Sign in to contribute →</a>{{end}}
+      {{else}}
+      <p class="eyebrow">Target reached</p><h2 id="open-access-title">Readers opened this article for everyone.</h2>
+      <p>{{formatUSD .OpenAccessCampaign.FundedCents}} in memberships and article purchases crossed the {{formatUSD .OpenAccessCampaign.TargetCents}} release target. This article stays in the open archive.</p>
+      {{if .OpenAccessCampaign.NamedContributors}}<div class="open-access-contributors"><span>Public contributors</span>{{range .OpenAccessCampaign.NamedContributors}}{{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}} ↗</a>{{else}}<b>{{.Name}}</b>{{end}}{{end}}{{if .OpenAccessCampaign.AnonymousContributorCount}}<em>+ {{.OpenAccessCampaign.AnonymousContributorCount}} private</em>{{end}}</div>{{end}}
+      {{end}}
+    </div>
+  </section>
+  {{end}}
+  {{if .Publication.CoverURL}}<figure class="article-cover"><img src="{{.Publication.CoverURL}}" alt="{{.Publication.CoverAlt}}"><figcaption>Cover image / {{protocolID .Publication.Slug}}</figcaption></figure>{{end}}
+  <div class="article-body">
+    <div class="article-copy">
+      {{if .ArticlePreview}}
+      <div class="member-preview">
+        <div class="prose member-preview__body">{{safeHTML .Publication.HTML}}</div>
+        <section class="paywall paywall--preview">
+	          <p class="eyebrow">Preview complete / {{.PreviewBoundary}}</p>
+	          {{if eq .ArticleAccess "subscribers"}}
+	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
+	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{seriesLabel .Publication}} →</button></form>
+	          <a class="paywall-signin" href="/auth/login">Already subscribed? Sign in</a>
+	          {{else}}
+	          <h2>Keep reading past the member line.</h2><p>{{.AccessExplanation}}</p>
+	          {{if and .OpenAccessCheckout .User}}<form class="paywall-purchase" method="post" action="/p/{{.Publication.Slug}}/purchase"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}"><fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset><div class="paywall-actions"><button class="button button--secondary" type="submit">Unlock this article · {{formatUSD 210}}</button><a class="button" href="{{.MembershipURL}}">Become a member →</a></div></form>{{else}}<div class="paywall-actions">{{if and .OpenAccessCampaign .OpenAccessCheckout}}<a class="button button--secondary" href="#fund-open-access">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</a>{{else if .ArticlePurchaseURL}}<a class="button button--secondary" href="{{.ArticlePurchaseURL}}">Buy this article</a>{{end}}<a class="button" href="{{.MembershipURL}}">Become a member →</a></div>{{end}}
+	          {{if not .User}}<a class="paywall-signin" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Already a member? Sign in</a>{{end}}
+	          {{end}}
+        </section>
+      </div>
+      {{else}}
+      {{if .Publication.Media}}{{if eq .Publication.Kind "video"}}<video class="article-video" controls preload="metadata" poster="{{.Publication.CoverURL}}" src="{{.Publication.Media.URL}}"><a href="{{.Publication.Media.URL}}">Open the video</a></video>{{else}}<audio class="audio-player" controls preload="metadata" src="{{.Publication.Media.URL}}"></audio>{{end}}{{end}}
+      <div class="prose">{{safeHTML .Publication.HTML}}</div>
+      {{end}}
+      <footer class="article-footer"><div class="tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div><div class="share"><span>Share this story</span><button data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share ↗</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a></div></footer>
+      {{if and .TipsEnabled (not .ArticlePreview)}}
+      <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget">
+        <div class="article-support__intro">
+          <p class="eyebrow">Value for value</p>
+          <h2>Send some signal back.</h2>
+          <p>Tip this story over Lightning. Bitcoin++ records the support against this byline and verifies settlement before calling it paid.</p>
+          <p class="tip-provider" data-tip-provider>Checking for a WebLN wallet…</p>
+        </div>
+        <div class="tip-controls">
+          <div class="tip-amounts" role="group" aria-label="Tip amount in sats">
+            <button type="button" data-tip-amount="1000" aria-pressed="true"><b>1K</b><small>SATS</small></button>
+            <button type="button" data-tip-amount="5000" aria-pressed="false"><b>5K</b><small>SATS</small></button>
+            <button type="button" data-tip-amount="21000" aria-pressed="false"><b>21K</b><small>SATS</small></button>
+            <label><span>Custom</span><input data-tip-custom type="number" min="21" max="1000000" inputmode="numeric" placeholder="SATS" aria-label="Custom tip amount in sats"></label>
+          </div>
+          <button class="button tip-pay" type="button" data-tip-pay>⚡ Tip with Lightning</button>
+          <div class="tip-invoice" data-tip-invoice hidden>
+            <a class="button button--secondary" data-tip-wallet href="#">Open Lightning wallet</a>
+            <button class="tip-copy" type="button" data-tip-copy>Copy invoice</button>
+            <details><summary>Show invoice</summary><code data-tip-request></code></details>
+          </div>
+          <p class="tip-status" data-tip-status role="status" aria-live="polite"></p>
+        </div>
+      </section>
+	      {{end}}
+	    </div>
+	    <aside class="article-context" aria-label="People and links in this article">
+	      <p class="eyebrow">In this article</p>
+	      {{if .ContextLinks}}<div class="article-context__cards">
+	        {{range .ContextLinks}}<a class="article-context__card" href="{{.URL}}">
+	          {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{end}}
+	          <span>{{.Kind}}</span><b>{{.Title}}</b><p>{{.Description}}</p><em>Open on btcpp.dev ↗</em>
+	        </a>{{end}}
+	      </div>{{else}}<div class="article-context__people">
+	        {{range .Publication.Authors}}
+	        {{if .ProfileURL}}<a class="article-context__person" href="{{.ProfileURL}}">
+	          {{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="article-context__avatar" aria-hidden="true">{{initials .Name}}</span>{{end}}
+	          <span><b>{{.Name}}</b><small>Profile on btcpp.dev ↗</small></span>
+	        </a>{{else}}<div class="article-context__person">
+	          {{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="article-context__avatar" aria-hidden="true">{{initials .Name}}</span>{{end}}
+	          <span><b>{{.Name}}</b><small>Contributor</small></span>
+	        </div>{{end}}
+	        {{end}}
+	      </div>{{end}}
+	      <div class="article-context__links">
+	        <span>Related on bitcoin++</span>
+	        <a href="{{.BitcoinPlusPlusURL}}/events"><b>Talks &amp; workshops</b><em>Browse the archive ↗</em></a>
+	      </div>
+	      {{if .Publication.Tags}}<div class="article-context__topics"><span>Follow the thread</span><div>{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div></div>{{end}}
+	    </aside>
+	  </div>
+	  <footer class="article-integrity" aria-label="Canonical article source">
+	    <div><span>Canonical record</span><b>SHA-256</b><code>{{.MarkdownDigest}}</code></div>
+	    <a href="{{.MarkdownURL}}">View Markdown source <span>↗</span></a>
+	  </footer>
+</article>
+{{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><p class="eyebrow">Keep reading</p><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}</div></section>{{end}}
+{{end}}

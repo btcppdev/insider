@@ -1,0 +1,122 @@
+{{define "content"}}
+<section class="editor-shell">
+  <header class="editor-topbar"><a href="/studio">← Publications</a><div><span class="status-pill status-pill--{{.Publication.Status}}">{{.Publication.Status}}</span>{{if .Publication.ID}}<a href="/studio/articles/{{.Publication.ID}}/email" target="_blank">Email preview ↗</a>{{end}}</div></header>
+  {{if .Notice}}<div class="notice notice--editor" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
+  <form class="editor-form" method="post" action="{{if .Publication.ID}}/studio/articles/{{.Publication.ID}}{{else}}/studio/articles{{end}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="editor-canvas"><p class="eyebrow">{{if .Publication.ID}}Edit publication{{else}}New publication{{end}}</p><input class="title-input" aria-label="Title" name="title" value="{{.Publication.Title}}" placeholder="The story starts here" required><textarea class="dek-input" aria-label="Summary" name="dek" rows="2" placeholder="A sharp summary for the homepage and email…">{{.Publication.Dek}}</textarea>
+    <div class="automatic-byline"><span class="avatar">{{initials (index .Publication.Authors 0).Name}}</span><div><small>Automatic byline from btcpp.dev</small><b>{{(index .Publication.Authors 0).Name}}</b></div></div>
+    <div class="markdown-heading"><label class="field-label" for="markdown">Story <span>Markdown</span></label><div class="asset-controls"><button class="asset-button" type="button" data-preview-break data-testid="preview-break-button">Set preview end</button><button class="asset-button" type="button" data-x-embed data-testid="x-embed-button">Embed X post</button><button class="asset-button" type="button" data-youtube-embed data-testid="youtube-embed-button">Embed YouTube</button>{{if .AssetUploads}}<input class="sr-only" id="asset-upload" data-asset-input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.mp4,.m4v,.webm,.mov,.mp3,.m4a,.ogg,.oga,.wav,.pdf,.zip,.txt,.md"><button class="asset-button" type="button" data-asset-button data-testid="asset-upload-button">＋ Add files</button>{{end}}</div></div>
+    <div class="composer-tabs" role="tablist" aria-label="Story editor" data-composer-tabs hidden><button type="button" role="tab" id="composer-write" aria-selected="true" aria-controls="composer-write-panel" data-composer-write>Write</button><button type="button" role="tab" id="composer-preview-tab" aria-selected="false" aria-controls="composer-preview" tabindex="-1" data-composer-preview>Preview</button></div>
+    <div id="composer-write-panel" role="tabpanel" aria-labelledby="composer-write"><textarea class="markdown-input" id="markdown" name="markdown" rows="24" data-markdown-editor data-upload-limit="{{.AssetUploadLimit}}" required>{{.Publication.Markdown}}</textarea></div>
+    <div id="composer-preview" class="prose composer-preview" role="tabpanel" aria-labelledby="composer-preview-tab" tabindex="0" hidden></div>
+    <p class="asset-help">Set a preview end at the cursor for protected stories; without one, readers receive the safe first 15%. Paste an X/Twitter post or YouTube video URL to embed it with a readable email fallback.{{if .AssetUploads}} Images are embedded; uploaded video and audio get a player; documents become links. Choose files or drop them into the editor. Maximum {{.AssetUploadLimit}} per file.{{else}} File uploads need storage configuration.{{end}}</p><p class="asset-status" data-editor-status role="status" aria-live="polite"></p></div>
+	    <aside class="editor-settings"><h2>Publication settings</h2>
+	      <label>Type<select name="kind"><option value="article" {{if eq .Publication.Kind "article"}}selected{{end}}>Article</option><option value="post" {{if eq .Publication.Kind "post"}}selected{{end}}>Short post</option><option value="podcast" {{if eq .Publication.Kind "podcast"}}selected{{end}}>Podcast episode</option><option value="video" {{if eq .Publication.Kind "video"}}selected{{end}}>Video</option></select></label>
+	      <label>Series<select name="series"><option value="last-week-in-bitcoin" {{if eq .Publication.Series "last-week-in-bitcoin"}}selected{{end}}>Last Week in Bitcoin</option><option value="bitcoin-core" {{if eq .Publication.Series "bitcoin-core"}}selected{{end}}>This Week in Bitcoin Core</option><option value="deep-dives" {{if eq .Publication.Series "deep-dives"}}selected{{end}}>Deep dives</option><option value="interviews" {{if eq .Publication.Series "interviews"}}selected{{end}}>Interviews</option><option value="podcasts" {{if eq .Publication.Series "podcasts"}}selected{{end}}>Podcasts</option><option value="friday-show" {{if eq .Publication.Series "friday-show"}}selected{{end}}>Friday show</option></select></label>
+	      <label>Who can read?<select name="access"><option value="public" {{if eq .Publication.Access "public"}}selected{{end}}>Everyone — open web</option><option value="subscribers" {{if eq .Publication.Access "subscribers"}}selected{{end}}>Free email subscribers</option><option value="members" {{if eq .Publication.Access "members"}}selected{{end}}>Paid Insider members</option></select></label>
+	      <p class="access-policy"><b>Public</b> travels in full through RSS and Nostr. <b>Subscriber/member</b> sends only a safe preview publicly. Explain the editorial reason below; readers will see it at the access line.</p>
+	      <label>Why this access level?<textarea name="access_reason" rows="4" placeholder="Member support funds the original reporting and source review behind this investigation.">{{.Publication.AccessReason}}</textarea></label>
+	      <label>Open to everyone later<input type="datetime-local" name="public_at" value="{{datetimeLocal .Publication.PublicAt}}" data-schedule-time><small data-schedule-resolution>Optional for subscriber/member-first releases. Timezone: {{.EditorialTimezone}}.</small></label>
+	      <div class="paywall-review" data-paywall-review hidden>
+	        <p><b>Public-interest check</b> Breaking and security reporting should normally enter the open archive. To leave this story permanently member-only, record the exception explicitly.</p>
+	        <label class="checkbox-option"><input type="checkbox" name="permanent_paywall_acknowledged" value="yes" {{if .Publication.PermanentPaywallAcknowledged}}checked{{end}} data-paywall-acknowledgement> I confirm this story should remain permanently member-only.</label>
+	      </div>
+	      <label>URL slug<input name="slug" value="{{.Publication.Slug}}" placeholder="generated-from-title"></label><label>Topics<input name="tags" value="{{join .Publication.Tags ", "}}" placeholder="bitcoin core, wallets"></label><label>Cover image URL<input type="url" name="cover_url" value="{{.Publication.CoverURL}}" placeholder="https://…"></label><label>Cover alt text<input name="cover_alt" value="{{.Publication.CoverAlt}}" placeholder="Describe the image"></label><label>Publish schedule<input type="datetime-local" name="publish_at" value="{{datetimeLocal .Publication.PublishAt}}" data-schedule-time><small data-schedule-resolution>Shown in {{.EditorialTimezone}}; saved as an exact UTC instant.</small></label>
+	      <fieldset class="distribution-settings" {{if eq .Publication.Status "published"}}disabled{{end}}>
+	        <legend>Publish to</legend>
+	        <label class="checkbox-option"><input type="checkbox" checked disabled> Web <small>Canonical and always first</small></label>
+	        <label class="checkbox-option"><input type="checkbox" name="destinations" value="email" {{if hasDestination .Publication "email"}}checked{{end}}> Email</label>
+	        <label class="checkbox-option"><input type="checkbox" name="destinations" value="nostr" {{if hasDestination .Publication "nostr"}}checked{{end}}> Nostr</label>
+	        <label class="checkbox-option"><input type="checkbox" name="destinations" value="x" {{if hasDestination .Publication "x"}}checked{{end}}> X</label>
+	        <small>Public podcast episodes also enter the podcast RSS feed automatically. Each external destination has its own retry and cancellation state.</small>
+	      </fieldset>
+	      <details class="email-settings" {{if hasDestination .Publication "email"}}open{{end}}>
+	        <summary>Email campaign</summary>
+	        <p class="access-policy">Choose exactly who asked for this series. Selecting more than one stream forms a deduplicated audience; global pauses and unsubscribes are checked by btcpp.dev when the campaign is accepted.</p>
+	        <fieldset class="stream-settings" {{if eq .Publication.Status "published"}}disabled{{end}}>
+	          <legend>Subscriber streams</legend>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.last-week-in-bitcoin" {{if hasStream .Publication "insider.last-week-in-bitcoin"}}checked{{end}}> Last Week in Bitcoin</label>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.bitcoin-core" {{if hasStream .Publication "insider.bitcoin-core"}}checked{{end}}> This Week in Bitcoin Core</label>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.deep-dives" {{if hasStream .Publication "insider.deep-dives"}}checked{{end}}> Deep dives</label>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.interviews" {{if hasStream .Publication "insider.interviews"}}checked{{end}}> Interviews</label>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.podcasts" {{if hasStream .Publication "insider.podcasts"}}checked{{end}}> Podcasts</label>
+	          <label class="checkbox-option"><input type="checkbox" name="email_streams" value="insider.friday-show" {{if hasStream .Publication "insider.friday-show"}}checked{{end}}> Friday show</label>
+	        </fieldset>
+	        <label>Subject override<input name="email_subject" value="{{.Publication.EmailSubject}}" placeholder="{{.Publication.Title}}" {{if eq .Publication.Status "published"}}disabled{{end}}><small>Blank uses the article title.</small></label>
+	        <label>Inbox preview text<textarea name="email_preview" rows="3" placeholder="{{.Publication.Dek}}" {{if eq .Publication.Status "published"}}disabled{{end}}>{{.Publication.EmailPreview}}</textarea><small>Blank uses the article summary.</small></label>
+	        <label>Email delivery time<input type="datetime-local" name="email_send_at" value="{{datetimeLocal .Publication.EmailSendAt}}" data-schedule-time {{if eq .Publication.Status "published"}}disabled{{end}}><small data-schedule-resolution>Optional. Blank means as soon as the web article is live. Timezone: {{.EditorialTimezone}}.</small></label>
+	      </details>
+	      {{if eq .Publication.Status "published"}}<p class="access-policy">Audience and destination choices are locked once published. Pending external jobs can still be canceled below.</p>{{end}}
+	    <details data-primary-media {{if or (eq .Publication.Kind "podcast") (eq .Publication.Kind "video")}}open{{end}}><summary>Episode / video media</summary><p class="access-policy">Podcast episodes use attached audio. Video publications use an uploaded video here or the first YouTube embed in the story; public videos are eligible for the homepage stream.</p><label>Media URL<input type="url" name="media_url" value="{{if .Publication.Media}}{{.Publication.Media.URL}}{{end}}" data-media-url></label><label>MIME type<input name="media_type" value="{{if .Publication.Media}}{{.Publication.Media.MIMEType}}{{else if eq .Publication.Kind "video"}}video/mp4{{else}}audio/mpeg{{end}}" data-media-type></label><label>File size in bytes<input type="number" name="media_bytes" value="{{if .Publication.Media}}{{.Publication.Media.Bytes}}{{end}}" data-media-bytes></label><label>Duration<input name="media_duration" value="{{if .Publication.Media}}{{.Publication.Media.Duration}}{{end}}" placeholder="48m12s" data-media-duration></label></details>
+    <div class="editor-actions"><button class="button button--secondary" name="action" value="draft">Save draft</button><button class="button button--secondary" name="action" value="review">Send to review</button>{{if .User.CanEdit}}<button class="button button--secondary" name="action" value="schedule">Schedule</button>{{end}}</div></aside>
+	  </form>
+	  {{if and .Publication.ID .User.Email}}
+	  <section class="email-test-panel">
+	    <div><p class="eyebrow">Inbox proof</p><h2>Send yourself a test.</h2><p>Renders the current saved draft through the shared Bitcoin++ mailer. It sends only to your verified Bitcoin++ address, has no open tracker, and never touches the subscriber audience.</p></div>
+	    <form method="post" action="/studio/articles/{{.Publication.ID}}/email/test"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><button class="button button--secondary" type="submit">Send test to {{.User.Email}} →</button></form>
+	  </section>
+	  {{end}}
+	  {{if and .Publication.ID .User.CanEdit (hasDestination .Publication "nostr")}}
+	  <section class="nostr-signing-panel" data-nostr-signing-panel data-status-url="/studio/articles/{{.Publication.ID}}/nostr-signing" data-state="{{if .NostrSigning}}{{.NostrSigning.State}}{{else}}not_started{{end}}" data-current="{{.NostrSigningCurrent}}" data-authorization-url="{{if .NostrSigning}}{{.NostrSigning.AuthorizationURL}}{{end}}">
+	    <div class="nostr-signing-panel__intro">
+	      <p class="eyebrow">Managed Nostr identity</p>
+	      <h2>Approve the exact relay event.</h2>
+	      <p>Insider never receives the organization key. Scheduling binds one Bunker approval to this exact story, access representation, canonical URL, and publication time.</p>
+	    </div>
+	    <div class="nostr-signing-panel__access nostr-signing-panel__access--{{.Publication.Access}}">
+	      {{if eq .Publication.Access "public"}}
+	        <b>Public · full article leaves Insider</b><span>The complete Markdown will be signed and published to public Nostr relays.</span>
+	      {{else if eq .Publication.Access "subscribers"}}
+	        <b>Free subscribers · preview leaves Insider</b><span>Only the public-safe preview and continuation link will be signed. The subscriber body stays on Insider.</span>
+	      {{else}}
+	        <b>Paid members · preview leaves Insider</b><span>Only the public-safe preview and continuation link will be signed. The paid body stays on Insider.</span>
+	      {{end}}
+	    </div>
+	    <div class="nostr-signing-panel__state">
+	      {{if not .NostrConfigured}}
+	        <b class="nostr-signing-state nostr-signing-state--failed">Not configured</b>
+	        <p>Configure the managed Bunker connection, expected organization pubkey, and public relays before scheduling this destination.</p>
+	      {{else if not .NostrSigning}}
+	        <b class="nostr-signing-state">Not approved</b>
+	        <p>Save the final draft and publication time first, then request an item-specific signature.</p>
+	      {{else if eq .NostrSigning.State "requesting"}}
+	        <b class="nostr-signing-state nostr-signing-state--working">Connecting to Bunker…</b>
+	        <p>This page will update when the authorization challenge is ready.</p>
+	      {{else if eq .NostrSigning.State "awaiting_approval"}}
+	        <b class="nostr-signing-state nostr-signing-state--working">Approval required</b>
+	        <p>An authorized Bitcoin++ organization owner or manager must review the exact event in Bunker.</p>
+	        {{if .NostrSigning.AuthorizationURL}}<a class="button" href="{{.NostrSigning.AuthorizationURL}}" target="_blank" rel="noopener noreferrer">Review in Bunker ↗</a>{{end}}
+	      {{else if and (eq .NostrSigning.State "signed") .NostrSigningCurrent}}
+	        <b class="nostr-signing-state nostr-signing-state--ready">Signed and current</b>
+	        <p>The outbox will publish these already-signed bytes at the scheduled time. No signing key is needed then.</p>
+	        <code>{{.NostrSigning.EventID}}</code>
+	      {{else if eq .NostrSigning.State "signed"}}
+	        <b class="nostr-signing-state nostr-signing-state--failed">Signature is stale</b>
+	        <p>The article or schedule changed after approval. Review and sign the updated event before scheduling.</p>
+	      {{else}}
+	        <b class="nostr-signing-state nostr-signing-state--failed">Signing failed</b>
+	        <p>{{if .NostrSigning.LastError}}{{.NostrSigning.LastError}}{{else}}The exact event was not signed. It is safe to retry.{{end}}</p>
+	      {{end}}
+	      {{if and .NostrConfigured (ne .Publication.Status "published")}}
+	        <form method="post" action="/studio/articles/{{.Publication.ID}}/nostr-signing"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary" type="submit" {{if and .NostrSigning (or (eq .NostrSigning.State "requesting") (eq .NostrSigning.State "awaiting_approval"))}}disabled{{end}}>{{if .NostrSigning}}Request updated signature{{else}}Request signature{{end}}</button></form>
+	      {{end}}
+	    </div>
+	  </section>
+	  {{end}}
+	  {{if and .Publication.ID .User.CanEdit}}
+	  <section class="open-access-editor">
+	    <div><p class="eyebrow">Reader-funded release</p><h2>Open-access campaign</h2><p>Count attributed annual memberships and {{if .OpenAccessCampaign}}{{formatUSD .OpenAccessCampaign.ArticlePriceCents}}{{else}}$2.10{{end}} article purchases toward a permanent public release. The target is the greatest of $2,100, 1,000 article purchases, or production cost plus 25%.</p></div>
+	    {{if .OpenAccessCampaign}}
+	      <div class="open-access-editor__state"><b>{{.OpenAccessCampaign.State}}</b><span>{{formatUSD .OpenAccessCampaign.FundedCents}} / {{formatUSD .OpenAccessCampaign.TargetCents}}</span><progress max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress></div>
+	      {{if eq .OpenAccessCampaign.State "funding"}}<form method="post" action="/studio/articles/{{.Publication.ID}}/open-access"><input type="hidden" name="csrf" value="{{.CSRF}}"><div class="open-access-editor__price"><span>Single-article unlock</span><b>{{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</b></div><label>Documented production cost <input name="production_cost" value="{{usdInput .OpenAccessCampaign.ProductionCostCents}}" inputmode="decimal" {{if ne .OpenAccessCampaign.FundedCents 0}}readonly{{end}}></label>{{if eq .OpenAccessCampaign.FundedCents 0}}<button class="button button--secondary" name="action" value="save">Update campaign</button><button class="asset-button" name="action" value="disable">Disable</button>{{else}}<small>Pricing is frozen after the first settled contribution.</small>{{end}}</form>{{end}}
+	    {{else}}
+	      <form method="post" action="/studio/articles/{{.Publication.ID}}/open-access"><input type="hidden" name="csrf" value="{{.CSRF}}"><div class="open-access-editor__price"><span>Single-article unlock</span><b>$2.10</b></div><label>Documented production cost <input name="production_cost" value="0.00" inputmode="decimal"></label><button class="button" name="action" value="save">Enable campaign</button></form>
+	    {{end}}
+	  </section>
+	  {{end}}
+	  {{if and .Publication.ID .User.CanEdit (ne .Publication.Status "published")}}<section class="publish-panel"><div><p class="eyebrow">Ready to go?</p><h2>Publish from one canonical source.</h2><p>The web story commits first. Only the destinations selected above receive independent, idempotent jobs.</p></div><form method="post" action="/studio/articles/{{.Publication.ID}}/publish"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Publish now →</button></form></section>{{end}}
+	  {{if .Deliveries}}<section class="delivery-panel"><div class="section-heading"><div><p class="eyebrow">Distribution</p><h2>Publishing destinations</h2><p>Email “accepted” means btcpp.dev durably accepted the campaign; it does not claim every message was delivered.</p></div></div><div class="delivery-grid">{{range .Deliveries}}<article><span class="delivery-icon">{{if eq .Destination "web"}}◎{{else if eq .Destination "email"}}✉{{else if eq .Destination "nostr"}}◇{{else if eq .Destination "x"}}𝕏{{else}}◉{{end}}</span><div><b>{{.Destination}}</b><span class="delivery-status delivery-status--{{.Status}}">{{.Status}}</span>{{if .ExternalID}}<small>External ID: {{.ExternalID}}</small>{{end}}{{if .LastError}}<small>{{.LastError}}</small>{{end}}{{if .RelayReceipts}}<ul class="nostr-relay-receipts">{{range .RelayReceipts}}<li class="nostr-relay-receipt--{{.Status}}"><b>{{.Status}}</b><span>{{.Relay}}</span>{{if .Error}}<em>{{.Error}}</em>{{end}}</li>{{end}}</ul>{{end}}{{if and (ne .Status "published") (ne .Status "accepted") (ne .Status "canceled") (ne .Destination "web") (ne .Destination "podcast_rss")}}<form method="post" action="/studio/articles/{{$.Publication.ID}}/deliveries/{{.Destination}}/cancel"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="asset-button" type="submit">Cancel delivery</button></form>{{end}}</div></article>{{end}}</div></section>{{end}}
+	  {{if eq .Publication.Status "published"}}<section class="story-analytics"><p class="eyebrow">Story analytics{{if .Stats.CampaignStatus}} · campaign {{.Stats.CampaignStatus}}{{end}}</p><div><article><strong>{{.Stats.Recipients}}</strong><span>Accepted recipients</span></article><article><strong>{{.Stats.Scheduled}}</strong><span>Mailer jobs</span></article><article><strong>{{.Stats.Delivered}}</strong><span>Delivered</span></article><article><strong>{{.Stats.UniqueOpens}}</strong><span>Estimated unique opens</span></article><article><strong>{{.Stats.TotalOpens}}</strong><span>Estimated total opens</span></article><article><strong>{{.Stats.Bounced}}</strong><span>Bounced</span></article><article><strong>{{.Stats.Complained}}</strong><span>Complaints</span></article><article><strong>{{.Stats.WebViews}}</strong><span>Web views</span></article></div>{{if .Stats.CampaignLastError}}<p class="form-error">{{.Stats.CampaignLastError}}</p>{{end}}</section>{{end}}
+</section>
+{{end}}

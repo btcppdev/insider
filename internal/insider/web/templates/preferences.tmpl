@@ -1,0 +1,42 @@
+{{define "content"}}
+<section class="subscriber-shell">
+  <div class="subscriber-register" aria-hidden="true"><span>DELIVERY / READER CONTROLLED</span><span>CONSENT / EXPLICIT</span></div>
+  <p class="eyebrow">Inbox controls</p>
+  <h1>Choose your signal.</h1>
+  {{if .PreferencePage.Error}}
+    <p class="subscriber-error" role="alert">{{.PreferencePage.Error}}</p>
+    <p>Preference links expire to keep your account safe. Use any recent Insider email to return here, or subscribe again for a fresh link.</p>
+    <a class="button" href="/">Return to Insider →</a>
+  {{else}}
+    {{if .PreferencePage.Notice}}<p class="subscriber-notice" role="status">{{.PreferencePage.Notice}}</p>{{end}}
+    <div class="subscriber-heading">
+      <p>Control exactly which Bitcoin++ Insider publications reach <b>{{.PreferencePage.Email}}</b>. Unchecked streams stay off.</p>
+      <div><strong>{{.PreferencePage.ActiveCount}}</strong><span>active streams</span></div>
+    </div>
+    <form class="preference-form" method="post" action="/preferences/{{.PreferencePage.Token}}">
+      <fieldset class="stream-choices">
+        <legend>Publications</legend>
+        {{range .PreferencePage.Streams}}
+        <article class="stream-choice">
+          <label>
+            <input type="checkbox" name="streams" value="{{.Definition.ID}}" {{if eq .Preference.Status "subscribed"}}checked{{end}}>
+            <span><b>{{.Definition.Name}}</b><small>{{.Definition.Description}}</small></span>
+            <em>{{if eq .Preference.Status "subscribed"}}On{{else if eq .Preference.Status "unsubscribed"}}Off{{else}}Never selected{{end}}</em>
+          </label>
+          {{if .Definition.AllowDigest}}<div class="delivery-choice"><span>Delivery</span><label><input type="radio" name="delivery.{{.Definition.ID}}" value="as_published" {{if ne .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> As published</label><label><input type="radio" name="delivery.{{.Definition.ID}}" value="weekly_digest" {{if eq .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> Weekly digest</label></div>{{else}}<div class="delivery-choice delivery-choice--fixed"><span>Schedule</span><b>As published</b></div>{{end}}
+        </article>
+        {{end}}
+      </fieldset>
+      <fieldset class="pause-choice">
+        <legend>Pause everything</legend>
+        <p>Keep your choices but stop delivery temporarily.{{if .PreferencePage.PausedUntil}} Currently paused until <b>{{date .PreferencePage.PausedUntil}}</b>.{{end}}</p>
+        <label><input type="radio" name="pause" value="none" checked> No pause</label>
+        <label><input type="radio" name="pause" value="7_days"> 7 days</label>
+        <label><input type="radio" name="pause" value="30_days"> 30 days</label>
+      </fieldset>
+      <aside class="consent-ledger"><b>Email and paid access are separate.</b><span>A membership or article purchase does not turn on newsletters. Turning newsletters off does not cancel a membership or remove purchased access.</span></aside>
+      <div class="preference-actions"><button class="button" name="action" value="save">Save email choices →</button><button class="preference-stop" name="action" value="unsubscribe_all">Turn off all Insider email</button></div>
+    </form>
+  {{end}}
+</section>
+{{end}}

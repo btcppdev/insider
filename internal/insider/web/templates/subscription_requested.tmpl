@@ -1,0 +1,18 @@
+{{define "content"}}
+<section class="subscriber-shell subscriber-shell--compact">
+  <div class="subscriber-register" aria-hidden="true"><span>EMAIL / DOUBLE OPT-IN</span><span>CONSENT / ONE STREAM</span></div>
+  {{if .SubscriptionRequest.Error}}
+  <p class="eyebrow">Subscription not started</p>
+  <h1>Let’s try that again.</h1>
+  <p class="subscriber-error" role="alert">{{.SubscriptionRequest.Error}}</p>
+  <a class="button" href="/">Return to Insider →</a>
+  {{else}}
+  <p class="eyebrow">One click left</p>
+  <h1>Check your inbox.</h1>
+  <p>We sent <b>{{.SubscriptionRequest.Email}}</b> a link to confirm <b>{{.SubscriptionRequest.Stream.Name}}</b>.</p>
+  <aside class="consent-ledger"><b>This is a free email subscription.</b><span>It confirms only this publication. It does not begin a paid membership, subscribe you to every Insider stream, or change anything you bought.</span></aside>
+  {{if .SubscriptionRequest.DemoConfirmURL}}<a class="button" href="{{.SubscriptionRequest.DemoConfirmURL}}">Demo: open confirmation →</a>{{end}}
+  <a class="subscriber-back" href="/">Return to the front page</a>
+  {{end}}
+</section>
+{{end}}

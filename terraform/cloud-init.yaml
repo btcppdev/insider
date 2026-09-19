@@ -1,0 +1,5 @@
+#cloud-config
+# Keep the original Ubuntu host quiet and SSH-ready. `make install-nixos`
+# performs the deterministic NixOS installation through nixos-anywhere.
+package_update: false
+final_message: "Ubuntu bootstrap ready for nixos-anywhere"

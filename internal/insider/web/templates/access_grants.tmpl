@@ -1,0 +1,47 @@
+{{define "content"}}
+<section class="studio-shell">
+  <aside class="studio-sidebar"><p class="eyebrow">Insider Studio</p><nav><a href="/studio">Publications</a><a class="active" href="/studio/access">Access grants</a><a href="/studio/earnings">Earnings &amp; giving</a><a href="/podcast/feed.xml">Podcast feed ↗</a></nav><div class="studio-user"><span class="avatar">{{initials .User.Name}}</span><div><b>{{.User.Name}}</b><small>Editor via btcpp.dev</small></div></div></aside>
+  <div class="studio-main access-grants-page">
+    {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
+    <header class="studio-heading"><div><p class="eyebrow">Audited policy access</p><h1>Access grants</h1></div></header>
+    <div class="access-grants-intro">
+      <h2>Grant access without inventing a payment.</h2>
+      <p>Use this desk for complimentary access, trials, imported Substack paid-through terms, ticket bundles, and contributor benefits. Each grant records who created it, why it exists, its source reference, and its exact term. It never creates a Stripe/OpenNode payment or receipt.</p>
+      <aside><b>Commerce boundary</b><span>Paid memberships and $2.10 article purchases appear in the history below, but only verified settlement and reversal events may change them.</span></aside>
+    </div>
+    <form class="access-grant-form" method="post" action="/studio/access">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Grant type<select name="grant_type" required>
+        <option value="complimentary" {{if eq .AccessGrantPage.Form.GrantType "complimentary"}}selected{{end}}>Complimentary access</option>
+        <option value="trial" {{if eq .AccessGrantPage.Form.GrantType "trial"}}selected{{end}}>Trial</option>
+        <option value="substack_paid_through" {{if eq .AccessGrantPage.Form.GrantType "substack_paid_through"}}selected{{end}}>Substack paid-through import</option>
+        <option value="ticket_bundle" {{if eq .AccessGrantPage.Form.GrantType "ticket_bundle"}}selected{{end}}>Bitcoin++ ticket benefit</option>
+        <option value="contributor" {{if eq .AccessGrantPage.Form.GrantType "contributor"}}selected{{end}}>Contributor benefit</option>
+      </select></label>
+      <label>Bitcoin++ person ID<input name="person_id" value="{{.AccessGrantPage.Form.PersonID}}" required autocomplete="off" placeholder="Exact account person ID"></label>
+      <label>Benefit<select name="benefit" required>
+        <option value="membership" {{if eq .AccessGrantPage.Form.Benefit "membership"}}selected{{end}}>Insider membership</option>
+        <option value="article" {{if eq .AccessGrantPage.Form.Benefit "article"}}selected{{end}}>One article</option>
+      </select></label>
+      <label>Article (only for one-article grants)<select name="publication_id"><option value="">No article — membership grant</option>{{range .AccessGrantPage.Publications}}<option value="{{.ID}}" {{if eq $.AccessGrantPage.Form.PublicationID .ID}}selected{{end}}>{{.Title}} · {{.Status}}</option>{{end}}</select></label>
+      <label>Source reference<input name="source_reference" value="{{.AccessGrantPage.Form.SourceReference}}" maxlength="200" required autocomplete="off" placeholder="ticket ID, import row ID, or internal reference"></label>
+      <label>Starts ({{.EditorialTimezone}})<input type="datetime-local" name="starts_at" value="{{.AccessGrantPage.Form.StartsAt}}" required></label>
+      <label>Expires (optional except trials/imports)<input type="datetime-local" name="ends_at" value="{{.AccessGrantPage.Form.EndsAt}}"></label>
+      <label class="access-grant-form__reason">Reason<textarea name="reason" rows="3" required placeholder="Why this person is eligible; include enough context for a later audit">{{.AccessGrantPage.Form.Reason}}</textarea></label>
+      <button class="button" type="submit">Record access grant</button>
+    </form>
+
+    <section class="access-grant-history">
+      <header><div><p class="eyebrow">Immutable history</p><h2>Recent access decisions</h2></div><span>{{len .AccessGrantPage.Grants}} records shown</span></header>
+      <div class="access-grant-list">{{range .AccessGrantPage.Grants}}
+        <article class="access-grant-row access-grant-row--{{.Status}}">
+          <div class="access-grant-row__state"><b>{{.Status}}</b><span>{{.TypeLabel}}</span></div>
+          <div class="access-grant-row__identity"><h3>{{.Grant.PersonID}}</h3><p>{{.Grant.Reason}}</p><code>{{.Grant.SourceKind}} / {{.Grant.SourceReference}}</code></div>
+          <dl><div><dt>Benefit</dt><dd>{{.Grant.Benefit}}{{if .Grant.PublicationID}} · {{.Grant.PublicationID}}{{end}}</dd></div><div><dt>Term</dt><dd>{{.StartsAt}} → {{if .EndsAt}}{{.EndsAt}}{{else}}No expiry{{end}}</dd></div><div><dt>Created</dt><dd>{{.CreatedAt}} by {{.Grant.CreatedBy}}</dd></div>{{if .RevokedAt}}<div><dt>Revoked</dt><dd>{{.RevokedAt}} by {{.Grant.RevokedBy}} · {{.Grant.RevocationReason}}</dd></div>{{end}}</dl>
+          {{if .CanRevoke}}<form method="post" action="/studio/access/{{.Grant.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Revocation reason<input name="reason" required placeholder="Why access is ending"></label><button class="button button--secondary" type="submit">Revoke</button></form>{{else if eq .Grant.SourceKind "commerce"}}<small class="access-grant-row__locked">Managed only by verified commerce events</small>{{end}}
+        </article>
+      {{else}}<div class="empty-state"><h2>No access decisions yet.</h2><p>Policy grants and verified commerce grants will appear here.</p></div>{{end}}</div>
+    </section>
+  </div>
+</section>
+{{end}}

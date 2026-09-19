@@ -1,0 +1,19 @@
+{{define "content"}}
+<section class="studio-shell">
+  <aside class="studio-sidebar"><p class="eyebrow">Insider Studio</p><nav><a href="/studio">Publications</a>{{if .User.CanEdit}}<a href="/studio/access">Access grants</a>{{end}}<a class="active" href="/studio/earnings">Earnings &amp; giving</a><a href="/podcast/feed.xml">Podcast feed ↗</a></nav><div class="studio-user"><span class="avatar">{{initials .User.Name}}</span><div><b>{{.User.Name}}</b><small>{{if .User.CanEdit}}Editor{{else}}Writer{{end}} via btcpp.dev</small></div></div></aside>
+  <div class="studio-main earnings-page">
+    {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
+    <header class="studio-heading"><div><p class="eyebrow">Private author settings</p><h1>Earnings &amp; giving</h1></div></header>
+    <div class="earnings-intro"><h2>Choose where future article earnings go.</h2><p>This preference applies prospectively when Insider's author-revenue program launches. It does not move money today, change past accruals, or make a promise about anyone's tax treatment.</p></div>
+    <form class="earnings-form" method="post" action="/studio/earnings">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="earnings-choice"><input type="radio" name="destination" value="author" {{if eq .EarningsPreference.Destination "author"}}checked{{end}}><span><b>Pay my eligible balance to me</b><small>Payouts remain locked until Bitcoin++ confirms the required payee documentation and destination.</small></span></label>
+      <fieldset><legend>Or direct 100% of future earnings to an approved charity</legend>
+        {{range .ApprovedCharities}}<label class="earnings-choice"><input type="radio" name="destination" value="charity:{{.ID}}" {{if and (eq $.EarningsPreference.Destination "charity") (eq $.EarningsPreference.CharityID .ID)}}checked{{end}}><span><b>{{.Name}}</b><small>{{.Description}} <a href="{{.URL}}" target="_blank" rel="noreferrer noopener">Learn more ↗</a></small></span></label>{{end}}
+      </fieldset>
+      <aside><b>How this will work</b><p>Each future accrual will snapshot the active preference. Bitcoin++ will verify charitable recipients and execute disbursements; Insider will never store tax forms or payout credentials. Selecting a charity is an earnings direction, not tax advice or a guaranteed charitable deduction.</p></aside>
+      <button class="button" type="submit">Save future earnings preference</button>
+    </form>
+  </div>
+</section>
+{{end}}

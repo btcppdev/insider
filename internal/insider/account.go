@@ -1,0 +1,162 @@
+package insider
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Request) {
+	user, _ := server.sessions.Current(r)
+	if user == nil || strings.TrimSpace(user.PersonID) == "" {
+		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape("/account"), http.StatusSeeOther)
+		return
+	}
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid checkout request", http.StatusBadRequest)
+		return
+	}
+	requestID := strings.TrimSpace(r.FormValue("request_id"))
+	paymentProvider := strings.ToLower(strings.TrimSpace(r.FormValue("payment_provider")))
+	quoteExpiresAt, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(r.FormValue("quote_expires_at")))
+	if !validTipID(requestID) || (paymentProvider != "stripe" && paymentProvider != "opennode") || parseErr != nil ||
+		!quoteExpiresAt.After(time.Now().UTC()) || quoteExpiresAt.After(time.Now().UTC().Add(commerceQuoteMaxFuture)) {
+		http.Error(w, "This checkout is invalid or expired. Reload your account and try again.", http.StatusBadRequest)
+		return
+	}
+	productCode, amountCents, term := openAccessAnnualProduct, AnnualMembershipCents, "year"
+	if strings.TrimSpace(r.FormValue("term")) == "monthly" {
+		productCode, amountCents, term = monthlyMembershipProduct, MonthlyMembershipCents, "month"
+	} else if strings.TrimSpace(r.FormValue("term")) != "annual" {
+		http.Error(w, "Choose a monthly or annual membership.", http.StatusBadRequest)
+		return
+	}
+	accountURL := strings.TrimRight(server.config.BaseURL, "/") + "/account"
+	payload := openAccessCheckoutRequest{
+		RequestID: requestID, ProductCode: productCode, PersonID: user.PersonID,
+		AmountCents: amountCents, Currency: "USD", PaymentProvider: paymentProvider, QuoteExpiresAt: quoteExpiresAt.UTC(),
+		SuccessURL: accountURL + "?notice=" + url.QueryEscape("Payment received. Your membership will appear after settlement."), CancelURL: accountURL,
+	}
+	if server.config.DemoMode {
+		startsAt := time.Now().UTC()
+		endsAt := startsAt.AddDate(0, 1, 0)
+		if term == "year" {
+			endsAt = startsAt.AddDate(1, 0, 0)
+		}
+		err := server.store.ApplyMembershipEvent(r.Context(), MembershipCommerceEvent{
+			EventID: "demo-" + requestID, Kind: OpenAccessSettled, ProductCode: productCode,
+			SourceReference: "demo-" + requestID, PersonID: user.PersonID, AmountCents: amountCents,
+			OccurredAt: startsAt, AccessStartsAt: startsAt, AccessEndsAt: endsAt,
+		})
+		if err != nil {
+			server.internalError(w, err)
+			return
+		}
+		http.Redirect(w, r, "/account?notice="+url.QueryEscape("Demo "+term+" membership activated."), http.StatusSeeOther)
+		return
+	}
+	if strings.TrimSpace(server.config.CommerceCheckoutEndpoint) == "" || strings.TrimSpace(server.config.CommerceToken) == "" {
+		http.Error(w, "Checkout is not configured.", http.StatusServiceUnavailable)
+		return
+	}
+	var checkout openAccessCheckoutResponse
+	if err := server.commerceAPI(r, payload, &checkout); err != nil {
+		server.logger.Printf("create membership checkout: %v", err)
+		http.Error(w, "Checkout is temporarily unavailable.", http.StatusBadGateway)
+		return
+	}
+	checkoutURL, err := url.Parse(strings.TrimSpace(checkout.CheckoutURL))
+	if err != nil || !checkoutURL.IsAbs() || (checkoutURL.Scheme != "https" && checkoutURL.Scheme != "http") || checkoutURL.Host == "" {
+		server.logger.Printf("create membership checkout: shared commerce returned an invalid URL")
+		http.Error(w, "Checkout is temporarily unavailable.", http.StatusBadGateway)
+		return
+	}
+	http.Redirect(w, r, checkoutURL.String(), http.StatusSeeOther)
+}
+
+type accountPage struct {
+	Tier             string
+	NewsletterStatus string
+	Email            string
+	PreferencesURL   string
+	MembershipActive bool
+	Receipts         []Receipt
+}
+
+func (server *Server) account(w http.ResponseWriter, r *http.Request) {
+	user, _ := server.sessions.Current(r)
+	if user == nil || strings.TrimSpace(user.PersonID) == "" {
+		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape("/account"), http.StatusSeeOther)
+		return
+	}
+	now := time.Now().UTC()
+	membership, err := server.store.HasMembershipAccess(r.Context(), user.PersonID, now)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	subscriber, err := server.store.SubscriberByPersonID(r.Context(), user.PersonID)
+	if errors.Is(err, ErrNotFound) && strings.TrimSpace(user.Email) != "" {
+		subscriber, err = server.store.GetOrCreateSubscriber(r.Context(), user.Email, user.PersonID)
+	}
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		server.internalError(w, err)
+		return
+	}
+	page := &accountPage{Tier: "none", NewsletterStatus: "not_subscribed", Email: user.Email, MembershipActive: membership}
+	if membership {
+		page.Tier = "paid"
+	}
+	if subscriber != nil {
+		page.Email = subscriber.Email
+		for _, preference := range subscriber.Preferences {
+			if preference.Status == SubscriptionSubscribed {
+				page.NewsletterStatus = "subscribed"
+				if !membership {
+					page.Tier = "free"
+				}
+				break
+			}
+		}
+		preferenceToken := signedSubscriberLink(server.config.TrackingSecret, subscriberLinkPreferences, subscriber.ID, "", now.Add(180*24*time.Hour))
+		page.PreferencesURL = "/preferences/" + url.PathEscape(preferenceToken)
+	}
+	receipts, err := server.store.ReceiptsByPerson(r.Context(), user.PersonID)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	page.Receipts = receipts
+	server.render(w, r, "account.tmpl", pageData{
+		Title: "Your account · Bitcoin++ Insider", Description: "Manage your Bitcoin++ Insider access and email delivery.",
+		BodyClass: "account-page", User: user, Account: page,
+	})
+}
+
+func (server *Server) accountReceipt(w http.ResponseWriter, r *http.Request) {
+	user, _ := server.sessions.Current(r)
+	if user == nil || strings.TrimSpace(user.PersonID) == "" {
+		returnTo := "/account/receipts/" + url.PathEscape(r.PathValue("id"))
+		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape(returnTo), http.StatusSeeOther)
+		return
+	}
+	receipt, err := server.store.ReceiptByIDForPerson(r.Context(), user.PersonID, r.PathValue("id"))
+	if errors.Is(err, ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	server.render(w, r, "receipt.tmpl", pageData{
+		Title:       "Receipt " + receipt.ReceiptNumber + " · Bitcoin++ Insider",
+		Description: "Bitcoin++ Insider payment receipt.", BodyClass: "receipt-page", User: user, Receipt: receipt,
+	})
+}

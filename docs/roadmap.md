@@ -1,0 +1,238 @@
+# Delivery roadmap
+
+## Product decisions
+
+- Insider has one identity and one archive. `Last Week in Bitcoin`, `This Week in Bitcoin Core`, deep dives, interviews, podcasts, and the Friday show are series and email streams, not separate accounts or separate paid products.
+- Content access and email delivery are independent. A member may turn off every email and keep access; buying a membership, ticket, or article never implies marketing consent.
+- Important facts, breaking/security news, the base weekly briefings, standard podcast episodes, the Friday show, and eventual conference talk releases remain open. Original investigations, high-cost deep dives, research packages, extended interviews, and event dossiers are candidates for member access.
+- Existing public URLs stay public after migration. Some new member-funded work may use a predictable member-first window and become public later.
+- Basic stream, frequency, pause, and unsubscribe controls are available to every email subscriber. They are consent and deliverability features, not paid perks. Advanced custom digests may be tested later for members.
+- One paid Insider membership unlocks all paid editorial work and Bitcoin++ event benefits. Pay-per-article is an alternative for occasional readers, not another content tier.
+- Launch the paid membership at $21 per month or $210 per year. The annual plan provides the same benefits and costs the equivalent of ten monthly payments; Lightning checkout quotes the current sat equivalent rather than fixing a sat-denominated price.
+- Insider owns memberships, access grants, article purchases, newsletter consent/streams, notification preferences, and every reader-facing management screen. Bitcoin++ supplies OAuth identity and shared commerce/delivery infrastructure, then receives only a minimal projection with explicit `none`/`free`/`paid` subscriber tier and coarse newsletter status for its private dashboard. Public recognition uses separately issued and accepted Bitcoin++ Insider-organization badges.
+- Paid access and policy access use the same audited Insider grant model. Complimentary terms, trials, Substack paid-through imports, ticket bundles, and contributor benefits must never be represented as fake Stripe/OpenNode payments.
+- V1 Nostr publication uses the Bitcoin++ managed signer at editorial scheduling time. Scheduling creates an item-specific authorization: the exact public-safe event—including its content, access representation, canonical URL, and publication timestamp—is approved and signed. Insider stores that signed item and publishes it later; it never holds the organization signing key or receives a broad unattended signing grant.
+
+## Existing V1 foundation
+
+The repository and isolated `btcpp.dev` integration worktree now implement most of the launch-critical distribution path.
+
+- Canonical Markdown articles and short posts, with Substack-compatible `/p/{slug}` URLs and `/feed` discovery
+- Bitcoin++ OAuth writers/editors and automatic bylines
+- Draft → review → scheduled → published workflow with a PostgreSQL outbox, leased workers, retries, cancellation, and repair
+- Public/free-subscriber/member access states with an optional timed public release
+- Homepage, story pages, sharing, recommendations, and Postgres search
+- Newsroom-style front page with the shared Bitcoin++ headline ticker, explicit access labels, and a muted autoplay desk for the newest public Video publication
+- Explicit X-post embeds with email fallbacks and conditional widget loading
+- Responsive YouTube embeds in Privacy Enhanced Mode with email fallback links
+- Insider-owned contacts, double opt-in, six stream/cadence preferences, pauses, signed preference/article links, immutable campaign audiences, shared suppression resolution, formatted mailer handoff, and privacy-preserving estimated-open reporting
+- Exact NIP-23 events approved through the managed Bitcoin++ Bunker, stored with durable signing state, and delivered directly with per-relay receipts
+- Podcast RSS suitable for one-time Apple/Spotify submission
+- Analytics surfaces for recipient/open/view totals
+
+Remaining launch dependencies are listed explicitly below. Production sessions, real object-storage credentials, provider callbacks, social signer credentials, and a rehearsed Substack content/subscriber migration are operational launch work rather than reasons to redesign the publishing model.
+
+For migration, import posts with original slugs, publish times, canonical redirects, authors mapped to Bitcoin++ person IDs, and stable podcast GUIDs. Import list consent into Insider with its original source and timestamp, link reusable Bitcoin++ delivery contacts where available, and do not infer consent for addresses without it. Import paid-through terms as `legacy_import` grants rather than payment records.
+
+## Current launch status and build order
+
+Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
+
+| Area | Status | Remaining before production |
+| --- | --- | --- |
+| P0.1 RSS | Implemented | `/feed` now matches the existing 20-item mixed Substack contract and `/feed.xml` remains an alias. Rehearse imported-slug/GUID continuity, validate the production origin, then submit the separate podcast feed once to directories. |
+| P0.2 access and series | Implemented | Verify policy language with editors. Server-redacted previews, an editor-selected override, public-interest acknowledgement, timed release, and opaque subscriber sessions are in place. |
+| P0.3 preferences | Implemented | Rehearse double opt-in, stream changes, pause/unsubscribe, signed links, and migration provenance against beta. |
+| P0.4 scheduling/outbox | Implemented foundation | “Send test,” separate publish/send times, repair, retry, and cancellation are in place; exercise crash/retry/cancel behavior in staging. |
+| P0.5 mailer handoff | Implemented foundation; provider-result upgrade required | Insider freezes campaign recipients after shared suppression and hands off explicit recipients. Confirmation, test, receipt, and adjustment messages use a durable Insider transactional outbox with leases, stable idempotency, and retry. The pinned mailer still discards Mailgun's returned message ID, so extend its result protocol before wiring provider callbacks; then confirm production fanout. Never correlate callbacks by email address alone. |
+| P0.6 membership | Implemented product-side and converged fixed-term foundation; final integration required | Insider owns `/account`, audited commerce/policy grants, article access, original and linked adjustment receipt presentation, and the minimal projection. The isolated `btcpp.dev` convergence branch now starts from Alerts' commerce history and adds only generic external fulfillment plus the Insider adapter. Rebase it onto the final Alerts tip before merge; then add shared recurring state, tax decisions, and staging rehearsal. |
+| P0.7 Nostr signing | Implemented in isolated worktrees | Merge/deploy the narrowly validated Bunker capability, configure the dedicated Insider NIP-46 client and relay set, then rehearse public/protected scheduling, edit-and-resign, cancellation, signer-unavailable, and relay-retry paths in beta. |
+
+### What to build next
+
+1. Rebase the completed isolated Alerts/Insider convergence branch onto the final active Alerts tip as specified in [billing.md](billing.md#current-branch-reconciliation). Do not land the old parallel commerce commits or the quarantined Insider refund migration.
+2. Exercise publish, test-email, campaign, retry, cancel, and process-restart behavior against staging services; wire provider delivered/bounced/complained callbacks.
+3. Merge and deploy the implemented P0.7 Bunker signing flow, then rehearse schedule, edit-and-resign, cancel, relay retry, and signer-unavailable behavior in staging.
+4. On the consolidated commerce base, complete recurring Stripe state, cancel-at-period-end, generic provider-object mapping, reversals/adjustment receipts, and merchant/tax decisions.
+5. Rehearse card and Lightning checkout, ambiguous timeout, replay, receipt, expiry, overlapping grants, article release, and refund in beta; then import Substack content, consent, and paid-through terms with provenance.
+6. Only after that launch path is stable, add richer topic feeds, per-story funnels, tips, pay-per-article pricing controls, and member-only custom digests.
+
+Basic subscription controls are never a paid feature. Every subscriber can choose streams, use the supported `as published`/`weekly digest` modes, pause mail, or unsubscribe. A future paid experiment may compose a genuinely custom digest—such as chosen topics, day, and time—but it must not withhold consent, frequency, or safety controls from free subscribers.
+
+### P0.1: general article RSS
+
+- Preserve `/feed` as the canonical RSS 2.0 endpoint for public articles, posts, video announcements, and podcast episode pages; retain `/feed.xml` as an alias and keep `/podcast/feed.xml` as the enclosure feed submitted to podcast directories.
+- Include complete content for public publications and only the server-generated preview plus canonical access link for protected publications. Never put a full member body or protected media URL in a public feed.
+- Add `<link rel="alternate">` discovery, a visible feed link, stable GUIDs, canonical URLs, authors, tags, publication/update times, and cover images.
+- Add `ETag`, `Last-Modified`, and conditional request handling. Add topic/series feeds and JSON Feed only after the canonical feed is stable.
+
+### P0.2: access policy and series model
+
+- Add stable series identifiers for `last-week-in-bitcoin`, `bitcoin-core`, `deep-dives`, `interviews`, `podcasts`, and `friday-show`, grouped in the UI as Briefings, Features, and Watch & Listen.
+- Replace the binary public/member editorial choice with `public`, `subscriber`, and `member`, plus an optional `public_at` for member-first or subscriber-first releases.
+- Let an email-only reader open subscriber-first content through an opaque signed mail link that creates a short-lived subscriber session; do not require a paid account or put an email address in the URL. This claim must never grant member access.
+- Keep the safe 15% server-generated member preview and the editor-selected break override. Search, feeds, social payloads, and unauthenticated HTML receive only the authorized representation.
+- Keep the editorial policy encoded in the editor: breaking/security reporting cannot be scheduled or published as permanently member-only without an explicit, persisted editor acknowledgement.
+- Preserve one-time article entitlements alongside membership access.
+
+### P0.3: Insider subscriber preference center
+
+- Make Insider the system of record for contacts, six namespaced email streams, consent history, frequency, pauses, and notification preferences. Reuse existing Bitcoin++ delivery contacts and global suppression where available without delegating stream ownership.
+- Provide contextual signup: the stream associated with the signup surface is selected and disclosed, while unrelated streams remain optional.
+- Give every subscriber a passwordless signed preference link with per-stream on/off controls, a global pause, unsubscribe from the current stream, and unsubscribe from all.
+- Offer `as published` or `weekly digest` only where both make editorial sense. Fixed weekly products retain their named cadence. Custom day/time and quiet hours are a later experiment, not a launch dependency.
+- Deduplicate a recipient targeted through multiple streams in the same campaign. Preserve `never selected`, `subscribed`, and `unsubscribed` as distinct consent states with timestamp and source.
+- Do not automatically subscribe a member, ticket buyer, article purchaser, speaker, volunteer, or contributor to marketing email.
+
+### P0.4: reliable publication and campaign scheduling
+
+- Separate `publish_at` from `email_send_at`. Editors can publish without sending email, schedule email independently, select streams, preview, and send a test.
+- Display and parse an explicit editorial timezone, persist UTC, and show the resolved timezone and instant before scheduling.
+- Replace the process-local poller with a Postgres-backed transactional outbox and leased jobs before running multiple instances or sending production campaigns.
+- Give Web, Email, Nostr, X, and podcast delivery independent states, idempotency keys, retry/backoff, cancellation, bounded errors, external IDs, and an audit trail.
+- Recover safely if the process stops after making the web article visible but before enqueueing external delivery. A `published` article with an incomplete outbox must be repairable automatically.
+- Treat mailer acceptance, provider send, delivery, bounce, and complaint as different states. Do not label webhook acceptance as final email delivery.
+
+### P0.5: shared mailer handoff
+
+- Resolve current Insider consent, frequency, and pause state at send time; combine it with the shared mailer's global suppression state and freeze an auditable, deduplicated recipient snapshot in Insider.
+- Send an idempotent delivery request containing the authorized publication representation, subject/preview text, scheduled send time, and frozen recipient snapshot to the existing mailer. The mailer transports the campaign but does not reinterpret stream membership.
+- Render recipient-specific email with an opaque open token and the recipient's authorized content. The generic public syndication webhook must continue to receive previews only.
+- Extend the standalone mailer's job/result protocol to persist the btcpp job key and Mailgun provider message ID when the provider accepts a message. Authenticate and correlate later provider events by that identifier; the currently pinned mailer drops it, and recipient address plus approximate time is not a safe substitute.
+- Send aggregate delivery, bounce, complaint, estimated-open, and click results back to the Insider campaign dashboard without exposing individual reader activity to writers.
+
+### P0.6: launch the membership boundary
+
+- Keep the weekly briefings, ordinary podcasts, Friday show, breaking news, and conference announcements open; use email delivery or a short release window as the free-subscriber benefit.
+- Launch paid access only with a predictable promise: at least two substantive member publications per month plus Bitcoin++ event benefits.
+- Keep the implemented Insider-owned, append-only access-grant desk at `/studio/access`: it requires source, source reference, policy, actor, reason, dates, and one-way revocation evidence. It supports `commerce`, `manual`, `legacy_import`, `btcpp_benefit`, and `promotion` without fake purchases or receipts.
+- Integrate automatic ticket presale/price-protection and workshop benefits as verified `btcpp_benefit` grants. A ticket may grant time-limited access but still must not imply email consent.
+- Preserve current paid Substack terms as `legacy_import` paid-through grants, map founding supporters to the Patron tier, and leave the imported public archive open.
+- Serve membership, billing, newsletters, notifications, and purchases at `/account` on Insider. Shared commerce remains responsible for provider verification and financial records.
+- Give every settled membership payment, renewal, article unlock, public-release contribution, and future paid product an Insider Edition-branded transactional receipt email plus a printable `/account/receipts/{receipt_id}` page. Refunds receive linked adjustment receipts; policy grants never create fake receipts.
+- Keep exact totals, tax, currency, payment reference, legal merchant, and paid-through/renewal terms visible beneath the branding. Lightning receipts show both sats settled and the order's fiat quote timestamp. Receipts bypass editorial opt-outs without changing newsletter consent and contain no marketing open tracker.
+- Project only `none`/`free`/`paid` subscriber tier and `subscribed`/`not_subscribed` newsletter status to the private `btcpp.dev` dashboard, which deep-links to Insider.
+- Let the Bitcoin++ Insider organization issue separate free- and paid-subscriber badges. A person must independently accept or add a badge before it appears on `/whois`; the badge is never used for access control.
+
+### P0.7: approve and sign Nostr events when scheduling
+
+- Use the organization identity managed by `bunker.btcpp.dev`, provided its pubkey is the intended Bitcoin++ Insider Nostr account. The organization `nsec` must never enter Insider, its database, environment, logs, or deployment host.
+- Extend Bunker with a narrowly scoped NIP-46 `sign_event:30023` permission and a long-form-content validator. Accept only the expected NIP-23 tag shape, bounded Markdown, the managed identity's pubkey, and canonical Bitcoin++ Insider origins; do not turn this into unrestricted organization-key signing.
+- When an editor selects Nostr and schedules a publication, freeze the public-safe event, send that exact event to Bunker, display Bunker's authorization challenge, and require an authorized organization owner or manager to approve and unlock it. A selected Nostr delivery is not fully scheduled until the signed event is returned and durably stored.
+- Treat the returned signature as the authorization grant for that one scheduled item, not as permission for Insider to sign other or revised content. The editor UI must show exactly what the grant covers and why another approval is required after any material change.
+- Verify the returned event ID, signature, signing pubkey, kind, content, tags, and timestamp against the frozen request before accepting it. Store the signed event in the delivery payload and use its event ID as the destination external ID.
+- Keep publication timing and relay delivery in Insider. At `publish_at`, the outbox worker sends the already signed event to configured public relays and records each relay acknowledgement, rejection, and timeout without asking Bunker to sign again.
+- Any edit affecting content, access, slug, title, summary, topics, cover image, canonical URL, or publication timing invalidates the stored signature and requires a fresh Bunker approval. Removing the Nostr destination or canceling publication leaves the signed event unpublished.
+- Continue applying server-side access redaction before signing: public work carries canonical Markdown, while protected work carries only the generated preview and canonical continuation link. Never sign the protected body into an event that will later be made public.
+- Keep V1 approval exact and interactive. A revocable, policy-bound unattended publishing grant can be evaluated later, but it is not required for launch and must not weaken Bunker's existing two-factor protection by accident.
+- Upgrade or patch the pinned `fiatjaf.com/nostr` serializer before making the Go race suite a release gate. Under the current Nix-shell Go 1.26 toolchain, `Event.Sign` trips `checkptr` inside the dependency's JSON string writer; ordinary unit and PostgreSQL integration suites pass without race instrumentation.
+
+## V1.1: operational depth
+
+- Postgres-backed OAuth sessions and scheduler leases
+- Asset library and cleanup, image resizing, EXIF stripping, and stronger alt-text checks (direct Spaces uploads and Markdown insertion are implemented)
+- Campaign experiments after the P0 mail path: resend to non-openers, editorial automations, and member-only custom digests
+- Web-view counters with bot filtering and no cross-site identity
+- Per-story funnel from recipient → estimated open → site visit → membership checkout
+- Sitemap, structured article metadata, and search synonyms for common Bitcoin acronyms
+- Tune the implemented 15% member preview with conversion data while preserving its server-side redaction and private-cache guarantees
+- Tune the editor-selected preview break and 15% safe default with conversion and completion data
+
+## V1.2 experiment: value-for-value article tips
+
+The Insider-side article control and provider-neutral proxy are implemented. Launch depends on the internal `btcpp.dev` tip endpoints and payment ledger described in `btcpp-integration.md`.
+
+- Detect native WebLN/Alby without prompting on load; request wallet permission and payment only from an explicit reader click.
+- Offer 1K, 5K, 21K, and custom sat amounts with a `lightning:` wallet link and copyable BOLT11 fallback for readers without WebLN.
+- Create a fresh amount-bound invoice for each attempt and mark it paid only after the authenticated Bitcoin++ backend verifies settlement.
+- Start with the existing OpenNode charge integration behind a provider interface, then add a direct Core Lightning adapter. Evaluate `zap-tunnel` only as an optional LNURL edge after confirming maintained CLN support.
+- Attribute tips to the publication and its trusted Bitcoin++ person IDs. Define the treasury/author split and withdrawal policy before representing a tip as a direct author payout.
+- Add aggregate sats, payer conversion, provider failure, and settlement-latency metrics without exposing individual reader payment activity to writers.
+- Explore LNURL-pay or BOLT12 reusable entry points and NIP-57 zap requests/receipts after verified author Lightning/Nostr profile fields exist.
+
+## V1.3 experiment: pay per article
+
+Trial one-time purchases on a small, editor-selected set of member articles. Membership remains the best-value default; pay-per-article gives occasional readers another way to unlock a story without starting a recurring subscription.
+
+The server-rendered 15% preview, fixed $2.10 launch price, shared-commerce checkout request, authenticated fulfillment receiver, and local commerce-backed article grant are implemented. Current OAuth entitlement consumption remains as transitional compatibility. Launch still depends on the companion Bitcoin++ checkout/provider worker, settlement dispatcher, receipts, and production secrets.
+
+- Let editors opt an article into the experiment at the fixed $2.10 launch price; never apply a price retroactively to an article that was public. A later price change requires a versioned policy and must not alter settled orders.
+- Require Bitcoin++ sign-in before checkout so the purchase follows the reader across devices without creating a second identity system.
+- Initiate Stripe one-time Checkout Sessions and OpenNode charges from the Insider interface through shared commerce; grant access only after an authenticated fulfillment event backed by verified settlement.
+- Store the durable article grant in Insider, keyed by Bitcoin++ person ID and publication ID and linked to the immutable shared-commerce order item. Keep provider payment, price/currency, receipt, and refund evidence in shared commerce.
+- Authorize a gated article when the reader has either an active Insider membership or an unrevoked entitlement for that article.
+- Show purchased articles and receipts in the Insider dashboard. A one-time article purchase must not imply newsletter consent or automatically issue or accept an Insider-organization subscriber badge.
+- Keep the article preview, price, membership alternative, refund terms, and expected access duration clear before checkout.
+- Measure preview → checkout → purchase conversion, membership conversion, refunds, and whether one-time sales cannibalize or lead to memberships. Review the experiment before enabling it publication-wide.
+
+## V1.4 experiment: fund public access
+
+Let readers collectively fund the permanent public release of an eligible member article. Start with an editor-selected pilot. Set each release price to the maximum of 10 annual memberships, 1,000 individual unlocks at the fixed $2.10 launch price, or the documented production cost plus 25%. Every eligible article therefore has a $2,100 floor; shorter pieces can remain ineligible or be made free by editorial policy, while unusually costly research may require more.
+
+- Freeze the eligibility, price, currency, and article identity before checkout. Quote the current sat equivalent for Lightning rather than hard-coding a volatile sat amount.
+- Fulfill only from an authenticated, idempotent shared-commerce event backed by verified settlement. Atomically record the Insider funding event and make the full canonical article public.
+- Ask the funder to confirm the exact public Bitcoin++ identity shown at checkout. Never derive public attribution from a Stripe/OpenNode billing name or email address.
+- Snapshot the funder's stable person ID, public ID, display name, and `/whois` URL. Keep the immutable commerce order-item reference and financial evidence in shared commerce.
+- Centralize access presentation: one public contributor renders as `Open access · Funded by <name>`, one private contributor as `Open access · Funded by a reader`, and a collective release as `Open access · Funded by N readers`. The article page lists every opted-in identity. Any future syndicated access label must use the same credited presentation.
+- Make clear that payment buys public access only: no editorial influence, copy approval, logo, promotional link, author credit, or automatic Insider-organization badge.
+- Never silently re-lock a public URL after a refund or reversal. Preserve the funding event and handle the financial exception through the audited commerce workflow.
+- Measure offer views, checkout starts, settled releases, funder-to-member conversion, newly public readership, and downstream membership conversion before expanding the pilot.
+
+## V2: author revenue sharing
+
+Accrue a defined author share of article-specific revenue, including one-time reader unlocks, reader-funded public releases, and Lightning tips. Keep the launch percentage as `XX%` until Bitcoin++ adopts a written compensation policy; membership revenue remains outside this calculation unless a later policy explicitly allocates it.
+
+- Publish the author-share percentage and calculation basis before accepting a payment. Define explicitly whether the share applies to gross revenue or net revenue after payment fees, refunds, chargebacks, and taxes.
+- Snapshot the applicable policy version, percentage, article, authors, and split when the order is created. Later policy changes must not rewrite earlier earnings.
+- Default coauthored work to an equal split, while allowing all authors and an editor to approve a different split before publication. A byline change after payment must not silently redirect accrued earnings.
+- Record append-only accrual, adjustment, refund, and payout entries linked to the immutable shared-commerce order item or verified Lightning settlement. Never infer earnings from aggregate analytics.
+- Show each author a private statement with source article, revenue type, gross amount, deductions, share calculation, accrued balance, payout, and adjustment history.
+- Let authors record a private, prospective earnings instruction inside Insider. The initial pilot supports retaining the eligible balance or directing 100% of future article earnings to OpenSats; add partial allocations and more recipients only after the ledger and operations are proven.
+- Store preference changes append-only and snapshot the active preference on every accrual. A later change must never redirect past compensation. Bitcoin++ verifies the charity/payee record and performs disbursement; Insider stores no charity banking or tax credentials.
+- Do not represent author-directed giving as bypassing payee reporting, automatically reducing taxable compensation, or guaranteeing a personal charitable deduction. Final accounting and tax treatment must follow the adopted legal structure and jurisdiction.
+- Pay only to an author-controlled destination verified through their Bitcoin++ identity. Support Lightning first where operationally appropriate, with payout thresholds, cadence, failed-payment recovery, and destination-change safeguards.
+- Let revenue accrue before an author is payout-ready, but keep every withdrawal locked until `btcpp.dev` returns a current `eligible` payee-compliance status. Bitcoin++ owns collection and review of the applicable W-9, W-8 series form, or jurisdictional equivalent, plus any required year-end 1099 or equivalent reporting.
+- Keep tax forms, taxpayer identifiers, legal names, addresses, withholding details, and compliance evidence out of Insider's database, logs, and OAuth claims. Insider receives only the person ID, opaque eligibility status/version, check time, and a Bitcoin++ URL where the author can resolve missing requirements.
+- Recheck eligibility server to server when a payout is created; a stale cached status must never release funds. Missing, pending, blocked, or expired documentation leaves the balance accrued and visible but not withdrawable.
+- Establish withholding, sanctions, currency-conversion, abandoned-balance, and minimum-payout policy before enabling withdrawals. Do not describe checkout funds as paid directly to an author when they are actually collected and settled by Bitcoin++ first.
+- Keep public-release attribution independent from revenue sharing: the funder receives the public credit, while author earnings remain private financial information.
+- Decide whether editors, photographers, illustrators, producers, and other credited contributors participate before expanding beyond author-only splits.
+
+## V2: cryptographic authorship
+
+- Let authors register and prove control of an OpenPGP signing key through their Bitcoin++ profile; publish fingerprints and preserve revoked or rotated keys for historical verification.
+- Sign the exact UTF-8 bytes served by each article's canonical Markdown source and publish an ASCII-armored detached `.asc` signature beside the `.md` artifact.
+- Support multiple signatures for coauthored work and record the signing time, signer fingerprint, and immutable Markdown SHA-256 in the publication record.
+- Keep private signing keys outside the Insider web process. Use an isolated signing service or hardware-backed operator workflow, and never claim an article is signed until verification succeeds.
+- Add a reader-facing verification view and document command-line verification without making PGP a prerequisite for reading or syndication.
+
+## V2: Nostr-native notes and live streams
+
+Expand beyond V1's NIP-23 article syndication so Insider can originate native Nostr formats from the same editorial desk. Nostr remains a distribution and conversation network; Insider remains the canonical archive, access-policy authority, and analytics source.
+
+- Add distinct Studio workflows for **Nostr note** and **Live stream** alongside articles. Notes support drafts and scheduled publication; live streams support scheduled announcements plus explicit `Go live` and `End stream` controls, each with a preview of the exact event that will be signed.
+- Publish short notes as NIP-01 kind `1` events, with an editor-visible preview of the exact text, links, mentions, media tags, and reply/quote context before signing. A note can announce an Insider publication or stand on its own.
+- Publish livestream metadata as NIP-53 addressable live-activity events (kind `30311`), including the stable event identifier, title, summary, image, host/participant identities, start time, streaming URL, hashtags, relay hints, and explicit `planned` → `live` → `ended` lifecycle updates.
+- Treat Nostr as the discovery and metadata layer, not the video host. Send the actual media to the configured streaming origin/CDN, then publish only the appropriate playback URL and canonical Insider event page to relays.
+- Make access unambiguous before scheduling. A public stream may expose its public playback URL; a subscriber/member stream publishes only public-safe metadata and the canonical Insider access page—never a reusable protected playback URL or token.
+- Reuse the transactional publication outbox, idempotency keys, retries, cancellation, and per-relay receipts. Notes and every live-activity lifecycle update are independent, auditable delivery items rather than hidden side effects of saving a draft.
+- Extend Bunker with separate, narrowly validated policies for kinds `1` and `30311`. Sign the initial note or planned live item at scheduling time. Because a live activity needs later state changes, either require exact approval for every update or introduce a revocable, time-bounded grant restricted to one event identifier, allowed fields, relays, and session window; never reuse an unrestricted organization signing grant.
+- Optionally surface the live event's Nostr conversation on its Insider page in a later moderation phase. Keep relay selection, spam controls, report/block handling, author labels, and whether NIP-53 live-chat events are retained as explicit product decisions rather than silently importing every reply.
+- Preserve a durable post-stream record: mark the activity ended, link the recording/transcript when available, and connect the Nostr event, Insider archive page, podcast/video publication, and analytics without changing their stable identifiers.
+
+## V2: broader social video
+
+- LinkedIn article/link announcements if an approved organization integration is available
+- Instagram/Reels delivery for explicitly selected short videos, including aspect-ratio/caption validation
+- YouTube Shorts reuse through the existing YouTube integration
+- Platform-specific preview and approval instead of blindly duplicating one caption everywhere
+
+X long-form Articles are not in X’s official public write API. V1 should use the supported post endpoint for an announcement and canonical link. A private/undocumented Article integration would be brittle and should only be an explicitly accepted operational experiment, never the canonical publishing path.
+
+## Analytics principles
+
+- Label email opens as estimates.
+- Keep raw events for a short documented retention period; retain aggregates longer.
+- Do not put emails or person IDs in tracking URLs.
+- Never expose individual-reader activity to writers; editors see aggregate publication and campaign results.
+- Record platform delivery IDs and timestamps, but link out to platform-native analytics rather than scraping private interfaces.

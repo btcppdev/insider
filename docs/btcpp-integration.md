@@ -1,0 +1,235 @@
+# Required Bitcoin++ integration
+
+## Ownership rule
+
+Bitcoin++ supplies identity plus shared commerce and delivery infrastructure. Insider owns the Insider product and subscriber relationship.
+
+- `btcpp.dev` owns accounts, OAuth, public profiles, and global roles.
+- Shared Bitcoin++ commerce owns provider credentials and financial evidence: orders, attempts, settlements, refunds, canonical receipt facts, and reconciliation.
+- Bitcoin++ owns author payee onboarding, sensitive tax documentation, verified payout destinations, payout eligibility, withholding, and required tax reporting.
+- Insider owns effective membership, access grants, one-time article access, plans, trials, complimentary and legacy terms, newsletter subscriptions, stream/frequency choices, notification preferences, subscriber-only access tokens, branded receipt presentation, and all management UI.
+- The shared mailer delivers frozen campaigns and maintains provider/global suppression facts; it does not decide Insider stream consent or campaign audiences.
+- The `btcpp.dev` website stores only a minimal Insider `none`/`free`/`paid` subscriber projection for its private dashboard. Public `/whois` recognition comes from explicit badges issued by the Bitcoin++ Insider organization and independently accepted by the person.
+
+See [the billing boundary](billing.md) for the grant model and purchase lifecycle.
+
+## 1. Identity and editorial authority
+
+Add global person roles:
+
+- `insider-writer`: create and edit owned drafts and submit them for review;
+- `insider-editor`: edit, schedule, and publish all Insider content.
+
+Return these with the existing `roles` array from `GET /api/v1/me`. Do not add an OAuth scope just to represent a role: scopes describe what the OAuth client may read, while roles describe what the current person may do.
+
+Insider requests the existing `identity:self:read` and `profile:self:read` scopes. The private profile response supplies stable identity and byline fields:
+
+```json
+{
+  "id": "…",
+  "public_id": "niftynei",
+  "name": "niftynei",
+  "photo": "/media/niftynei.jpg",
+  "profile_url": "/whois/niftynei",
+  "roles": ["insider-writer"]
+}
+```
+
+Relative asset URLs are resolved against `https://btcpp.dev`. Membership, article entitlements, and email subscription arrays must not be required OAuth claims in the target design. After authentication, Insider loads those states from its own database.
+
+Any Bitcoin++ account may establish a reader session. Studio and draft-collaboration permissions are enforced separately. Article-specific collaborators belong in Insider rather than as global Bitcoin++ roles.
+
+## 2. Shared commerce contract
+
+Membership and article-purchase controls are served from `insider.btcpp.dev`. Insider calls shared commerce server to server to create an account-bound checkout or billing-management session. Provider-hosted pages must return to an allowlisted Insider URL.
+
+Shared commerce remains responsible for:
+
+- server-selected product codes, prices, currencies, tax treatment, and service periods;
+- Stripe/OpenNode credentials and provider API calls;
+- replay-safe webhook verification and server-side settlement lookup;
+- immutable orders, payment attempts, settlements, refunds, reversals, and receipts;
+- account ownership and allowed return destinations;
+- reconciliation of missed, duplicated, and out-of-order provider events.
+
+Insider remains responsible for:
+
+- plan names and editorial benefits;
+- whether a settled product grants membership or one article;
+- effective membership across overlapping paid and policy grants;
+- trial, grace, expiration, renewal-message, and cancellation presentation;
+- the local paywall and purchased-article library.
+- the Insider-branded receipt email, hosted receipt page, and receipt history.
+
+Never grant access from a browser success redirect. Insider's implemented callback is `POST /api/internal/commerce/open-access`, authenticated with a dedicated bearer secret. Once settlement is verified, shared commerce sends an idempotent event such as:
+
+```json
+{
+  "event_id": "commerce-event-…",
+  "event_kind": "settled",
+  "product_code": "insider.membership.annual",
+  "contribution_publication_id": "article-uuid",
+  "source_reference": "immutable-order-item-id",
+  "person_id": "…",
+  "amount_cents": 21000,
+  "currency": "USD",
+  "access_starts_at": "2026-09-14T18:00:00Z",
+  "access_ends_at": "2027-09-14T18:00:00Z",
+  "occurred_at": "2026-09-14T18:00:00Z"
+}
+```
+
+For a $2.10 one-time article purchase, `product_code` is `insider.article` and `resource_id` matches the server-validated publication ID. `insider.open-access` charges the campaign's snapshotted remaining amount and has the same resource. Refund/reversal events use `event_kind: reversed`, reference the original event, and carry the same immutable commerce item. Insider atomically records the contribution and creates or revokes the corresponding local access grant. One order item may contribute to only one article campaign.
+
+The checkout request arrives from Insider at `POST /api/internal/insider/checkouts` with a service bearer token and `Idempotency-Key`. Shared commerce must re-resolve the supplied product, person, resource, campaign allocation, amount, currency, and allowlisted return URLs rather than treating Insider's JSON as a provider-ready quote. The full implemented request and callback fields are specified in [the billing contract](billing.md#implemented-shared-commerce-contract).
+
+The implemented V1 checkout buys fixed one-month or one-year access through either Stripe or OpenNode. Neither is currently automatic recurring billing. Stripe subscription state, cancel-at-period-end, and renewal webhooks may replace the fixed card terms after the full lifecycle is implemented; OpenNode remains prepaid and needs renewal messaging.
+
+### Insider-branded receipt events
+
+Every verified payment or refund must yield an idempotent commerce event for Insider's transactional receipt outbox. The event contains only presentation-safe financial facts: stable receipt/order/payment references, person ID when known, product/resource IDs, line items, exact totals and currency, settlement time, payment-method summary, applicable service period, and provider receipt reference. For Lightning it also contains the exact sats settled and the fiat quote timestamp. It never contains card data, provider credentials, or unrelated billing-profile fields.
+
+Insider uses those facts to send an Insider Edition-branded transactional email and to render `/account/receipts/{receipt_id}`. The receipt shows the official Insider lockup and product language while clearly identifying the legal merchant of record, support contact, taxes, refund state, and membership paid-through/renewal terms. Receipt delivery ignores editorial newsletter opt-outs but does not alter consent and does not include an email-open tracker. Provider-generated receipts may remain as a compliance fallback; they do not replace the branded Insider receipt.
+
+The isolated `btcpp.dev` worktree now implements the internal service checkout, immutable quote/order/attempt records, Stripe and OpenNode adapters, exact verified-settlement transition, fulfillment dispatch, and reconciliation primitives. It emits presentation-safe receipt facts while leaving grants and access in Insider. Refund/reversal dispatch, adjustment receipts, recurring Stripe state, and staging-provider rehearsal remain. Do not create a second provider ledger in Insider.
+
+## 3. Policy and administrative access
+
+Complimentary memberships, trials, imported paid-through Substack terms, ticket bundles, and contributor benefits are not payments. Insider records them as audited policy grants with source, source reference, policy, actor, reason, start, optional expiry, and revocation evidence.
+
+Required sources include:
+
+- `manual` for a deliberate complimentary/admin grant;
+- `legacy_import` for a source row from Substack migration;
+- `btcpp_benefit` for a verified ticket, speaker, volunteer, writer, or contributor benefit;
+- `promotion` for an Insider trial or campaign;
+- `commerce` only when shared commerce has verified actual payment.
+
+Do not create fake Stripe/OpenNode customers, charges, subscriptions, purchase requests, or receipts for policy access. Multiple grants may overlap; Insider computes effective access from their union.
+
+Bitcoin++ benefit events should contain a stable ticket/role/benefit reference and explicit effective dates. Insider applies them idempotently and records later revocation or expiration without deleting the original evidence.
+
+## 4. Minimal subscriber projection to btcpp.dev
+
+Insider sends `btcpp.dev` a versioned projection after an effective tier or newsletter-status change:
+
+```json
+{
+  "person_id": "…",
+  "subscriber_tier": "paid",
+  "newsletter_status": "subscribed",
+  "version": 42,
+  "as_of": "2026-09-14T18:00:00Z"
+}
+```
+
+The receiver rejects stale versions and stores no Insider expiry, cancellation setting, grant source, provider, purchase, article entitlement, stream, cadence, or notification preference.
+
+`subscriber_tier` is `none`, `free`, or `paid`. `paid` identifies current paid-tier product access, not proof of payment: trials, complimentary terms, legacy imports, ticket bundles, and contributor benefits may all confer that tier. `newsletter_status` is independently `subscribed` or `not_subscribed`, so a paid member who turns off every email remains paid without being represented as subscribed to mail.
+
+The Bitcoin++ dashboard privately shows the explicit free/paid tier, coarse newsletter status, and a “Manage on Insider” link to `https://insider.btcpp.dev/account`. The status projection must not directly render anything on `/whois/{public_id}`.
+
+This projection is informational. Insider never authorizes content from it.
+
+The Insider organization inside Bitcoin++ may use the projected tier to offer distinct free-subscriber or paid-subscriber badges. Issuance is not publication: the person must independently accept or add the badge through the Bitcoin++ badge system before `/whois` displays it. No Insider badge-visibility preference or projection field is involved. Badges never authorize content, and the organization must define whether they expire with current status or represent historical support.
+
+## 5. Subscriber contacts, streams, and mail delivery
+
+Insider is the source of truth for the six streams:
+
+```text
+insider.last-week-in-bitcoin
+insider.bitcoin-core
+insider.deep-dives
+insider.interviews
+insider.podcasts
+insider.friday-show
+```
+
+Insider records `never selected`, `subscribed`, and `unsubscribed` distinctly, with source and timestamp. It owns contextual signup, double opt-in, per-stream controls, delivery frequency, global pause, unsubscribe-from-current, unsubscribe-all, and passwordless preference links. Paid checkout, ticket checkout, one-time article purchase, and contributor status never add an email stream without explicit consent.
+
+The existing Bitcoin++ contact list may be reused for delivery addresses and global bounce/complaint suppression. That infrastructure fact does not make it the source of Insider consent. Insider may link a local subscriber to an existing contact ID and creates/updates the contact through an authenticated delivery API as needed.
+
+At send time Insider:
+
+1. resolves the union of locally eligible subscribers for the selected streams;
+2. applies local consent, frequency, and pause policy;
+3. excludes the shared mailer's current global suppressions;
+4. deduplicates recipients and freezes an auditable campaign snapshot;
+5. hands the authorized representation and snapshot to the shared mailer.
+
+The shared mailer durably accepts the campaign, sends it, and reports provider acceptance, delivery, bounce, complaint, and estimated-open events. It must not reinterpret stream membership. Insider presents those aggregate results in its analytics dashboard.
+
+Subscriber-first article links and their opaque token hashes are created and verified by Insider. Tokens contain no email or person ID, expire after a bounded interval, and produce only a short-lived free-subscriber session after Insider rechecks current consent. They never satisfy paid membership or one-time article access.
+
+## 6. Notification delivery
+
+Insider owns notification categories and reader choices, including editorial announcements and future draft-review events. A shared Bitcoin++ notification service may transport an already-authorized email or other channel message, but it does not own Insider preferences.
+
+Insider emits delivery requests only after applying local preference policy. Provider delivery facts return to Insider for status and analytics. This is the same policy-versus-infrastructure boundary as campaign mail.
+
+## 7. Article-tip payment service
+
+Tips are payment infrastructure, not membership or newsletter subscriptions. Keep Lightning credentials, invoice creation, and settlement truth behind a shared Bitcoin++ payment service. Insider exposes a same-origin browser API and forwards only trusted publication metadata:
+
+```http
+POST /api/internal/insider/tips
+Authorization: Bearer <service token>
+Idempotency-Key: insider-tip:<request-id>
+Content-Type: application/json
+
+{
+  "publication_id": "…",
+  "publication_slug": "relay-policy",
+  "canonical_url": "https://insider.btcpp.dev/p/relay-policy",
+  "title": "Relay policy",
+  "amount_sats": 2100,
+  "authors": [{"person_id": "…", "name": "Nifty"}]
+}
+```
+
+The browser never supplies recipient or author identity. A WebLN result is UX feedback, not settlement truth; only a verified provider event or node lookup marks a tip paid. OpenNode can provide the first adapter, with direct Core Lightning as the preferred self-hosted path. `zap-tunnel` remains an optional LNURL-facing experiment rather than a required layer.
+
+## 8. Author payout eligibility
+
+Insider may accrue an author's share before the author completes payee onboarding, but it must not create or release a payout until Bitcoin++ confirms current eligibility. For a U.S. independent contractor this generally means Bitcoin++ has the applicable Form W-9 information on file and handles any required Form 1099 reporting; foreign payees may require a W-8 series form or other jurisdiction-appropriate documentation.
+
+Taxpayer identifiers, submitted forms, legal addresses, withholding evidence, and compliance-review details never enter Insider's database, logs, browser payloads, or OAuth claims. Insider consumes a narrow authenticated server-to-server result such as:
+
+```json
+{
+  "person_id": "…",
+  "status": "eligible",
+  "version": 7,
+  "as_of": "2026-09-14T18:00:00Z",
+  "manage_url": "https://btcpp.dev/account/payouts"
+}
+```
+
+Only `eligible` permits payout. `missing`, `pending_review`, `blocked`, or `expired` leaves earnings accrued and visible inside Insider but locks withdrawal and directs the author to `manage_url`. The payout service must recheck eligibility at payout creation and again before releasing funds; Insider must not authorize from a stale cached result. Bitcoin++ remains responsible for legal-name matching, withholding, tax reporting, and secure document retention.
+
+Insider owns the author's private, prospective earnings-allocation preference. The first UI supports an author destination or a 100% OpenSats direction and preserves every preference change; the eventual accrual ledger snapshots the applicable preference version. Bitcoin++ owns the approved-recipient registry and must confirm that a selected charity is still eligible before disbursement. If it is not, funds remain accrued and blocked for review rather than silently reverting to another recipient. This direction is independent from public bylines and public-release funder credit, and it must not be described as a way to avoid payee reporting or as a guaranteed personal charitable deduction.
+
+## 9. OAuth client registration
+
+Register `Bitcoin++ Insider` with:
+
+```text
+redirect URI: https://insider.btcpp.dev/auth/callback
+allowed scopes: identity:self:read profile:self:read
+token endpoint auth: client_secret_basic
+```
+
+For beta use `https://beta.btcpp.dev/auth/callback`. For local development use a separate client with `http://localhost:8890/auth/callback`. Do not reuse production secrets locally.
+
+## 10. Migration and implementation order
+
+1. Keep the identity/profile/role OAuth response and remove Insider product state as a required identity response.
+2. Finish the generic shared-commerce ledger and expose account-bound checkout plus idempotent fulfillment and receipt events.
+3. Add Insider-owned contacts/preferences, access grants, effective membership, and article entitlements.
+4. Build `/account` membership, billing, newsletters, notifications, purchases, and receipt-history pages on Insider, plus branded transactional receipt rendering.
+5. Change email handoff so Insider freezes recipients and the shared mailer only transports and reports outcomes.
+6. Add the minimal Insider paid/free subscriber projection for the private `btcpp.dev` dashboard, then connect projected eligibility to the Bitcoin++ Insider organization's explicit badge-issuance flow.
+7. Adapt the existing Stripe/OpenNode prototype to this boundary, then test purchase, renewal, cancellation, refund, expiry, complimentary, trial, ticket, contributor, and overlapping-grant cases.
+8. Import Substack consent and paid-through grants with original source identifiers and timestamps.
+9. Register OAuth clients, disable demo mode, and rehearse the complete flow on beta before cutover.

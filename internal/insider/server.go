@@ -1,0 +1,1391 @@
+package insider
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web/templates/*.tmpl web/static/*
+var webFiles embed.FS
+
+type ServerConfig struct {
+	BaseURL                  string
+	BitcoinPlusPlus          string
+	OAuth                    OAuthConfig
+	TrackingSecret           []byte
+	DemoMode                 bool
+	PodcastArtwork           string
+	PublishWebhook           string
+	PublishToken             string
+	CampaignEndpoint         string
+	CampaignToken            string
+	AudienceEndpoint         string
+	AudienceToken            string
+	EditorialTimezone        string
+	TipEndpoint              string
+	TipToken                 string
+	ArticlePurchaseURL       string
+	CommerceCheckoutEndpoint string
+	CommerceToken            string
+	CommerceFulfillmentToken string
+	TransactionalEndpoint    string
+	TransactionalToken       string
+	ProjectionEndpoint       string
+	ProjectionToken          string
+	AssetStorage             AssetStorage
+	MaxAssetBytes            int64
+	NostrSigner              NostrSigner
+	NostrPublisher           NostrEventPublisher
+}
+
+type Server struct {
+	config            ServerConfig
+	store             Store
+	sessions          *SessionManager
+	publisher         *Publisher
+	httpClient        *http.Client
+	logger            *log.Logger
+	assets            AssetStorage
+	maxAssetBytes     int64
+	location          *time.Location
+	workerID          string
+	contextLinkMu     sync.Mutex
+	contextLinks      map[string]contextLinkCacheEntry
+	nostrSigner       NostrSigner
+	nostrPublisher    NostrEventPublisher
+	transactionalWake chan struct{}
+	nostrSigning      nostrSigningCoordinator
+}
+
+type pageData struct {
+	Title               string
+	Description         string
+	CanonicalURL        string
+	BodyClass           string
+	User                *User
+	CSRF                string
+	Year                int
+	Notice              string
+	Query               string
+	Publication         *Publication
+	Publications        []*Publication
+	LeadPublication     *Publication
+	SecondaryStories    []*Publication
+	TickerPublications  []*Publication
+	HomepageVideo       *homepageVideo
+	EditionDate         string
+	Recommendations     []*Publication
+	ContextLinks        []articleContextLink
+	Deliveries          []*Delivery
+	Stats               PublicationStats
+	EmailPreview        template.HTML
+	FormError           string
+	SubscribeURL        string
+	SubscribeStream     string
+	MembershipURL       string
+	DemoMode            bool
+	AssetUploads        bool
+	AssetUploadLimit    string
+	HasXEmbeds          bool
+	TipsEnabled         bool
+	ArticlePreview      bool
+	ArticleAccess       AccessLevel
+	AccessLabel         string
+	AccessExplanation   string
+	PreviewBoundary     string
+	ArticlePurchaseURL  string
+	OpenAccessCampaign  *OpenAccessCampaign
+	OpenAccessCheckout  bool
+	CheckoutRequestID   string
+	CheckoutExpiresAt   string
+	ViewerIsMember      bool
+	EarningsPreference  *AuthorEarningsPreference
+	ApprovedCharities   []ApprovedCharity
+	EditorialTimezone   string
+	BitcoinPlusPlusURL  string
+	MarkdownDigest      string
+	MarkdownURL         string
+	NostrSigning        *NostrSigning
+	NostrSigningCurrent bool
+	NostrConfigured     bool
+	PreferencePage      *subscriberPreferencePage
+	SubscriptionRequest *subscriptionRequestPage
+	Account             *accountPage
+	Receipt             *Receipt
+	AccessGrantPage     *accessGrantPage
+}
+
+type homepageVideo struct {
+	Publication *Publication
+	DirectURL   string
+	MIMEType    string
+	EmbedURL    string
+	ManualURL   string
+	WatchURL    string
+}
+
+func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
+	secure := strings.HasPrefix(config.BaseURL, "https://")
+	maximum := config.MaxAssetBytes
+	if maximum <= 0 {
+		maximum = DefaultMaxAssetBytes
+	}
+	timezone := strings.TrimSpace(config.EditorialTimezone)
+	if timezone == "" {
+		timezone = "America/Chicago"
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		logger.Printf("invalid editorial timezone %q; using UTC: %v", timezone, err)
+		timezone, location = "UTC", time.UTC
+	}
+	config.EditorialTimezone = timezone
+	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
+	server.publisher = &Publisher{BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, CampaignURL: config.CampaignEndpoint, CampaignToken: config.CampaignToken, HTTPClient: server.httpClient}
+	return server
+}
+
+func (server *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(webFiles, "web/static")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	if local, ok := server.assets.(*LocalAssetStorage); ok {
+		mux.Handle("GET /media/", http.StripPrefix("/media/", cacheAssets(local.Handler())))
+	}
+	mux.HandleFunc("GET /", server.home)
+	mux.HandleFunc("GET /healthz", server.health)
+	mux.HandleFunc("GET /search", server.search)
+	mux.HandleFunc("GET /p/{slug}/source.md", server.articleMarkdown)
+	mux.HandleFunc("GET /p/{slug}", server.article)
+	mux.HandleFunc("GET /articles/{slug}", server.article)
+	mux.HandleFunc("POST /api/articles/{slug}/tips", server.createTip)
+	mux.HandleFunc("GET /api/tips/{id}", server.tipStatus)
+	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
+	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
+	mux.HandleFunc("POST /api/internal/commerce/open-access", server.openAccessFulfillment)
+	mux.HandleFunc("GET /feed", server.articleFeed)
+	mux.HandleFunc("GET /feed.xml", server.articleFeed)
+	mux.HandleFunc("GET /podcast/feed.xml", server.podcastFeed)
+	mux.HandleFunc("GET /o/{token}", server.trackOpen)
+	mux.HandleFunc("GET /auth/login", server.login)
+	mux.HandleFunc("GET /auth/callback", server.oauthCallback)
+	mux.HandleFunc("GET /auth/subscriber", server.subscriberAccess)
+	mux.HandleFunc("GET /auth/demo", server.demoLogin)
+	mux.HandleFunc("POST /auth/logout", server.logout)
+	mux.HandleFunc("GET /account", server.account)
+	mux.HandleFunc("GET /account/receipts/{id}", server.accountReceipt)
+	mux.HandleFunc("POST /account/membership/checkout", server.createMembershipCheckout)
+	mux.HandleFunc("POST /demo/subscribe", server.demoSubscribe)
+	mux.HandleFunc("POST /subscribe", server.requestSubscription)
+	mux.HandleFunc("GET /subscriptions/confirm", server.confirmSubscription)
+	mux.HandleFunc("GET /preferences/{token}", server.subscriberPreferences)
+	mux.HandleFunc("POST /preferences/{token}", server.updateSubscriberPreferences)
+	mux.HandleFunc("GET /studio", server.studio)
+	mux.HandleFunc("GET /studio/earnings", server.earningsSettings)
+	mux.HandleFunc("POST /studio/earnings", server.updateEarningsSettings)
+	mux.HandleFunc("GET /studio/access", server.accessGrants)
+	mux.HandleFunc("POST /studio/access", server.createAccessGrant)
+	mux.HandleFunc("POST /studio/access/{id}/revoke", server.revokeAccessGrant)
+	mux.HandleFunc("GET /studio/articles/new", server.newPublication)
+	mux.HandleFunc("GET /studio/schedule/resolve", server.resolveSchedule)
+	mux.HandleFunc("POST /studio/articles", server.createPublication)
+	mux.HandleFunc("GET /studio/articles/{id}/edit", server.editPublication)
+	mux.HandleFunc("POST /studio/articles/{id}", server.updatePublication)
+	mux.HandleFunc("POST /studio/articles/{id}/publish", server.publishPublication)
+	mux.HandleFunc("POST /studio/articles/{id}/nostr-signing", server.beginNostrSigning)
+	mux.HandleFunc("GET /studio/articles/{id}/nostr-signing", server.nostrSigningStatus)
+	mux.HandleFunc("POST /studio/articles/{id}/open-access", server.configureOpenAccessCampaign)
+	mux.HandleFunc("POST /studio/articles/{id}/deliveries/{destination}/cancel", server.cancelDelivery)
+	mux.HandleFunc("GET /studio/articles/{id}/email", server.previewEmail)
+	mux.HandleFunc("POST /studio/articles/{id}/email/test", server.sendEmailTest)
+	mux.HandleFunc("POST /studio/markdown/preview", server.previewMarkdown)
+	mux.HandleFunc("POST /studio/assets/prepare", server.prepareAssetUpload)
+	mux.HandleFunc("PUT /studio/assets/local/{key...}", server.putLocalAsset)
+	return server.securityHeaders(mux)
+}
+
+func (server *Server) StartScheduler(ctx context.Context) {
+	server.publishDue(ctx)
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-server.transactionalWake:
+			server.processTransactionalEmails(ctx, 100)
+		case <-ticker.C:
+			server.publishDue(ctx)
+		}
+	}
+}
+
+func (server *Server) publishDue(ctx context.Context) {
+	items, err := server.store.PublishDue(ctx, time.Now().UTC(), 50)
+	if err != nil {
+		server.logger.Printf("publish scheduled publications: %v", err)
+		return
+	}
+	for _, publication := range items {
+		if publication.Status == StatusPublished {
+			server.logger.Printf("publication %s is live with a durable delivery outbox", publication.ID)
+		}
+	}
+	configured := server.publisher.ConfiguredDestinations()
+	if server.nostrPublisher != nil {
+		configured = append(configured, DestinationNostr)
+	}
+	if err := server.store.RequeueWaitingDeliveries(ctx, configured); err != nil {
+		server.logger.Printf("requeue configured destinations: %v", err)
+	}
+	server.processSubscriberProjections(ctx, 100)
+	server.processTransactionalEmails(ctx, 100)
+	server.processDeliveries(ctx, 100)
+}
+
+func (server *Server) processDeliveries(ctx context.Context, maximum int) {
+	processed := 0
+	for processed < maximum {
+		limit := 10
+		if remaining := maximum - processed; remaining < limit {
+			limit = remaining
+		}
+		deliveries, err := server.store.ClaimDeliveries(ctx, server.workerID, time.Now().UTC(), 2*time.Minute, limit)
+		if err != nil {
+			server.logger.Printf("claim publication deliveries: %v", err)
+			return
+		}
+		if len(deliveries) == 0 {
+			return
+		}
+		for _, delivery := range deliveries {
+			server.processDelivery(ctx, delivery)
+			processed++
+		}
+	}
+}
+
+func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
+	publication, err := server.store.GetByID(ctx, delivery.PublicationID)
+	result := DeliveryResult{}
+	if err == nil {
+		if delivery.Destination == DestinationNostr {
+			result, err = server.deliverNostr(ctx, publication)
+		} else if delivery.Destination == DestinationEmail {
+			var audience *CampaignAudience
+			audience, err = server.freezeCampaignAudience(ctx, publication, delivery)
+			if err == nil {
+				result, err = server.publisher.DeliverCampaign(ctx, publication, delivery, audience, server.config.TrackingSecret)
+			}
+		} else {
+			result, err = server.publisher.Deliver(ctx, publication, delivery)
+		}
+	}
+	if len(result.Payload) > 0 {
+		delivery.Payload = append([]byte(nil), result.Payload...)
+	}
+	now := time.Now().UTC()
+	switch {
+	case err == nil:
+		delivery.Status = DeliveryPublished
+		if delivery.Destination == DestinationEmail {
+			delivery.Status = DeliveryAccepted
+		}
+		delivery.ExternalID = result.ExternalID
+		delivery.LastError = ""
+		if delivery.Status == DeliveryPublished {
+			delivery.CompletedAt = &now
+		}
+	case errors.Is(err, ErrDestinationNotConfigured):
+		delivery.Status = DeliveryWaitingConfig
+		delivery.LastError = err.Error()
+	case err != nil:
+		delivery.Status = DeliveryFailed
+		delivery.LastError = err.Error()
+		delivery.AvailableAt = now.Add(deliveryRetryDelay(delivery.Attempts))
+	}
+	if err := server.store.UpdateDelivery(ctx, delivery); err != nil && !errors.Is(err, ErrNotFound) {
+		server.logger.Printf("complete %s delivery for %s: %v", delivery.Destination, delivery.PublicationID, err)
+		return
+	}
+	if delivery.Destination == DestinationEmail && delivery.Status == DeliveryAccepted {
+		if err := server.store.SetRecipientCount(ctx, delivery.PublicationID, result.RecipientCount); err != nil {
+			server.logger.Printf("record campaign recipient count for %s: %v", delivery.PublicationID, err)
+		}
+	}
+}
+
+func deliveryRetryDelay(attempt int) time.Duration {
+	delay := 30 * time.Second
+	for current := 1; current < attempt && delay < 6*time.Hour; current++ {
+		delay *= 2
+	}
+	if delay > 6*time.Hour {
+		return 6 * time.Hour
+	}
+	return delay
+}
+
+func (server *Server) home(w http.ResponseWriter, r *http.Request) {
+	items, err := server.store.List(r.Context(), false)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	lead, video, secondary := homepageSections(items, time.Now().UTC())
+	server.render(w, r, "home.tmpl", pageData{
+		Title: "Bitcoin++ Insider", Description: "The inside scoop from bitcoin++", BodyClass: "home-page",
+		Publications: items, LeadPublication: lead, HomepageVideo: video, SecondaryStories: secondary,
+		TickerPublications: firstPublications(items, 8), EditionDate: time.Now().In(server.location).Format("Monday, January 2, 2006"),
+		Notice: r.URL.Query().Get("notice"),
+	})
+}
+
+func homepageSections(items []*Publication, now time.Time) (*Publication, *homepageVideo, []*Publication) {
+	var lead *Publication
+	var video *homepageVideo
+	for _, publication := range items {
+		if publication == nil || publication.Status != StatusPublished {
+			continue
+		}
+		if lead == nil && publication.Kind != KindVideo {
+			lead = publication
+		}
+		if video == nil && publication.Kind == KindVideo && publication.EffectiveAccess(now) == AccessPublic {
+			video = homepageVideoFor(publication)
+		}
+	}
+	if lead == nil && len(items) > 0 {
+		lead = items[0]
+	}
+	secondary := make([]*Publication, 0, 3)
+	for _, publication := range items {
+		if publication == nil || publication == lead || (video != nil && publication == video.Publication) {
+			continue
+		}
+		secondary = append(secondary, publication)
+		if len(secondary) == 3 {
+			break
+		}
+	}
+	return lead, video, secondary
+}
+
+func homepageVideoFor(publication *Publication) *homepageVideo {
+	if publication == nil {
+		return nil
+	}
+	result := &homepageVideo{Publication: publication}
+	if publication.Media != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(publication.Media.MIMEType)), "video/") {
+		if mediaURL := safeMediaURL(publication.Media.URL); mediaURL != "" {
+			result.DirectURL = mediaURL
+			result.MIMEType = publication.Media.MIMEType
+			return result
+		}
+	}
+	watchURL, embedURL := firstYouTubeEmbed(publication.Markdown)
+	if embedURL == "" {
+		return nil
+	}
+	result.WatchURL = watchURL
+	result.ManualURL = embedURL + "?playsinline=1&rel=0"
+	result.EmbedURL = embedURL + "?autoplay=1&mute=1&playsinline=1&rel=0"
+	return result
+}
+
+func firstPublications(items []*Publication, maximum int) []*Publication {
+	if maximum <= 0 || maximum >= len(items) {
+		return items
+	}
+	return items[:maximum]
+}
+
+func (server *Server) health(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok\n"))
+}
+
+func (server *Server) article(w http.ResponseWriter, r *http.Request) {
+	publication, err := server.store.GetBySlug(r.Context(), r.PathValue("slug"))
+	if err != nil || publication.Status != StatusPublished {
+		http.NotFound(w, r)
+		return
+	}
+	markdownDigest := MarkdownDigest(publication.Markdown)
+	user, _ := server.sessions.Current(r)
+	now := time.Now().UTC()
+	effectiveAccess := publication.EffectiveAccess(now)
+	accessLabel := publication.AccessLabel(now)
+	accessExplanation := publication.AccessExplanation(now)
+	articlePreview := false
+	canRead := user.CanRead(publication, now)
+	viewerIsMember := user.IsMember()
+	if user != nil && strings.TrimSpace(user.PersonID) != "" {
+		viewerIsMember, err = server.store.HasMembershipAccess(r.Context(), user.PersonID, now)
+		if err == nil && !canRead {
+			canRead, err = server.store.HasPaidAccess(r.Context(), user.PersonID, publication.ID, now)
+		}
+		if err != nil {
+			server.internalError(w, err)
+			return
+		}
+	}
+	if !canRead {
+		clone := clonePublication(publication)
+		clone.HTML = string(RenderMemberPreview(publication.Markdown, MemberPreviewPercent))
+		clone.Markdown = ""
+		clone.Media = nil
+		publication = clone
+		articlePreview = true
+	} else {
+		publication.HTML = string(RenderMarkdown(publication.Markdown))
+	}
+	if effectiveAccess != AccessPublic {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Vary", "Cookie")
+		w.Header().Set("X-Robots-Tag", "noarchive")
+	}
+	recommendations, _ := Recommend(r.Context(), server.store, publication, 3)
+	contextLinks := server.articleContextLinks(r.Context(), publication.HTML)
+	openAccessCampaign, campaignErr := server.store.OpenAccessCampaign(r.Context(), publication.ID)
+	if campaignErr != nil && !errors.Is(campaignErr, ErrNotFound) {
+		server.internalError(w, campaignErr)
+		return
+	}
+	server.render(w, r, "article.tmpl", pageData{
+		Title: publication.Title, Description: publication.Dek,
+		CanonicalURL: strings.TrimRight(server.config.BaseURL, "/") + "/p/" + publication.Slug,
+		Publication:  publication, Recommendations: recommendations, ContextLinks: contextLinks,
+		Notice:         r.URL.Query().Get("notice"),
+		ArticlePreview: articlePreview, ArticleAccess: effectiveAccess, AccessLabel: accessLabel, AccessExplanation: accessExplanation, PreviewBoundary: previewBoundary(publication.Markdown),
+		ArticlePurchaseURL: server.articlePurchaseURL(publication, articlePreview),
+		OpenAccessCampaign: openAccessCampaign,
+		ViewerIsMember:     viewerIsMember,
+		MarkdownDigest:     markdownDigest, MarkdownURL: "/p/" + url.PathEscape(publication.Slug) + "/source.md",
+	})
+}
+
+func (server *Server) articlePurchaseURL(publication *Publication, articlePreview bool) string {
+	if !articlePreview || publication == nil || publication.EffectiveAccess(time.Now().UTC()) != AccessMembers || strings.TrimSpace(server.config.ArticlePurchaseURL) == "" {
+		return ""
+	}
+	target, err := url.Parse(server.config.ArticlePurchaseURL)
+	if err != nil || !target.IsAbs() || (target.Scheme != "http" && target.Scheme != "https") {
+		server.logger.Printf("invalid article purchase URL %q", server.config.ArticlePurchaseURL)
+		return ""
+	}
+	query := target.Query()
+	query.Set("publication_id", publication.ID)
+	query.Set("return_to", strings.TrimRight(server.config.BaseURL, "/")+"/p/"+publication.Slug)
+	target.RawQuery = query.Encode()
+	return target.String()
+}
+
+func (server *Server) search(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	var items []*Publication
+	var err error
+	if query != "" {
+		items, err = server.store.Search(r.Context(), query, 40)
+	}
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	server.render(w, r, "search.tmpl", pageData{Title: "Search", Query: query, Publications: items})
+}
+
+func (server *Server) podcastFeed(w http.ResponseWriter, r *http.Request) {
+	items, err := server.store.List(r.Context(), false)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	feed, err := PodcastFeed(items, server.config.BaseURL, server.config.PodcastArtwork)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write(feed)
+}
+
+func (server *Server) articleFeed(w http.ResponseWriter, r *http.Request) {
+	items, err := server.store.List(r.Context(), false)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	feed, lastModified, err := ArticleFeed(items, server.config.BaseURL)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	checksum := sha256.Sum256(feed)
+	etag := `"` + hex.EncodeToString(checksum[:]) + `"`
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.Header().Set("ETag", etag)
+	if !lastModified.IsZero() {
+		w.Header().Set("Last-Modified", lastModified.Format(http.TimeFormat))
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if modifiedSince, parseErr := http.ParseTime(r.Header.Get("If-Modified-Since")); parseErr == nil && !lastModified.IsZero() && !lastModified.After(modifiedSince) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(feed)
+}
+
+func (server *Server) trackOpen(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSuffix(r.PathValue("token"), ".gif")
+	publicationID, _, ok := ParseOpenTrackingToken(server.config.TrackingSecret, token)
+	if ok {
+		tokenHash := sha256.Sum256([]byte(token))
+		agentHash := sha256.Sum256([]byte(r.UserAgent()))
+		_ = server.store.RecordOpen(r.Context(), OpenEvent{TokenHash: hex.EncodeToString(tokenHash[:]), PublicationID: publicationID, OpenedAt: time.Now().UTC(), UserAgentHash: hex.EncodeToString(agentHash[:12])})
+	}
+	w.Header().Set("Content-Type", "image/gif")
+	w.Header().Set("Cache-Control", "no-store, private")
+	_, _ = w.Write([]byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"))
+}
+
+func (server *Server) subscriberAccess(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	subscriberID, publicationID, ok := parseSignedSubscriberLink(server.config.TrackingSecret, token, subscriberLinkArticle, time.Now().UTC())
+	if !ok {
+		http.Redirect(w, r, "/?notice="+url.QueryEscape("That subscriber link is unavailable. Request a fresh Insider email and try again."), http.StatusSeeOther)
+		return
+	}
+	publication, err := server.store.GetByID(r.Context(), publicationID)
+	if err != nil || publication == nil || publication.Status != StatusPublished {
+		http.NotFound(w, r)
+		return
+	}
+	subscriber, err := server.store.SubscriberByID(r.Context(), subscriberID)
+	if err != nil || !subscriber.ActiveForStreams(publication.EmailStreams, time.Now().UTC()) {
+		http.Redirect(w, r, "/?notice="+url.QueryEscape("That subscriber link expired or its targeted subscription is no longer active."), http.StatusSeeOther)
+		return
+	}
+	effectiveAccess := publication.EffectiveAccess(time.Now().UTC())
+	if effectiveAccess == AccessMembers {
+		http.Redirect(w, r, "/p/"+url.PathEscape(publication.Slug), http.StatusSeeOther)
+		return
+	}
+	if effectiveAccess == AccessSubscribers {
+		current, _ := server.sessions.Current(r)
+		user := &User{Subscriber: true}
+		if current != nil {
+			copy := *current
+			copy.Subscriber = true
+			user = &copy
+		}
+		server.sessions.Create(w, user)
+	}
+	http.Redirect(w, r, "/p/"+url.PathEscape(publication.Slug), http.StatusSeeOther)
+}
+
+func (server *Server) login(w http.ResponseWriter, r *http.Request) {
+	if server.config.OAuth.ClientID == "" && server.config.DemoMode {
+		destination := "/auth/demo"
+		if returnTo := safeReturnTo(r.URL.Query().Get("return_to")); returnTo != "" {
+			destination += "?return_to=" + url.QueryEscape(returnTo)
+		}
+		http.Redirect(w, r, destination, http.StatusSeeOther)
+		return
+	}
+	if err := server.sessions.StartOAuth(w, r, server.config.OAuth); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+	}
+}
+
+func (server *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
+	user, returnTo, err := server.sessions.CompleteOAuth(w, r, server.config.OAuth, server.httpClient)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	// Bitcoin++ supplies identity and a verified primary email. Insider owns
+	// newsletter consent, so linking the local subscriber record never changes
+	// a stream from never_selected/unsubscribed to subscribed.
+	if user.Email != "" {
+		if subscriber, subscriberErr := server.store.GetOrCreateSubscriber(r.Context(), user.Email, user.PersonID); subscriberErr != nil {
+			server.logger.Printf("link Bitcoin++ identity to Insider subscriber: %v", subscriberErr)
+		} else {
+			user.Subscriber = subscriber.Active(time.Now().UTC())
+		}
+	}
+	destination := returnTo
+	if destination == "" && user.CanWrite() {
+		destination = "/studio"
+	}
+	if destination == "" {
+		destination = "/"
+	}
+	http.Redirect(w, r, destination, http.StatusSeeOther)
+}
+
+func (server *Server) demoLogin(w http.ResponseWriter, r *http.Request) {
+	if !server.config.DemoMode {
+		http.NotFound(w, r)
+		return
+	}
+	server.sessions.Create(w, &User{Author: Author{PersonID: "demo-editor", PublicID: "satoshi-nakamoto", Name: "Satoshi Nakamoto", PhotoURL: "", ProfileURL: server.config.BitcoinPlusPlus + "/whois/satoshi-nakamoto"}, Email: "editor@example.com", Roles: []string{"insider-editor"}, Membership: MemberActive})
+	destination := safeReturnTo(r.URL.Query().Get("return_to"))
+	if destination == "" {
+		destination = "/studio"
+	}
+	http.Redirect(w, r, destination, http.StatusSeeOther)
+}
+
+func (server *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	server.sessions.Logout(w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (server *Server) demoSubscribe(w http.ResponseWriter, r *http.Request) {
+	if !server.config.DemoMode {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, "/?notice="+url.QueryEscape("Check your inbox to confirm your Insider subscription."), http.StatusSeeOther)
+}
+
+func (server *Server) studio(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	items, err := server.store.List(r.Context(), true)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	server.render(w, r, "studio.tmpl", pageData{Title: "Studio", Publications: items, User: user, Notice: r.URL.Query().Get("notice")})
+}
+
+func (server *Server) newPublication(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesDeepDives, Authors: []Author{user.Author}, Markdown: "## Start with the signal\n\nWrite the story in Markdown. The same source becomes the web article, email, and Nostr long-form post.", Destinations: []Destination{DestinationWeb, DestinationEmail, DestinationNostr, DestinationX}, EmailStreams: []string{SeriesDeepDives.NewsletterStream()}}
+	server.render(w, r, "editor.tmpl", pageData{Title: "New story", Publication: publication, User: user})
+}
+
+func (server *Server) resolveSchedule(w http.ResponseWriter, r *http.Request) {
+	if server.requireWriter(w, r) == nil {
+		return
+	}
+	value := strings.TrimSpace(r.URL.Query().Get("local"))
+	instant, err := server.parseEditorialTime(value)
+	if err != nil {
+		// This endpoint resolves an editor's tentative form value. A nonexistent
+		// daylight-saving time is an expected validation result, not a failed
+		// application request, so return a structured 200 response and let the
+		// form display the error without polluting the browser console.
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"valid": false,
+			"error": "That local time does not exist in " + server.config.EditorialTimezone + ".",
+		})
+		return
+	}
+	local := instant.In(server.location)
+	_, offsetSeconds := local.Zone()
+	sign := "+"
+	if offsetSeconds < 0 {
+		sign = "-"
+		offsetSeconds = -offsetSeconds
+	}
+	offset := sign + strconv.Itoa(offsetSeconds/3600)
+	if minutes := (offsetSeconds % 3600) / 60; minutes != 0 {
+		offset += ":" + strconv.Itoa(minutes)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"valid":    true,
+		"timezone": server.config.EditorialTimezone,
+		"local":    local.Format("Mon, Jan 2, 2006 at 3:04 PM MST"),
+		"offset":   "UTC" + offset,
+		"utc":      instant.Format(time.RFC3339),
+	})
+}
+
+func (server *Server) createPublication(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	publication, err := server.publicationFromForm(r, nil, user)
+	if err != nil {
+		server.render(w, r, "editor.tmpl", pageData{Title: "New story", Publication: publication, User: user, FormError: err.Error()})
+		return
+	}
+	if publication.Status == StatusScheduled && publication.DeliversTo(DestinationNostr) {
+		publication.Status = StatusDraft
+		server.render(w, r, "editor.tmpl", pageData{
+			Title: "New story", Publication: publication, User: user,
+			FormError:       "Save this draft first, then approve its exact Nostr event before scheduling.",
+			NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil,
+		})
+		return
+	}
+	if err := server.store.Save(r.Context(), publication); err != nil {
+		server.internalError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Draft saved."), http.StatusSeeOther)
+}
+
+func (server *Server) editPublication(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	deliveries, _ := server.store.Deliveries(r.Context(), publication.ID)
+	for _, delivery := range deliveries {
+		if delivery.Destination == DestinationNostr {
+			delivery.RelayReceipts = nostrRelayReceipts(delivery.Payload)
+		}
+	}
+	server.refreshCampaignStats(r.Context(), publication.ID, deliveries)
+	stats, _ := server.store.Stats(r.Context(), publication.ID)
+	openAccessCampaign, campaignErr := server.store.OpenAccessCampaign(r.Context(), publication.ID)
+	if campaignErr != nil && !errors.Is(campaignErr, ErrNotFound) {
+		server.internalError(w, campaignErr)
+		return
+	}
+	nostrSigning, _ := server.store.NostrSigning(r.Context(), publication.ID)
+	nostrSigning = server.expireNostrSigning(r.Context(), nostrSigning)
+	nostrSigningCurrent := nostrSigningMatches(publication, server.config.BaseURL, nostrSigning) == nil
+	server.render(w, r, "editor.tmpl", pageData{Title: "Edit · " + publication.Title, Publication: publication, User: user, Notice: r.URL.Query().Get("notice"), Deliveries: deliveries, Stats: stats, OpenAccessCampaign: openAccessCampaign, NostrSigning: nostrSigning, NostrSigningCurrent: nostrSigningCurrent, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil})
+}
+
+func (server *Server) refreshCampaignStats(ctx context.Context, publicationID string, deliveries []*Delivery) {
+	for _, delivery := range deliveries {
+		if delivery.Destination != DestinationEmail || delivery.ExternalID == "" ||
+			(delivery.Status != DeliveryAccepted && delivery.Status != DeliveryPublished) {
+			continue
+		}
+		stats, err := server.publisher.FetchCampaignStats(ctx, delivery.ExternalID)
+		if err != nil {
+			server.logger.Printf("refresh campaign %s stats: %v", delivery.ExternalID, err)
+			return
+		}
+		current, _ := server.store.Stats(ctx, publicationID)
+		if err := server.store.UpdateCampaignStats(ctx, publicationID, PublicationStats{
+			Recipients: stats.RecipientCount, Scheduled: stats.ScheduledCount, Sent: stats.SentCount,
+			Delivered: stats.DeliveredCount, Bounced: stats.BouncedCount, Complained: stats.ComplainedCount,
+			UniqueOpens: current.UniqueOpens, TotalOpens: current.TotalOpens,
+			CampaignStatus: stats.Status, CampaignLastError: stats.LastError,
+		}); err != nil {
+			server.logger.Printf("save campaign %s stats: %v", delivery.ExternalID, err)
+		}
+		return
+	}
+}
+
+func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	existing, err := server.store.GetByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	publication, err := server.publicationFromForm(r, existing, user)
+	if err != nil {
+		server.render(w, r, "editor.tmpl", pageData{Title: "Edit · " + existing.Title, Publication: publication, User: user, FormError: err.Error()})
+		return
+	}
+	openAccessCampaign, campaignErr := server.store.OpenAccessCampaign(r.Context(), existing.ID)
+	if campaignErr != nil && !errors.Is(campaignErr, ErrNotFound) {
+		server.internalError(w, campaignErr)
+		return
+	}
+	if openAccessCampaign != nil {
+		invalidFundingAccess := openAccessCampaign.State == OpenAccessFunding && (publication.Access != AccessMembers || publication.PublicAt != nil)
+		invalidUnlockedAccess := openAccessCampaign.State == OpenAccessUnlocked && publication.Access != AccessPublic
+		if invalidFundingAccess || invalidUnlockedAccess {
+			server.render(w, r, "editor.tmpl", pageData{
+				Title: "Edit · " + existing.Title, Publication: publication, User: user,
+				FormError: "Disable the open-access campaign before changing its access policy.", OpenAccessCampaign: openAccessCampaign,
+			})
+			return
+		}
+	}
+	if publication.Status == StatusScheduled && !user.CanEdit() {
+		http.Error(w, "Only editors can schedule publication.", http.StatusForbidden)
+		return
+	}
+	if publication.Status == StatusScheduled && publication.DeliversTo(DestinationNostr) {
+		signing, signingErr := server.store.NostrSigning(r.Context(), publication.ID)
+		if signingErr != nil || nostrSigningMatches(publication, server.config.BaseURL, signing) != nil {
+			server.render(w, r, "editor.tmpl", pageData{
+				Title: "Edit · " + existing.Title, Publication: publication, User: user,
+				FormError:          "Save the final draft, approve its exact Nostr event, then schedule it. Content, access, URL, or timing changes require a new signature.",
+				OpenAccessCampaign: openAccessCampaign, NostrSigning: signing, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil,
+			})
+			return
+		}
+	}
+	if err := server.store.Save(r.Context(), publication); err != nil {
+		server.internalError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Changes saved."), http.StatusSeeOther)
+}
+
+func (server *Server) publishPublication(w http.ResponseWriter, r *http.Request) {
+	user := server.requireEditor(w, r)
+	if user == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := publication.ValidatePublicationPolicy(); err != nil {
+		http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	if publication.DeliversTo(DestinationNostr) {
+		signing, signingErr := server.store.NostrSigning(r.Context(), publication.ID)
+		if signingErr != nil || nostrSigningMatches(publication, server.config.BaseURL, signing) != nil {
+			http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Approve the exact Nostr event before publishing, or remove Nostr from this publication."), http.StatusSeeOther)
+			return
+		}
+		publishedAt := time.Unix(signing.SignedEvent.CreatedAt, 0).UTC()
+		for _, tag := range signing.SignedEvent.Tags {
+			if len(tag) == 2 && tag[0] == "published_at" {
+				if unix, parseErr := strconv.ParseInt(tag[1], 10, 64); parseErr == nil {
+					publishedAt = time.Unix(unix, 0).UTC()
+				}
+				break
+			}
+		}
+		publication.PublishedAt = &publishedAt
+	}
+	if err := server.store.PublishNow(r.Context(), publication); err != nil {
+		server.internalError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Published. Syndication destinations have been queued."), http.StatusSeeOther)
+}
+
+func (server *Server) cancelDelivery(w http.ResponseWriter, r *http.Request) {
+	if server.requireEditor(w, r) == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	destination := Destination(r.PathValue("destination"))
+	if !destination.Valid() || destination == DestinationWeb || destination == DestinationPodcast {
+		http.Error(w, "This destination cannot be canceled.", http.StatusBadRequest)
+		return
+	}
+	publicationID := r.PathValue("id")
+	if err := server.store.CancelDelivery(r.Context(), publicationID, destination); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			http.Error(w, "The delivery is already complete or cannot be canceled.", http.StatusConflict)
+			return
+		}
+		server.internalError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/studio/articles/"+publicationID+"/edit?notice="+url.QueryEscape("Delivery canceled."), http.StatusSeeOther)
+}
+
+func (server *Server) previewEmail(w http.ResponseWriter, r *http.Request) {
+	user := server.requireWriter(w, r)
+	if user == nil {
+		return
+	}
+	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	publication.HTML = string(RenderMarkdown(publication.Markdown))
+	recommendations, _ := Recommend(r.Context(), server.store, publication, 3)
+	token := OpenTrackingToken(server.config.TrackingSecret, publication.ID, user.PersonID)
+	markup, err := RenderEmail(publication, recommendations, server.config.BaseURL, token, server.config.BitcoinPlusPlus+"/dashboard/insider")
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'")
+	_, _ = w.Write([]byte(markup))
+}
+
+func (server *Server) prepareAssetUpload(w http.ResponseWriter, r *http.Request) {
+	if server.requireWriter(w, r) == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		writeJSONError(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	if server.assets == nil {
+		writeJSONError(w, "asset storage is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	var request AssetRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		writeJSONError(w, "invalid upload request", http.StatusBadRequest)
+		return
+	}
+	request, err := validateAssetRequest(request, server.maxAssetBytes)
+	if err != nil {
+		writeJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	asset, err := server.assets.Prepare(r.Context(), request)
+	if err != nil {
+		server.logger.Printf("prepare asset upload: %v", err)
+		writeJSONError(w, "could not prepare the upload", http.StatusServiceUnavailable)
+		return
+	}
+	asset.Markdown = assetMarkdown(asset, request.Alt)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(asset)
+}
+
+func (server *Server) putLocalAsset(w http.ResponseWriter, r *http.Request) {
+	if server.requireWriter(w, r) == nil {
+		return
+	}
+	if !server.validCSRF(r) {
+		writeJSONError(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	local, ok := server.assets.(*LocalAssetStorage)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if r.ContentLength < 0 || r.ContentLength > server.maxAssetBytes {
+		writeJSONError(w, "invalid upload size", http.StatusBadRequest)
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, server.maxAssetBytes+1)
+	if err := local.Put(r.Context(), r.PathValue("key"), r.Header.Get("Content-Type"), r.ContentLength, body); err != nil {
+		writeJSONError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (server *Server) publicationFromForm(r *http.Request, existing *Publication, user *User) (*Publication, error) {
+	if err := r.ParseForm(); err != nil {
+		return existing, errors.New("invalid form")
+	}
+	publication := existing
+	wasPublished := existing != nil && existing.Status == StatusPublished
+	if publication == nil {
+		publication = &Publication{Authors: []Author{user.Author}, Series: SeriesDeepDives}
+	}
+	publication.Title = strings.TrimSpace(r.FormValue("title"))
+	publication.Slug = slugify(r.FormValue("slug"))
+	publication.Dek = strings.TrimSpace(r.FormValue("dek"))
+	publication.Markdown = strings.TrimSpace(r.FormValue("markdown"))
+	publication.HTML = string(RenderMarkdown(publication.Markdown))
+	publication.CoverURL = strings.TrimSpace(r.FormValue("cover_url"))
+	publication.CoverAlt = strings.TrimSpace(r.FormValue("cover_alt"))
+	publication.Kind = ContentKind(r.FormValue("kind"))
+	publication.Access = AccessLevel(r.FormValue("access"))
+	if series := PublicationSeries(r.FormValue("series")); series != "" {
+		publication.Series = series
+	}
+	if publication.Series == "" {
+		publication.Series = SeriesDeepDives
+	}
+	publication.AccessReason = strings.TrimSpace(r.FormValue("access_reason"))
+	publication.Tags = splitTags(r.FormValue("tags"))
+	if !wasPublished {
+		publication.Destinations = []Destination{DestinationWeb}
+		seenDestinations := map[Destination]bool{DestinationWeb: true}
+		for _, value := range r.Form["destinations"] {
+			destination := Destination(strings.TrimSpace(value))
+			if destination == "" || seenDestinations[destination] {
+				continue
+			}
+			seenDestinations[destination] = true
+			publication.Destinations = append(publication.Destinations, destination)
+		}
+		publication.EmailStreams = append([]string(nil), r.Form["email_streams"]...)
+		publication.EmailSubject = strings.TrimSpace(r.FormValue("email_subject"))
+		publication.EmailPreview = strings.TrimSpace(r.FormValue("email_preview"))
+	}
+	if publication.Slug == "" {
+		publication.Slug = slugify(publication.Title)
+	}
+	action := r.FormValue("action")
+	switch action {
+	case "review":
+		publication.Status = StatusReview
+	case "schedule":
+		publication.Status = StatusScheduled
+	default:
+		if publication.Status != StatusPublished {
+			publication.Status = StatusDraft
+		}
+	}
+	if !wasPublished {
+		publication.PublishAt = nil
+		if value := strings.TrimSpace(r.FormValue("publish_at")); value != "" {
+			parsed, err := server.parseEditorialTime(value)
+			if err != nil {
+				return publication, errors.New("publication time is invalid")
+			}
+			publication.PublishAt = &parsed
+		}
+	}
+	publication.PublicAt = nil
+	if value := strings.TrimSpace(r.FormValue("public_at")); value != "" {
+		parsed, err := server.parseEditorialTime(value)
+		if err != nil {
+			return publication, errors.New("public release time is invalid")
+		}
+		publication.PublicAt = &parsed
+	}
+	publication.PermanentPaywallAcknowledged = r.FormValue("permanent_paywall_acknowledged") != ""
+	if !wasPublished {
+		publication.EmailSendAt = nil
+		if value := strings.TrimSpace(r.FormValue("email_send_at")); value != "" {
+			parsed, err := server.parseEditorialTime(value)
+			if err != nil {
+				return publication, errors.New("email delivery time is invalid")
+			}
+			publication.EmailSendAt = &parsed
+		}
+	}
+	if publication.Access == AccessPublic && publication.PublicAt != nil {
+		return publication, errors.New("open publications do not need a later public release time")
+	}
+	if publication.Status == StatusScheduled && (publication.PublishAt == nil || !publication.PublishAt.After(time.Now())) {
+		return publication, errors.New("scheduled stories need a future publication time")
+	}
+	if publication.Status == StatusScheduled {
+		if err := publication.ValidatePublicationPolicy(); err != nil {
+			return publication, err
+		}
+	}
+	if publication.EmailSendAt != nil && !publication.DeliversTo(DestinationEmail) {
+		return publication, errors.New("an email delivery time requires the Email destination")
+	}
+	if publication.Status == StatusScheduled && publication.EmailSendAt != nil && publication.PublishAt != nil && publication.EmailSendAt.Before(*publication.PublishAt) {
+		return publication, errors.New("email delivery cannot be scheduled before web publication")
+	}
+	if publication.Kind == KindPodcast || publication.Kind == KindVideo {
+		bytes, _ := strconv.ParseInt(r.FormValue("media_bytes"), 10, 64)
+		duration, _ := time.ParseDuration(r.FormValue("media_duration"))
+		mediaURL := strings.TrimSpace(r.FormValue("media_url"))
+		mediaType := strings.TrimSpace(r.FormValue("media_type"))
+		if mediaURL != "" || mediaType != "" || bytes != 0 || duration != 0 {
+			publication.Media = &Media{URL: mediaURL, MIMEType: mediaType, Bytes: bytes, Duration: duration}
+		} else {
+			publication.Media = nil
+		}
+	} else {
+		publication.Media = nil
+	}
+	return publication, publication.Validate()
+}
+
+func (server *Server) parseEditorialTime(value string) (time.Time, error) {
+	parsed, err := time.ParseInLocation("2006-01-02T15:04", value, server.location)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if parsed.In(server.location).Format("2006-01-02T15:04") != value {
+		return time.Time{}, errors.New("local time does not exist in the editorial timezone")
+	}
+	return parsed.UTC(), nil
+}
+
+func (server *Server) render(w http.ResponseWriter, r *http.Request, name string, data pageData) {
+	user, csrf := server.sessions.Current(r)
+	if data.User == nil {
+		data.User = user
+	}
+	data.CSRF, data.Year, data.DemoMode = csrf, time.Now().Year(), server.config.DemoMode
+	if data.BodyClass == "" {
+		switch name {
+		case "article.tmpl":
+			data.BodyClass = "article-page"
+		case "search.tmpl":
+			data.BodyClass = "search-page-body"
+		case "studio.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl":
+			data.BodyClass = "studio-page"
+		}
+	}
+	data.EditorialTimezone = server.config.EditorialTimezone
+	data.BitcoinPlusPlusURL = strings.TrimRight(server.config.BitcoinPlusPlus, "/")
+	if data.CanonicalURL == "" {
+		data.CanonicalURL = strings.TrimRight(server.config.BaseURL, "/") + r.URL.Path
+	}
+	data.SubscribeURL = "/subscribe"
+	data.SubscribeStream = SeriesLastWeekInBitcoin.NewsletterStream()
+	if data.Publication != nil {
+		data.SubscribeStream = data.Publication.Series.NewsletterStream()
+	}
+	data.MembershipURL = strings.TrimRight(server.config.BaseURL, "/") + "/account"
+	data.AssetUploads = server.assets != nil
+	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
+	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
+	data.TipsEnabled = server.tipsEnabled()
+	data.OpenAccessCheckout = server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != "")
+	data.CheckoutRequestID = randomID()
+	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
+	funcs := template.FuncMap{
+		"safeHTML": func(value string) template.HTML { return template.HTML(value) },
+		"date": func(value *time.Time) string {
+			if value == nil {
+				return ""
+			}
+			return value.Format("Jan 2, 2006")
+		},
+		"dateValue":     func(value time.Time) string { return value.Format("Jan 2, 2006") },
+		"datetimeValue": func(value time.Time) string { return value.Format("Jan 2, 2006 15:04 MST") },
+		"datetimeLocal": func(value *time.Time) string {
+			if value == nil {
+				return ""
+			}
+			return value.In(server.location).Format("2006-01-02T15:04")
+		},
+		"hasDestination": func(publication *Publication, value string) bool {
+			return publication != nil && publication.DeliversTo(Destination(value))
+		},
+		"hasStream": func(publication *Publication, value string) bool {
+			if publication == nil {
+				return false
+			}
+			for _, stream := range publication.EmailStreams {
+				if stream == value {
+					return true
+				}
+			}
+			return false
+		},
+		"readingTime": readingTime, "join": strings.Join, "initials": initials, "protocolID": protocolID,
+		"formatUSD": FormatUSD,
+		"receiptSubtotal": func(receipt *Receipt) string {
+			if receipt == nil {
+				return FormatUSD(0)
+			}
+			return FormatUSD(receipt.AmountCents - receipt.TaxCents)
+		},
+		"usdInput": func(cents int64) string { return strconv.FormatFloat(float64(cents)/100, 'f', 2, 64) },
+		"seriesLabel": func(publication *Publication) string {
+			if publication == nil {
+				return "Insider"
+			}
+			return publication.Series.Label()
+		},
+		"accessLabel": func(publication *Publication) string {
+			if publication == nil {
+				return ""
+			}
+			return publication.AccessLabel(time.Now().UTC())
+		},
+		"accessClass": func(publication *Publication) string {
+			if publication == nil {
+				return "members"
+			}
+			return string(publication.EffectiveAccess(time.Now().UTC()))
+		},
+		"accessShort": func(publication *Publication) string {
+			if publication == nil {
+				return "Membership required"
+			}
+			switch publication.EffectiveAccess(time.Now().UTC()) {
+			case AccessPublic:
+				return "Full story · no account"
+			case AccessSubscribers:
+				return "Free email signup"
+			default:
+				return "Membership or single-story unlock"
+			}
+		},
+	}
+	tmpl, err := template.New("base.tmpl").Funcs(funcs).ParseFS(webFiles, "web/templates/base.tmpl", "web/templates/"+name)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := tmpl.ExecuteTemplate(w, "base", data); err != nil {
+		server.logger.Printf("render %s: %v", name, err)
+	}
+}
+
+func (server *Server) requireWriter(w http.ResponseWriter, r *http.Request) *User {
+	user, _ := server.sessions.Current(r)
+	if user == nil {
+		http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
+		return nil
+	}
+	if !user.CanWrite() {
+		http.Error(w, "Insider writer access required.", http.StatusForbidden)
+		return nil
+	}
+	return user
+}
+func (server *Server) requireEditor(w http.ResponseWriter, r *http.Request) *User {
+	user := server.requireWriter(w, r)
+	if user != nil && !user.CanEdit() {
+		http.Error(w, "Insider editor access required.", http.StatusForbidden)
+		return nil
+	}
+	return user
+}
+func (server *Server) validCSRF(r *http.Request) bool {
+	_, expected := server.sessions.Current(r)
+	provided := r.Header.Get("X-CSRF-Token")
+	if provided == "" {
+		provided = r.FormValue("csrf")
+	}
+	return expected != "" && len(expected) == len(provided) && subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1
+}
+func (server *Server) internalError(w http.ResponseWriter, err error) {
+	server.logger.Printf("request failed: %v", err)
+	http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+}
+func (server *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func cacheAssets(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSONError(w http.ResponseWriter, message string, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func slugify(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var output strings.Builder
+	dash := false
+	for _, r := range value {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			output.WriteRune(r)
+			dash = false
+		} else if output.Len() > 0 && !dash {
+			output.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.Trim(output.String(), "-")
+}
+func splitTags(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == '\n' })
+	tags := make([]string, 0, len(fields))
+	seen := map[string]bool{}
+	for _, field := range fields {
+		field = strings.ToLower(strings.TrimSpace(field))
+		if field != "" && !seen[field] {
+			seen[field] = true
+			tags = append(tags, field)
+		}
+	}
+	return tags
+}
+func readingTime(publication *Publication) int {
+	words := len(strings.Fields(PlainText(publication.Markdown)))
+	minutes := (words + 219) / 220
+	if minutes < 1 {
+		return 1
+	}
+	return minutes
+}
+func protocolID(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return strings.ToUpper(hex.EncodeToString(digest[:4]))
+}
+
+func previewBoundary(markdown string) string {
+	if HasEditorPreviewBreak(markdown) {
+		return "editor cut"
+	}
+	return strconv.Itoa(MemberPreviewPercent) + "%"
+}
+func initials(name string) string {
+	fields := strings.Fields(name)
+	var letters string
+	for _, field := range fields {
+		if runes := []rune(field); len(runes) > 0 {
+			letters += strings.ToUpper(string(runes[0]))
+		}
+	}
+	runes := []rune(letters)
+	if len(runes) > 2 {
+		return string(runes[:2])
+	}
+	return letters
+}

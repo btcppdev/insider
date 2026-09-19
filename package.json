@@ -1,0 +1,11 @@
+{
+  "name": "btcpp-insider-tooling",
+  "private": true,
+  "scripts": {
+    "mcp:playwright": "playwright-mcp --browser=chrome --isolated --output-dir=target/playwright-mcp",
+    "qa:open-access": "node scripts/qa-open-access.mjs"
+  },
+  "devDependencies": {
+    "@playwright/mcp": "0.0.80"
+  }
+}

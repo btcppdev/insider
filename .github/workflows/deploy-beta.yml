@@ -1,0 +1,59 @@
+name: Deploy beta
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: insider-beta
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: beta
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3
+      - uses: DeterminateSystems/magic-nix-cache-action@2cdbb78a6eed25b3bc8b97f863549be5f6567e55
+        with:
+          diagnostic-endpoint: ""
+      - name: Build the x86_64 beta system
+        run: nix build .#nixosConfigurations.btcpp-insider-beta.config.system.build.toplevel --out-link result-system
+      - name: Configure beta SSH identity
+        env:
+          BETA_SSH_KEY: ${{ secrets.BETA_SSH_KEY }}
+          BETA_KNOWN_HOSTS: ${{ secrets.BETA_KNOWN_HOSTS }}
+        run: |
+          test -n "$BETA_SSH_KEY"
+          test -n "$BETA_KNOWN_HOSTS"
+          install -d -m 0700 ~/.ssh
+          install -m 0600 /dev/null ~/.ssh/id_ed25519
+          printf '%s\n' "$BETA_SSH_KEY" > ~/.ssh/id_ed25519
+          install -m 0600 /dev/null ~/.ssh/known_hosts
+          printf '%s\n' "$BETA_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Copy and activate the prebuilt system
+        env:
+          BETA_HOST: ${{ secrets.BETA_HOST }}
+        run: |
+          test -n "$BETA_HOST"
+          system_path=$(readlink -f result-system)
+          nix copy --to "ssh-ng://root@$BETA_HOST" "$system_path"
+          # The immutable store path is intentionally expanded by this trusted runner.
+          # shellcheck disable=SC2029
+          ssh "root@$BETA_HOST" "$system_path/bin/switch-to-configuration switch"
+      - name: Verify beta health and feed routes
+        run: |
+          for attempt in $(seq 1 12); do
+            echo "Health check attempt $attempt of 12"
+            if curl --fail --silent --show-error https://beta.btcpp.dev/healthz >/dev/null && \
+               curl --fail --silent --show-error https://beta.btcpp.dev/feed >/dev/null && \
+               curl --fail --silent --show-error https://beta.btcpp.dev/podcast/feed.xml >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

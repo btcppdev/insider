@@ -1,0 +1,16 @@
+# Copy to terraform/terraform.tfvars and adjust before `make infra-plan`.
+region              = "nyc3"
+droplet_size        = "s-2vcpu-4gb"
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# If this key is already registered in DigitalOcean, set its fingerprint here.
+# existing_ssh_key_fingerprint = "aa:bb:cc:..."
+
+data_volume_size_gib = 25
+
+# Restrict this to your current public IP as soon as practical, for example:
+# ssh_source_addresses = ["203.0.113.10/32"]
+ssh_source_addresses = ["0.0.0.0/0", "::/0"]
+
+domain    = "btcpp.dev"
+subdomain = "beta"

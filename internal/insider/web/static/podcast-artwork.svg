@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1400" viewBox="0 0 1400 1400" role="img" aria-labelledby="title desc">
+  <title id="title">Bitcoin++ Insider podcast</title><desc id="desc">Black and gold geometric podcast artwork.</desc>
+  <rect width="1400" height="1400" fill="#171712"/><path d="M0 0h1400v1400H0z" fill="none" stroke="#e6a72d" stroke-width="70"/>
+  <g stroke="#39382f" stroke-width="2"><path d="M0 175h1400M0 350h1400M0 525h1400M0 700h1400M0 875h1400M0 1050h1400M0 1225h1400"/><path d="M175 0v1400M350 0v1400M525 0v1400M700 0v1400M875 0v1400M1050 0v1400M1225 0v1400"/></g>
+  <circle cx="1030" cy="355" r="310" fill="#e6a72d"/><circle cx="1030" cy="355" r="160" fill="#171712"/>
+  <text x="105" y="245" fill="#f5f2e9" font-family="monospace" font-size="94" font-weight="900" letter-spacing="3">BITCOIN++</text>
+  <text x="105" y="1130" fill="#f5f2e9" font-family="Georgia,serif" font-size="240" font-weight="700" letter-spacing="-14">INSIDER</text>
+  <text x="115" y="1245" fill="#e6a72d" font-family="monospace" font-size="42" font-weight="700" letter-spacing="12">CONVERSATIONS FROM THE PROTOCOL</text>
+</svg>

@@ -1,0 +1,530 @@
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-share]");
+  if (!button) return;
+  const data = { title: button.dataset.title, url: button.dataset.url };
+  try {
+    if (navigator.share) await navigator.share(data);
+    else {
+      await navigator.clipboard.writeText(data.url);
+      const previous = button.textContent;
+      button.textContent = "Copied";
+      window.setTimeout(() => { button.textContent = previous; }, 1600);
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") window.location.href = `mailto:?subject=${encodeURIComponent(data.title)}&body=${encodeURIComponent(data.url)}`;
+  }
+});
+
+document.querySelectorAll("[data-schedule-time]").forEach((input) => {
+  const output = input.parentElement.querySelector("[data-schedule-resolution]");
+  if (!output) return;
+  const original = output.textContent;
+  let requestNumber = 0;
+  async function resolveTime() {
+    const currentRequest = ++requestNumber;
+    if (!input.value) {
+      output.textContent = original;
+      return;
+    }
+    output.textContent = "Resolving exact publication time…";
+    try {
+      const response = await fetch("/studio/schedule/resolve?local=" + encodeURIComponent(input.value), {
+        credentials: "same-origin",
+        headers: {"Accept": "application/json"}
+      });
+      const payload = await response.json();
+      if (currentRequest !== requestNumber) return;
+      if (!response.ok || payload.valid === false || payload.error) throw new Error(payload.error || "Could not resolve this time.");
+      output.textContent = payload.local + " (" + payload.offset + ") · " + payload.utc;
+    } catch (error) {
+      if (currentRequest !== requestNumber) return;
+      output.textContent = error?.message || "Could not resolve this time.";
+    }
+  }
+  input.addEventListener("change", resolveTime);
+  input.addEventListener("input", resolveTime);
+  if (input.value) resolveTime();
+});
+
+document.querySelectorAll("[data-nostr-signing-panel]").forEach((panel) => {
+  const activeStates = new Set(["requesting", "awaiting_approval"]);
+  if (!activeStates.has(panel.dataset.state)) return;
+  let polls = 0;
+  const timer = window.setInterval(async () => {
+    polls += 1;
+    if (polls > 450) {
+      window.clearInterval(timer);
+      return;
+    }
+    try {
+      const response = await fetch(panel.dataset.statusUrl, {
+        credentials: "same-origin",
+        headers: {"Accept": "application/json"}
+      });
+      if (!response.ok) return;
+      const status = await response.json();
+      const current = String(Boolean(status.current));
+      const authorizationURL = status.authorization_url || "";
+      if (status.state !== panel.dataset.state || current !== panel.dataset.current || authorizationURL !== panel.dataset.authorizationUrl) {
+        window.clearInterval(timer);
+        window.location.reload();
+      }
+    } catch (_) {
+      // A transient poll failure does not cancel the server-side signing request.
+    }
+  }, 2000);
+});
+
+const assetInput = document.querySelector("[data-asset-input]");
+const assetButton = document.querySelector("[data-asset-button]");
+const markdownEditor = document.querySelector("[data-markdown-editor]");
+const editorStatus = document.querySelector("[data-editor-status]");
+const previewBreakButton = document.querySelector("[data-preview-break]");
+const xEmbedButton = document.querySelector("[data-x-embed]");
+const youtubeEmbedButton = document.querySelector("[data-youtube-embed]");
+const publicationKind = document.querySelector('[name="kind"]');
+const primaryMedia = document.querySelector("[data-primary-media]");
+const mediaURL = document.querySelector("[data-media-url]");
+const mediaType = document.querySelector("[data-media-type]");
+const mediaBytes = document.querySelector("[data-media-bytes]");
+
+if (previewBreakButton && markdownEditor && editorStatus) {
+  previewBreakButton.addEventListener("click", () => {
+    const marker = "<!--insider-preview-->";
+    editorStatus.className = "asset-status";
+    if (markdownEditor.value.includes(marker)) {
+      editorStatus.classList.add("asset-status--error");
+      editorStatus.textContent = "This story already has a preview end. Delete the existing marker before moving it.";
+      markdownEditor.focus();
+      return;
+    }
+    insertMarkdown(markdownEditor, marker);
+    editorStatus.classList.add("asset-status--success");
+    editorStatus.textContent = "Preview end set. Protected readers will see only the story above this marker.";
+    markdownEditor.focus();
+  });
+}
+
+const accessSelect = document.querySelector('[name="access"]');
+const tagsInput = document.querySelector('[name="tags"]');
+const publicAtInput = document.querySelector('[name="public_at"]');
+const paywallReview = document.querySelector("[data-paywall-review]");
+const paywallAcknowledgement = document.querySelector("[data-paywall-acknowledgement]");
+
+if (accessSelect && tagsInput && publicAtInput && paywallReview && paywallAcknowledgement) {
+  const publicInterestTags = new Set(["breaking", "security", "security-advisory", "vulnerability", "cve"]);
+  function refreshPaywallReview() {
+    const tags = tagsInput.value.split(/[,\n]/).map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+    const required = accessSelect.value === "members" && !publicAtInput.value && tags.some((tag) => publicInterestTags.has(tag));
+    paywallReview.hidden = !required;
+    paywallAcknowledgement.required = required;
+  }
+  accessSelect.addEventListener("change", refreshPaywallReview);
+  tagsInput.addEventListener("input", refreshPaywallReview);
+  publicAtInput.addEventListener("input", refreshPaywallReview);
+  refreshPaywallReview();
+}
+
+if (xEmbedButton && markdownEditor && editorStatus) {
+  xEmbedButton.addEventListener("click", () => {
+    const supplied = window.prompt("Paste the URL of an X or Twitter post");
+    if (supplied === null) return;
+    const canonical = canonicalXPostURL(supplied);
+    editorStatus.className = "asset-status";
+    if (!canonical) {
+      editorStatus.classList.add("asset-status--error");
+      editorStatus.textContent = "That does not look like an X post URL. Use a URL ending in /status/ followed by its number.";
+      return;
+    }
+    insertMarkdown(markdownEditor, `[View post on X](${canonical} "x-embed")`);
+    editorStatus.classList.add("asset-status--success");
+    editorStatus.textContent = "X post added. It will remain a readable link in email if the embed cannot load.";
+    markdownEditor.focus();
+  });
+}
+
+if (youtubeEmbedButton && markdownEditor && editorStatus) {
+  youtubeEmbedButton.addEventListener("click", () => {
+    const supplied = window.prompt("Paste the URL of a YouTube video");
+    if (supplied === null) return;
+    const canonical = canonicalYouTubeVideoURL(supplied);
+    editorStatus.className = "asset-status";
+    if (!canonical) {
+      editorStatus.classList.add("asset-status--error");
+      editorStatus.textContent = "That does not look like a YouTube video URL.";
+      return;
+    }
+    insertMarkdown(markdownEditor, `[Watch video on YouTube](${canonical} "youtube-embed")`);
+    editorStatus.classList.add("asset-status--success");
+    editorStatus.textContent = "YouTube video added. Email readers will receive the canonical watch link.";
+    markdownEditor.focus();
+  });
+}
+
+if (assetInput && assetButton && markdownEditor && editorStatus) {
+  const csrf = document.querySelector('.editor-form input[name="csrf"]')?.value || "";
+
+  assetButton.addEventListener("click", () => assetInput.click());
+  assetInput.addEventListener("change", () => uploadAssets(Array.from(assetInput.files || [])));
+
+  markdownEditor.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    markdownEditor.classList.add("markdown-input--drop");
+  });
+  markdownEditor.addEventListener("dragleave", () => markdownEditor.classList.remove("markdown-input--drop"));
+  markdownEditor.addEventListener("drop", (event) => {
+    markdownEditor.classList.remove("markdown-input--drop");
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    uploadAssets(Array.from(event.dataTransfer.files));
+  });
+
+  async function uploadAssets(files) {
+    if (!files.length) return;
+    assetButton.disabled = true;
+    editorStatus.className = "asset-status";
+    try {
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        editorStatus.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name}`;
+        const prepared = await prepareUpload(file);
+        const headers = new Headers(prepared.headers || {});
+        if (!prepared.direct) headers.set("X-CSRF-Token", csrf);
+        const uploaded = await fetch(prepared.upload_url, {
+          method: prepared.method || "PUT",
+          headers,
+          body: file,
+          credentials: prepared.direct ? "omit" : "same-origin"
+        });
+        if (!uploaded.ok) throw new Error(await responseError(uploaded, `Upload failed for ${file.name}`));
+        insertMarkdown(prepared.markdown);
+        populatePrimaryMedia(prepared, file);
+      }
+      editorStatus.classList.add("asset-status--success");
+      editorStatus.textContent = files.length === 1 ? "File uploaded and added to the story." : `${files.length} files uploaded and added to the story.`;
+    } catch (error) {
+      editorStatus.classList.add("asset-status--error");
+      editorStatus.textContent = error.message || "The upload failed.";
+    } finally {
+      assetButton.disabled = false;
+      assetInput.value = "";
+      markdownEditor.focus();
+    }
+  }
+
+  function populatePrimaryMedia(prepared, file) {
+    if (!publicationKind || !mediaURL || !mediaType || !mediaBytes) return;
+    const matchesPublication = (prepared.kind === "video" && publicationKind.value === "video") || (prepared.kind === "audio" && publicationKind.value === "podcast");
+    if (!matchesPublication || mediaURL.value) return;
+    mediaURL.value = prepared.public_url;
+    mediaType.value = file.type || (prepared.kind === "video" ? "video/mp4" : "audio/mpeg");
+    mediaBytes.value = String(file.size);
+    if (primaryMedia) primaryMedia.open = true;
+  }
+
+  async function prepareUpload(file) {
+    const response = await fetch("/studio/assets/prepare", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+      body: JSON.stringify({
+        name: file.name,
+        content_type: file.type || contentTypeFromName(file.name),
+        size: file.size,
+        alt: readableName(file.name)
+      })
+    });
+    if (!response.ok) throw new Error(await responseError(response, `Could not prepare ${file.name}`));
+    return response.json();
+  }
+
+  async function responseError(response, fallback) {
+    try {
+      const payload = await response.json();
+      return payload.error || fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function readableName(name) {
+    return name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+  }
+
+  function contentTypeFromName(name) {
+    const extension = name.toLowerCase().split(".").pop();
+    return ({
+      jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", avif: "image/avif",
+      mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+      mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg", oga: "audio/ogg", wav: "audio/wav",
+      pdf: "application/pdf", zip: "application/zip", txt: "text/plain", md: "text/plain"
+    })[extension] || "application/octet-stream";
+  }
+}
+
+document.querySelectorAll("[data-home-stream]").forEach((player) => {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+  const shouldAutoplay = !reducedMotion && !saveData;
+  if (player instanceof HTMLVideoElement) {
+    if (!shouldAutoplay) {
+      player.autoplay = false;
+      player.pause();
+      return;
+    }
+    const playback = player.play();
+    if (playback && typeof playback.catch === "function") playback.catch(() => {});
+    return;
+  }
+  if (player instanceof HTMLIFrameElement) {
+    player.src = shouldAutoplay ? player.dataset.autoplaySrc : player.dataset.manualSrc;
+  }
+});
+
+function insertMarkdown(editor, markdown) {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  const before = editor.value.slice(0, start);
+  const after = editor.value.slice(end);
+  const prefix = before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
+  const suffix = after && !after.startsWith("\n\n") ? (after.startsWith("\n") ? "\n" : "\n\n") : "";
+  editor.setRangeText(prefix + markdown + suffix, start, end, "end");
+  editor.dispatchEvent(new Event("input", {bubbles: true}));
+}
+
+function canonicalXPostURL(value) {
+  let parsed;
+  try {
+    parsed = new URL(value.trim());
+  } catch (_) {
+    return "";
+  }
+  const allowedHosts = new Set(["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]);
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port || !allowedHosts.has(parsed.hostname.toLowerCase())) return "";
+  if (parts.length < 3 || parts[1] !== "status" || !/^[A-Za-z0-9_]{1,15}$/.test(parts[0]) || !/^\d+$/.test(parts[2])) return "";
+  return `https://x.com/${parts[0]}/status/${parts[2]}`;
+}
+
+function canonicalYouTubeVideoURL(value) {
+  let parsed;
+  try {
+    parsed = new URL(value.trim());
+  } catch (_) {
+    return "";
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return "";
+  const host = parsed.hostname.toLowerCase();
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  let videoID = "";
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    videoID = parts[0] || "";
+  } else if (["youtube.com", "www.youtube.com", "m.youtube.com"].includes(host)) {
+    if (parts[0] === "watch") videoID = parsed.searchParams.get("v") || "";
+    else if (["shorts", "live", "embed"].includes(parts[0])) videoID = parts[1] || "";
+  } else if (["youtube-nocookie.com", "www.youtube-nocookie.com"].includes(host) && parts[0] === "embed") {
+    videoID = parts[1] || "";
+  }
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoID)) return "";
+  return `https://www.youtube.com/watch?v=${videoID}`;
+}
+
+document.querySelectorAll("[data-tip-widget]").forEach(setupTipWidget);
+
+function setupTipWidget(widget) {
+  const amountButtons = Array.from(widget.querySelectorAll("[data-tip-amount]"));
+  const customAmount = widget.querySelector("[data-tip-custom]");
+  const payButton = widget.querySelector("[data-tip-pay]");
+  const providerNote = widget.querySelector("[data-tip-provider]");
+  const invoicePanel = widget.querySelector("[data-tip-invoice]");
+  const walletLink = widget.querySelector("[data-tip-wallet]");
+  const copyButton = widget.querySelector("[data-tip-copy]");
+  const invoiceText = widget.querySelector("[data-tip-request]");
+  const status = widget.querySelector("[data-tip-status]");
+  let selectedAmount = 1000;
+  let activeInvoice = null;
+  let paymentInFlight = false;
+
+  const detectedProvider = lightningProvider();
+  providerNote.textContent = detectedProvider
+    ? "WebLN wallet detected · one-click tipping ready"
+    : "No WebLN wallet detected · invoice and wallet link available";
+  providerNote.classList.toggle("tip-provider--ready", Boolean(detectedProvider));
+
+  amountButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      selectedAmount = Number(button.dataset.tipAmount);
+      customAmount.value = "";
+      amountButtons.forEach((candidate) => candidate.setAttribute("aria-pressed", String(candidate === button)));
+    });
+  });
+
+  customAmount.addEventListener("input", () => {
+    amountButtons.forEach((button) => button.setAttribute("aria-pressed", "false"));
+  });
+
+  copyButton.addEventListener("click", async () => {
+    if (!activeInvoice) return;
+    try {
+      await navigator.clipboard.writeText(activeInvoice.payment_request);
+      copyButton.textContent = "Invoice copied";
+      window.setTimeout(() => { copyButton.textContent = "Copy invoice"; }, 1600);
+    } catch (_) {
+      setTipStatus(status, "Could not access the clipboard. Expand the invoice and copy it manually.", "error");
+    }
+  });
+
+  payButton.addEventListener("click", async () => {
+    if (paymentInFlight) return;
+    const amount = customAmount.value === "" ? selectedAmount : Number(customAmount.value);
+    if (!Number.isSafeInteger(amount) || amount < 21 || amount > 1000000) {
+      setTipStatus(status, "Choose an amount between 21 and 1,000,000 sats.", "error");
+      customAmount.focus();
+      return;
+    }
+
+    paymentInFlight = true;
+    payButton.disabled = true;
+    invoicePanel.hidden = true;
+    setTipStatus(status, "Creating a fresh Lightning invoice…");
+    try {
+      const response = await fetch(widget.dataset.tipEndpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Idempotency-Key": tipIdempotencyKey()
+        },
+        body: JSON.stringify({amount_sats: amount})
+      });
+      if (!response.ok) throw new Error(await tipResponseError(response, "Could not create a Lightning invoice."));
+      activeInvoice = await response.json();
+      if (!activeInvoice.id || !activeInvoice.payment_request || !activeInvoice.lightning_uri) throw new Error("The payment service returned an incomplete invoice.");
+
+      walletLink.href = activeInvoice.lightning_uri;
+      invoiceText.textContent = activeInvoice.payment_request;
+      invoicePanel.hidden = false;
+
+      const provider = lightningProvider();
+      if (provider) {
+        setTipStatus(status, "Confirm the payment in your Lightning wallet.");
+        await provider.enable();
+        await provider.sendPayment(activeInvoice.payment_request);
+        setTipStatus(status, "Payment sent. Verifying settlement…");
+      } else {
+        setTipStatus(status, "Invoice ready. Open your wallet or copy the invoice.");
+      }
+
+      const settled = await waitForTipSettlement(activeInvoice);
+      if (settled === "paid") {
+        widget.classList.add("article-support--paid");
+        setTipStatus(status, "Payment settled. Thank you for supporting this story.", "success");
+        payButton.textContent = "✓ Tip received";
+        return;
+      }
+      if (settled === "expired") throw new Error("That invoice expired before it settled. Create a new one to try again.");
+      if (settled === "failed") throw new Error("The payment did not settle. Your wallet can confirm whether funds moved.");
+      setTipStatus(status, "Settlement is still pending. This page will only mark the tip paid after Bitcoin++ confirms it.");
+    } catch (error) {
+      const message = error?.message || "The Lightning payment could not be completed.";
+      const rejected = /reject|denied|cancel/i.test(message);
+      setTipStatus(status, rejected ? "Payment was not approved. The invoice is still available below." : message, "error");
+    } finally {
+      paymentInFlight = false;
+      if (!widget.classList.contains("article-support--paid")) payButton.disabled = false;
+    }
+  });
+}
+
+function lightningProvider() {
+  return window.webln || window.alby?.webln || null;
+}
+
+function tipIdempotencyKey() {
+  const suffix = window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `insider-tip:${suffix}`;
+}
+
+async function waitForTipSettlement(invoice) {
+  const expiresAt = Date.parse(invoice.expires_at);
+  const deadline = Math.min(Number.isFinite(expiresAt) ? expiresAt : Date.now() + 60000, Date.now() + 60000);
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    try {
+      const response = await fetch(`/api/tips/${encodeURIComponent(invoice.id)}`, {headers: {"Accept": "application/json"}, credentials: "same-origin"});
+      if (!response.ok) continue;
+      const result = await response.json();
+      if (["paid", "expired", "failed"].includes(result.status)) return result.status;
+    } catch (_) {
+      // A transient status failure should not turn a successfully sent payment into a false failure.
+    }
+  }
+  return "unpaid";
+}
+
+function setTipStatus(element, message, state = "") {
+  element.className = "tip-status" + (state ? ` tip-status--${state}` : "");
+  element.textContent = message;
+}
+
+async function tipResponseError(response, fallback) {
+  try {
+    const payload = await response.json();
+    return payload.error || fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+// Preview the unsaved source with the same renderer used by published articles.
+(() => {
+ const editor=document.querySelector('[data-markdown-editor]');
+ const tabs=document.querySelector('[data-composer-tabs]');
+ if (!editor || !tabs) return;
+ const write=tabs.querySelector('[data-composer-write]');
+ const preview=tabs.querySelector('[data-composer-preview]');
+ const panel=document.getElementById('composer-preview');
+ const writePanel=document.getElementById('composer-write-panel');
+ const controls=document.querySelector('.asset-controls');
+ let generation=0;
+ tabs.hidden=false;
+ function select(showPreview) {
+  generation++;
+  write.setAttribute('aria-selected',String(!showPreview));
+  preview.setAttribute('aria-selected',String(showPreview));
+  write.tabIndex=showPreview ? -1 : 0;
+  preview.tabIndex=showPreview ? 0 : -1;
+  writePanel.hidden=showPreview;panel.hidden=!showPreview;
+  if (controls) controls.hidden=showPreview;
+  return generation;
+ }
+ write.addEventListener('click',()=>{select(false);});
+ preview.addEventListener('click',async()=>{
+  const current=select(true);
+  panel.textContent='Rendering preview…';panel.setAttribute('aria-busy','true');
+  try {
+   const response=await fetch('/studio/markdown/preview',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':editor.form.elements.csrf.value},body:JSON.stringify({markdown:editor.value})});
+   if (!response.ok) throw new Error('Preview could not be loaded. Your writing is unchanged. Return to Write, then try Preview again.');
+   const result=await response.json();
+   if (typeof result.html!=='string') throw new Error('Invalid preview response.');
+   if (current!==generation) return;
+   // HTML comes exclusively from the authenticated, sanitized article renderer.
+   panel.innerHTML=result.html;
+   if (!panel.textContent.trim() && !panel.children.length) panel.textContent='Nothing to preview yet.';
+  } catch(error) {
+   if (current===generation) panel.textContent=error.message || 'Unable to load preview. Your writing is unchanged.';
+  } finally {if(current===generation) panel.removeAttribute('aria-busy');}
+ });
+ tabs.addEventListener('keydown',(event)=>{
+  if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+  event.preventDefault();
+  const next=event.key==='Home' ? write : event.key==='End' ? preview : document.activeElement===write ? preview : write;
+  next.focus();next.click();
+ });
+ // Keep native required-field validation usable while the textarea is hidden.
+ editor.addEventListener('invalid',()=>{select(false);editor.focus();});
+})();
+
+document.querySelector('[data-print-receipt]')?.addEventListener('click', () => window.print());

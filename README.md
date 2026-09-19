@@ -1,0 +1,165 @@
+# Bitcoin++ Insider
+
+The first-party publishing home for `insider.btcpp.dev`. One Markdown source becomes a web story, a formatted email, a Nostr long-form event, an X announcement, and—when audio is attached—a podcast episode.
+
+This repository is an executable first vertical slice, not a static mockup. It includes:
+
+- public home, article, member-gated article, archive search, and share surfaces, preserving Substack-style `/p/{slug}` article URLs;
+- a newsroom-style front page with a Bitcoin++ headline ticker and a muted autoplay player sourced only from public Video publications;
+- server-rendered 15% previews (or an explicit editor cut) for protected articles, with no hidden full-body or media payload;
+- editor-configured public-release campaigns where $2.10 article unlocks and attributed $210 annual memberships count toward a transparent, permanent open-access target;
+- a role-gated editorial studio with draft, review, scheduling, and publish states;
+- Bitcoin++ OAuth Authorization Code + PKCE sign-in and automatic profile bylines;
+- editor asset uploads with automatic Markdown insertion for images, video, audio, and documents;
+- explicit X-post embeds with canonical fallback links for email and script-blocked browsers;
+- responsive, lazy-loaded YouTube embeds using Privacy Enhanced Mode with email fallback links;
+- article-level Lightning tips with native WebLN/Alby payment and wallet-link/copy fallbacks;
+- HTML email rendering and privacy-preserving, first-party open tracking;
+- NIP-23 long-form payload generation and durable delivery state;
+- a Substack-compatible mixed discovery feed at `/feed` plus an Apple-compatible podcast feed with stable GUIDs and enclosures;
+- related-story recommendations;
+- PostgreSQL persistence with weighted full-text and typo-tolerant search;
+- private, append-only author earnings preferences, including a prospective 100% OpenSats direction for the future revenue-share program;
+- a dedicated, idempotent shared-mailer handoff for email, a public-safe X webhook, and exact NIP-23 events approved through the Bitcoin++ managed Bunker before direct relay delivery.
+
+The app runs with an in-memory fixture store by default. Set `INSIDER_DATABASE_URL` to enable Postgres and automatic migrations. Transactional confirmations, editorial test messages, payment receipts, and receipt adjustments are durably queued in Insider before the shared mail transport is contacted; the scheduler leases and retries those jobs with stable idempotency keys.
+
+The target product boundary keeps the entire reader relationship at `insider.btcpp.dev`: Insider owns effective membership, paid and policy access grants, one-time article access, newsletter consent and streams, notification preferences, subscriber tokens, and all management UI. Bitcoin++ remains the OAuth identity authority and supplies shared commerce and delivery infrastructure. Its private account dashboard receives only a minimal projection with an explicit `none`/`free`/`paid` subscriber tier and coarse `subscribed`/`not_subscribed` newsletter status. Public `/whois` recognition uses separate badges issued by the Bitcoin++ Insider organization and independently accepted or added by the person; badges never authorize content. Current external membership, entitlement, subscriber-token, and campaign endpoints are transitional integration code that must be adapted before paid launch; see [the shared billing boundary](docs/billing.md).
+
+For protected stories, “Set preview end” inserts `<!--insider-preview-->` at the editor cursor. The server uses that boundary only when valid content exists on both sides; otherwise the publication cannot be saved. Stories without it use the safe 15% default. A breaking/security story cannot be scheduled or published as permanently member-only until an editor explicitly acknowledges that policy choice; setting a later public release removes the requirement.
+
+## Run locally
+
+With Go 1.25+:
+
+```sh
+DEMO_MODE=true go run ./cmd/insider
+```
+
+The supported development environment is the Nix shell. It includes Go, PostgreSQL tooling, Node/npm, Playwright MCP, `just`, and `ripgrep`:
+
+```sh
+cp .env.example .env
+nix develop
+just setup
+just run
+```
+
+Run any one-off command inside the same pinned environment without entering an interactive shell:
+
+```sh
+nix develop -c just check
+nix develop -c just mcp-playwright
+```
+
+`just setup` installs the exact npm dependency versions from `package-lock.json`. Playwright MCP uses the locally installed package and the host Google Chrome application; its Node runtime and launcher execute inside the Nix shell. See [Codex browser setup](docs/codex-browser.md) for the persistent MCP registration.
+
+Open <http://localhost:8890>. `DEMO_MODE=true` provides a local editor identity and must never be enabled in production.
+
+Useful commands:
+
+```sh
+just test
+just check
+just build
+```
+
+## Beta deployment
+
+`beta.btcpp.dev` follows the same Docker-free DigitalOcean pattern as the
+Bitcoin++ accounts service: OpenTofu provisions a Droplet, protected data
+volume, firewall, and DNS record; `nixos-anywhere` installs the pinned NixOS
+system; later releases are immutable Nix closures activated over SSH. The host
+runs one Insider process behind nginx/ACME and a local PostgreSQL 18 service.
+PostgreSQL is dumped to an encrypted private off-host restic repository every
+six hours; every uploaded snapshot is downloaded and restored into a disposable
+database before the backup is marked successful.
+
+See [the beta deployment runbook](docs/deployment.md) for the first deployment,
+required credentials, GitHub Actions release setup, backups, and the eventual
+`insider.btcpp.dev` cutover.
+
+## Production configuration
+
+Register a confidential OAuth client in the Bitcoin++ account dashboard. Use
+`https://beta.btcpp.dev/auth/callback` for beta and
+`https://insider.btcpp.dev/auth/callback` after cutover. Copy `.env.example`,
+generate a random `SESSION_SECRET`, disable demo mode, and configure:
+
+```text
+BASE_URL=https://insider.btcpp.dev
+BTCPP_BASE_URL=https://btcpp.dev
+BTCPP_OAUTH_CLIENT_ID=...
+BTCPP_OAUTH_CLIENT_SECRET=...
+BTCPP_TIP_ENDPOINT=https://btcpp.dev/api/internal/insider/tips
+BTCPP_TIP_TOKEN=...
+BTCPP_ARTICLE_PURCHASE_URL=https://btcpp.dev/insider/purchase
+BTCPP_COMMERCE_CHECKOUT_ENDPOINT=https://btcpp.dev/api/internal/insider/checkouts
+BTCPP_COMMERCE_TOKEN=...
+# Separate inbound secret used by shared commerce when it reports verified settlement.
+INSIDER_COMMERCE_FULFILLMENT_TOKEN=...
+BTCPP_CAMPAIGN_ENDPOINT=https://btcpp.dev/api/internal/insider/campaigns
+BTCPP_CAMPAIGN_TOKEN=...
+BTCPP_AUDIENCE_ENDPOINT=https://btcpp.dev/api/internal/insider/audiences/resolve
+BTCPP_AUDIENCE_TOKEN=...
+BTCPP_TRANSACTIONAL_ENDPOINT=https://btcpp.dev/api/internal/insider/transactional-emails
+BTCPP_TRANSACTIONAL_TOKEN=...
+BTCPP_PROJECTION_ENDPOINT=https://btcpp.dev/api/internal/insider/subscriber-projections
+BTCPP_PROJECTION_TOKEN=...
+INSIDER_DATABASE_URL=postgres://...
+SESSION_SECRET=...
+EDITORIAL_TIMEZONE=America/Chicago
+SPACES_ENDPOINT=https://nyc3.digitaloceanspaces.com
+SPACES_REGION=nyc3
+SPACES_BUCKET=...
+SPACES_KEY=...
+SPACES_SECRET=...
+NOSTR_BUNKER_URI=bunker://...
+# Generate this independent NIP-46 client identity with `make nostr-client-key`.
+NOSTR_CLIENT_SECRET=...
+# Hex pubkey of the intended Bitcoin++ Insider organization identity.
+NOSTR_PUBLISHER_PUBKEY=...
+NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol
+DEMO_MODE=false
+```
+
+The editor uploads directly to Spaces with a short-lived signed URL, so credentials never reach the browser or the Insider database. Configure the Spaces bucket CORS policy to permit `PUT` requests from `https://insider.btcpp.dev` with `Content-Type`, `Cache-Control`, and `x-amz-acl` request headers. Uploaded objects use immutable, random URLs under `insider/YYYY/MM/`. In demo mode, the same editor flow stores files beneath `target/uploads` and serves them from `/media/`.
+
+Writers add an X post with the editor control rather than raw HTML. Insider stores a normal Markdown link marked `"x-embed"`, renders a readable canonical link in email, and loads X's widget script only on an accessible article page containing an embed. This is intentionally explicit because viewing an embedded post makes a third-party request to X.
+
+YouTube videos work the same way with a `"youtube-embed"` marker. Normal watch, short `youtu.be`, Shorts, live, and embed URLs are normalized to a canonical watch URL; the web player uses `youtube-nocookie.com`, is lazy-loaded, and leaves the watch link visible for email clients that remove iframes.
+
+Fenced code blocks should carry their language after the opening backticks—for example, `diff` for a patch and `cpp` for C++. Insider displays that annotation in the code-block header and preserves it as a `language-*` class in web and email HTML. Diff fences additionally distinguish metadata, hunks, additions, and deletions visually.
+
+The newest published, open-access Video publication supplies the front-page video desk. It may use either an uploaded video attached in Publication settings or a YouTube embed; uploaded Video and Podcast files automatically fill those primary-media fields. The player starts muted and inline where browser and reader preferences permit, retains controls, and falls back to click-to-play for reduced-motion or data-saving users. Subscriber/member video is deliberately ineligible so the homepage cannot leak protected media.
+
+When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles show a Lightning tip control. Compatible wallets such as Alby are detected through native WebLN, but permission and payment are requested only after a reader click. Invoice creation and verified settlement remain behind the authenticated Bitcoin++ endpoint; the browser receives no OpenNode or future Core Lightning credentials.
+
+`BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in Bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year choices at `/account`; they are currently fixed terms, not automatic renewals.
+
+Every accepted settlement stores canonical provider facts as a private Insider receipt, sends an Insider Edition-branded transactional email without an editorial open tracker, and exposes a printable receipt from `/account`. The merchant name is supplied by shared commerce configuration rather than invented by the editorial application. Lightning receipts retain the settled sat amount and USD quote time. Receipt delivery never changes newsletter consent.
+
+Editors can enable a reader-funded release for a member article in Studio. The launch price for an individual article is fixed at $2.10; the public-release target is the greatest of ten $210 annual memberships, 1,000 article purchases, or documented production cost plus 25%. Each qualifying purchase is appended to Insider's campaign ledger; crossing the target changes the canonical publication to public atomically and it is never silently re-locked after a reversal. The companion shared-commerce checkout and verified Stripe/OpenNode settlement dispatch are implemented in the isolated `btcpp.dev` worktree. Production still requires secrets, full refund/reversal handling, and a staging payment rehearsal. Demo mode settles these actions locally for UI testing.
+
+Writers can record a private, versioned preference at `/studio/earnings` to retain their future eligible earnings or direct 100% to OpenSats. This records intent only: the author revenue percentage, accrual ledger, charity verification, and payouts are V2 work. Every future accrual must snapshot the active instruction so later changes are not retroactive. Bitcoin++ remains responsible for verified payees, payout rails, tax documentation, withholding, and reporting; the setting makes no promise about the author's tax treatment or eligibility for a charitable deduction.
+
+`BTCPP_CAMPAIGN_ENDPOINT` is the current independent email path. The target boundary keeps contacts, stream consent, frequency, pauses, and the frozen campaign recipient snapshot in Insider. The shared mailer receives the authorized message and resolved recipients, applies global provider suppression, transports the campaign, and returns durable campaign and aggregate delivery state. Acceptance is never presented as delivery.
+
+Insider creates and verifies recipient-specific opaque article links against its local stream consent, producing a one-hour free-subscriber session only while a stream targeted by that publication remains subscribed. The URL contains no email or person ID, expires after 14 days, and can never grant member access.
+
+`PUBLISH_WEBHOOK_URL` is optional and handles explicitly selected X jobs. If it is absent, X deliveries remain visibly marked `waiting_configuration`; the web publication and public podcast feed still publish. The webhook receives the publication and canonical URL, with protected content reduced to the server-generated preview before it leaves this public syndication boundary. The adapter should return a 2xx only after durably accepting its own job.
+
+Nostr does not use that generic webhook. Configure `NOSTR_BUNKER_URI`, a dedicated `NOSTR_CLIENT_SECRET`, the expected `NOSTR_PUBLISHER_PUBKEY`, and `NOSTR_RELAYS` together. After an editor saves the exact final content, access level, URL, and publication time, Studio requests a one-item approval from `bunker.btcpp.dev`. Insider verifies and stores the signed kind-30023 event, and the outbox publishes those already-signed bytes to the configured relays at `publish_at`. Any material edit makes the approval visibly stale. Protected articles sign only the same public-safe preview readers can see; the organization `nsec` never enters Insider.
+
+Publication and delivery state live in PostgreSQL. Publishing commits the canonical web record and one outbox row per selected destination atomically. Leased workers, idempotency keys, retry/backoff, cancellation, and automatic repair make scheduled work safe across restarts and multiple app instances. `EDITORIAL_TIMEZONE` controls what editors type and see; all scheduled instants are persisted in UTC.
+
+See [the architecture](docs/architecture.md), [the visual system](docs/design.md), [the shared billing boundary](docs/billing.md), [the required btcpp.dev changes](docs/btcpp-integration.md), and [the delivery roadmap](docs/roadmap.md).
+
+## Verification
+
+```sh
+go test ./...
+go vet ./...
+```
+
+The tests cover Markdown, member-preview redaction and entitlements, X-post, YouTube, embedded-media safety, authenticated asset uploads, author/editor permissions, opaque tracking tokens, protected NIP-23 payloads, podcast feed enclosures/GUIDs, recommendation ordering, and a complete browser-level HTTP create-draft flow.

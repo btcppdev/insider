@@ -1,0 +1,14 @@
+.env
+.env.beta
+/*.png
+node_modules/
+target/
+.deploy/
+backups/
+result
+result-*
+terraform/.terraform/
+terraform/*.tfplan
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars

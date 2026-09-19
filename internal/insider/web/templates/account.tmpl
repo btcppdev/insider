@@ -1,0 +1,21 @@
+{{define "content"}}
+<section class="subscriber-shell account-shell">
+  <div class="subscriber-register" aria-hidden="true"><span>ACCOUNT / INSIDER OWNED</span><span>IDENTITY / BITCOIN++</span></div>
+  <p class="eyebrow">Reader controls</p>
+  <h1>Your Insider account.</h1>
+  {{if .Notice}}<p class="subscriber-notice" role="status">{{.Notice}}</p>{{end}}
+  <div class="account-status-grid">
+    <article><span>Access tier</span><strong>{{.Account.Tier}}</strong><p>{{if .Account.MembershipActive}}Paid member access is active. Email choices remain independent.{{else if eq .Account.Tier "free"}}Your free subscription unlocks subscriber stories sent through the streams you selected.{{else}}Public stories remain open. Choose an email stream or paid membership only if it is useful to you.{{end}}</p></article>
+    <article><span>Email delivery</span><strong>{{.Account.NewsletterStatus}}</strong><p>{{.Account.Email}}</p>{{if .Account.PreferencesURL}}<a href="{{.Account.PreferencesURL}}">Manage newsletters, cadence, and pauses →</a>{{else}}<a href="/#subscribe">Choose a free publication →</a>{{end}}</article>
+  </div>
+  <section class="account-boundary"><p class="eyebrow">Clear boundary</p><h2>Payment never turns on email.</h2><p>Memberships and article purchases control reading access. Newsletter choices control your inbox. Canceling or pausing one never silently changes the other.</p></section>
+  {{if not .Account.MembershipActive}}<section class="account-membership"><p class="eyebrow">Paid access</p><h2>Choose only the access you want.</h2><p>Membership unlocks member stories. It never opts you into an email stream.</p>
+    {{if .OpenAccessCheckout}}<form method="post" action="/account/membership/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
+      <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
+      <div class="account-membership__actions"><button class="button button--secondary" name="term" value="monthly">One month · {{formatUSD 2100}}</button><button class="button" name="term" value="annual">One year · {{formatUSD 21000}}</button></div>
+    </form>{{else}}<p>Membership checkout is awaiting the shared Bitcoin++ commerce connection.</p>{{end}}
+  </section>{{end}}
+  {{if .Account.Receipts}}<section class="account-receipts"><p class="eyebrow">Payment history</p><h2>Insider receipts</h2><div class="account-receipts__table" role="table" aria-label="Payment receipts">{{range .Account.Receipts}}<a href="/account/receipts/{{.ID}}" role="row"><span role="cell"><b>{{.Description}}</b><small>{{.ReceiptNumber}} · {{dateValue .PaidAt}}{{if .AccessEndsAt}} · access through {{date .AccessEndsAt}}{{end}}{{if .SettledSats}} · {{.SettledSats}} sats{{end}}{{if .Adjustments}} · refund adjusted{{end}}</small></span><span role="cell">{{.Provider}}</span><strong role="cell">{{if .Adjustments}}{{formatUSD .NetPaidCents}}<small>originally {{formatUSD .AmountCents}}</small>{{else}}{{formatUSD .AmountCents}}{{end}}</strong></a>{{end}}</div></section>{{end}}
+  <nav class="account-links" aria-label="Account sections"><a href="/account">Overview</a>{{if .Account.PreferencesURL}}<a href="{{.Account.PreferencesURL}}">Newsletters</a>{{end}}{{if not .Account.Receipts}}<span>No payments yet.</span>{{end}}</nav>
+</section>
+{{end}}

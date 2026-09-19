@@ -1,0 +1,41 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{.Title}}</title>
+  <meta name="description" content="{{.Description}}">
+  <link rel="canonical" href="{{.CanonicalURL}}">
+  <link rel="alternate" type="application/rss+xml" title="bitcoin++'s Insider Edition" href="/feed">
+  <link rel="alternate" type="application/rss+xml" title="Bitcoin++ Insider Podcast" href="/podcast/feed.xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/editor-assets.css">
+  <script src="/static/app.js" defer></script>
+  {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
+</head>
+<body class="{{.BodyClass}}">
+  {{if .TickerPublications}}
+  <div class="site-ticker" aria-label="Latest Bitcoin++ Insider headlines">
+    <span class="site-ticker__label">bitcoin++</span>
+    <span class="site-ticker__edition">INSIDER</span>
+    <div class="site-ticker__viewport"><div class="site-ticker__track">
+      <div class="site-ticker__items">{{range .TickerPublications}}<a href="/p/{{.Slug}}"><em>{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
+      <div class="site-ticker__items" aria-hidden="true">{{range .TickerPublications}}<a href="/p/{{.Slug}}" tabindex="-1"><em>{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
+    </div></div>
+  </div>
+  {{else}}<div class="protocol-strip" aria-hidden="true"><span>BITCOIN++ / INDEPENDENT EDITION</span><span>OPEN WEB · READER SUPPORTED · NIP-23</span></div>{{end}}
+  <header class="site-header">
+    <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/">Stories</a><a href="/podcast/feed.xml">Podcast</a><a href="/search">Search</a>
+      {{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
+    </nav>
+  </header>
+  <main>{{template "content" .}}</main>
+  <footer class="site-footer">
+    <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
+    <div class="footer-links"><a href="https://btcpp.dev">btcpp.dev ↗</a><a href="/feed">RSS</a><a href="/podcast/feed.xml">Podcast RSS</a><span>© {{.Year}} bitcoin++</span></div>
+    <div class="footer-register" aria-hidden="true"><span>CANONICAL / INSIDER.BTCPP.DEV</span><span>FORMAT / HUMAN + MACHINE READABLE</span></div>
+  </footer>
+</body>
+</html>{{end}}
