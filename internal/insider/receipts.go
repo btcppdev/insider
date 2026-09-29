@@ -48,17 +48,19 @@ type ReceiptAdjustment struct {
 	PersonID               string
 	ProviderReference      string
 	AmountCents            int64
-	Currency               string
-	Reason                 string
-	AdjustedAt             time.Time
-	CreatedAt              time.Time
+	// Zero means the shared event did not include a Bitcoin amount.
+	AmountSatoshis int64
+	Currency       string
+	Reason         string
+	AdjustedAt     time.Time
+	CreatedAt      time.Time
 }
 
 func (adjustment *ReceiptAdjustment) Validate() error {
 	if adjustment == nil || strings.TrimSpace(adjustment.SourceReference) == "" || len(adjustment.SourceReference) > 255 ||
 		strings.TrimSpace(adjustment.ReceiptSourceReference) == "" || strings.TrimSpace(adjustment.PersonID) == "" ||
 		strings.TrimSpace(adjustment.ProviderReference) == "" || len(adjustment.ProviderReference) > 255 ||
-		adjustment.AmountCents <= 0 || adjustment.Currency != "USD" || adjustment.AdjustedAt.IsZero() {
+		adjustment.AmountCents <= 0 || adjustment.AmountSatoshis < 0 || adjustment.AmountSatoshis > 2_100_000_000_000_000 || adjustment.Currency != "USD" || adjustment.AdjustedAt.IsZero() {
 		return errors.New("receipt adjustment facts are invalid")
 	}
 	return nil
@@ -131,14 +133,18 @@ func (store *MemoryStore) SaveReceiptAdjustment(_ context.Context, adjustment *R
 		*adjustment = *existing
 		return false, nil
 	}
-	refunded := int64(0)
+	refunded, refundedSats := int64(0), int64(0)
 	for _, existing := range store.receiptAdjustments {
 		if existing.ReceiptID == receipt.ID {
 			refunded += existing.AmountCents
+			refundedSats += existing.AmountSatoshis
 		}
 	}
 	if refunded+adjustment.AmountCents > receipt.AmountCents {
 		return false, errors.New("receipt adjustments exceed the original payment")
+	}
+	if adjustment.AmountSatoshis > 0 && (receipt.Provider != "opennode" || (receipt.SettledSats > 0 && adjustment.AmountSatoshis > receipt.SettledSats-refundedSats)) {
+		return false, errors.New("Bitcoin receipt adjustments exceed the original payment")
 	}
 	copy := *adjustment
 	copy.ID = randomUUID()
@@ -224,10 +230,10 @@ func (store *PostgresStore) SaveReceiptAdjustment(ctx context.Context, adjustmen
 		return false, err
 	}
 	defer tx.Rollback(ctx)
-	var receiptID, receiptNumber string
-	var receiptAmount int64
-	err = tx.QueryRow(ctx, `SELECT id::text,receipt_number,amount_cents FROM insider_receipts
-		WHERE source_reference=$1 AND person_id=$2 FOR UPDATE`, adjustment.ReceiptSourceReference, adjustment.PersonID).Scan(&receiptID, &receiptNumber, &receiptAmount)
+	var receiptID, receiptNumber, provider string
+	var receiptAmount, settledSats int64
+	err = tx.QueryRow(ctx, `SELECT id::text,receipt_number,amount_cents,provider,settled_sats FROM insider_receipts
+		WHERE source_reference=$1 AND person_id=$2 FOR UPDATE`, adjustment.ReceiptSourceReference, adjustment.PersonID).Scan(&receiptID, &receiptNumber, &receiptAmount, &provider, &settledSats)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNotFound
 	}
@@ -246,18 +252,21 @@ func (store *PostgresStore) SaveReceiptAdjustment(ctx context.Context, adjustmen
 	if !errors.Is(existingErr, pgx.ErrNoRows) {
 		return false, existingErr
 	}
-	var refunded int64
-	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(amount_cents),0) FROM insider_receipt_adjustments WHERE receipt_id=$1::uuid`, receiptID).Scan(&refunded); err != nil {
+	var refunded, refundedSats int64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(amount_cents),0),coalesce(sum(amount_satoshis),0) FROM insider_receipt_adjustments WHERE receipt_id=$1::uuid`, receiptID).Scan(&refunded, &refundedSats); err != nil {
 		return false, err
 	}
 	if refunded+adjustment.AmountCents > receiptAmount {
 		return false, errors.New("receipt adjustments exceed the original payment")
 	}
+	if adjustment.AmountSatoshis > 0 && (provider != "opennode" || (settledSats > 0 && adjustment.AmountSatoshis > settledSats-refundedSats)) {
+		return false, errors.New("Bitcoin receipt adjustments exceed the original payment")
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO insider_receipt_adjustments(
-		adjustment_number,source_reference,receipt_id,provider_reference,amount_cents,currency,reason,adjusted_at
-	) VALUES($1,$2,$3::uuid,$4,$5,$6,$7,$8) RETURNING id::text,created_at`,
+		adjustment_number,source_reference,receipt_id,provider_reference,amount_cents,currency,reason,adjusted_at,amount_satoshis
+	) VALUES($1,$2,$3::uuid,$4,$5,$6,$7,$8,$9) RETURNING id::text,created_at`,
 		adjustment.AdjustmentNumber, adjustment.SourceReference, receiptID, adjustment.ProviderReference,
-		adjustment.AmountCents, adjustment.Currency, adjustment.Reason, adjustment.AdjustedAt).Scan(&adjustment.ID, &adjustment.CreatedAt)
+		adjustment.AmountCents, adjustment.Currency, adjustment.Reason, adjustment.AdjustedAt, adjustment.AmountSatoshis).Scan(&adjustment.ID, &adjustment.CreatedAt)
 	if err != nil {
 		return false, err
 	}
@@ -327,7 +336,7 @@ func scanReceipt(row rowScanner) (*Receipt, error) {
 
 const receiptAdjustmentSelect = `SELECT adjustment.id::text,adjustment.adjustment_number,adjustment.source_reference,
 	receipt.source_reference,adjustment.receipt_id::text,receipt.person_id,adjustment.provider_reference,
-	adjustment.amount_cents,adjustment.currency,adjustment.reason,adjustment.adjusted_at,adjustment.created_at
+	adjustment.amount_cents,adjustment.currency,adjustment.reason,adjustment.adjusted_at,adjustment.created_at,adjustment.amount_satoshis
 	FROM insider_receipt_adjustments adjustment JOIN insider_receipts receipt ON receipt.id=adjustment.receipt_id`
 
 func scanReceiptAdjustment(row rowScanner) (*ReceiptAdjustment, error) {
@@ -335,7 +344,7 @@ func scanReceiptAdjustment(row rowScanner) (*ReceiptAdjustment, error) {
 	err := row.Scan(&adjustment.ID, &adjustment.AdjustmentNumber, &adjustment.SourceReference,
 		&adjustment.ReceiptSourceReference, &adjustment.ReceiptID, &adjustment.PersonID,
 		&adjustment.ProviderReference, &adjustment.AmountCents, &adjustment.Currency,
-		&adjustment.Reason, &adjustment.AdjustedAt, &adjustment.CreatedAt)
+		&adjustment.Reason, &adjustment.AdjustedAt, &adjustment.CreatedAt, &adjustment.AmountSatoshis)
 	return adjustment, err
 }
 
@@ -387,14 +396,14 @@ func sameReceiptAdjustment(left, right *ReceiptAdjustment) bool {
 	return left != nil && right != nil && left.SourceReference == right.SourceReference &&
 		left.ReceiptSourceReference == right.ReceiptSourceReference && left.PersonID == right.PersonID &&
 		left.ProviderReference == right.ProviderReference && left.AmountCents == right.AmountCents &&
-		left.Currency == right.Currency && left.Reason == right.Reason && left.AdjustedAt.Equal(right.AdjustedAt)
+		left.Currency == right.Currency && left.AmountSatoshis == right.AmountSatoshis && left.Reason == right.Reason && left.AdjustedAt.Equal(right.AdjustedAt)
 }
 
 func receiptText(receipt *Receipt) string {
 	provider := strings.ToUpper(receipt.Provider[:1]) + receipt.Provider[1:]
 	lightning := ""
 	if receipt.SettledSats > 0 {
-		lightning = fmt.Sprintf("\nLightning settled: %d sats\nUSD quote time: %s", receipt.SettledSats, receipt.QuotedAt.Format(time.RFC1123))
+		lightning = fmt.Sprintf("\nBitcoin settled: %d sats\nUSD quote time: %s", receipt.SettledSats, receipt.QuotedAt.Format(time.RFC1123))
 	}
 	return fmt.Sprintf("Bitcoin++ Insider Edition\n\nReceipt %s\nMerchant: %s\n%s\nSubtotal: %s\nTax: %s\nTotal: %s\nPaid with: %s\nPaid: %s%s\n\nThis payment changes reading access only. It does not subscribe you to email.",
 		receipt.ReceiptNumber, receipt.MerchantName, receipt.Description, FormatUSD(receipt.AmountCents-receipt.TaxCents), FormatUSD(receipt.TaxCents),
@@ -436,7 +445,8 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 		SourceReference:        payload.Provider + ":" + payload.AdjustmentReference,
 		ReceiptSourceReference: payload.SourceReference, PersonID: payload.PersonID,
 		ProviderReference: payload.AdjustmentReference, AmountCents: payload.AdjustmentAmountCents,
-		Currency: strings.ToUpper(strings.TrimSpace(payload.Currency)), Reason: payload.AdjustmentReason,
+		AmountSatoshis: payload.AdjustmentAmountSatoshis,
+		Currency:       strings.ToUpper(strings.TrimSpace(payload.Currency)), Reason: payload.AdjustmentReason,
 		AdjustedAt: payload.OccurredAt.UTC(),
 	}
 	if _, err := server.store.SaveReceiptAdjustment(request.Context(), adjustment); err != nil {
@@ -450,12 +460,17 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 	if reason == "" {
 		reason = "Refund"
 	}
+	bitcoinText, bitcoinHTML := "", ""
+	if adjustment.AmountSatoshis > 0 {
+		bitcoinText = fmt.Sprintf("\nBitcoin refunded: %d sats", adjustment.AmountSatoshis)
+		bitcoinHTML = fmt.Sprintf("<p><b>Bitcoin refunded</b><br>%d sats</p>", adjustment.AmountSatoshis)
+	}
 	textBody := fmt.Sprintf("Bitcoin++ Insider Edition\n\nReceipt adjustment %s\nOriginal receipt: %s\nMerchant: %s\nRefund: %s\nReason: %s\nAdjusted: %s\nRemaining paid total: %s\n\nThis is linked to the original payment receipt; it does not replace or rewrite it.",
 		adjustment.AdjustmentNumber, receipt.ReceiptNumber, receipt.MerchantName, FormatUSD(adjustment.AmountCents), reason,
-		adjustment.AdjustedAt.Format(time.RFC1123), FormatUSD(receipt.NetPaidCents()))
-	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px"><p style="color:#a7d129;font-size:12px;font-weight:700;letter-spacing:.12em">BITCOIN++ INSIDER EDITION</p><h1 style="font-size:32px">Receipt adjustment</h1><section style="border:1px solid #a7d129;padding:24px"><p><b>Adjustment</b><br>%s</p><p><b>Original receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p style="font-size:28px">−%s</p><p>%s · %s</p><p><b>Remaining paid total</b><br>%s</p></section><p style="color:#aaa;line-height:1.5">This adjustment is linked to the original receipt; the payment record itself was not rewritten.</p></main></body></html>`,
+		adjustment.AdjustedAt.Format(time.RFC1123), FormatUSD(receipt.NetPaidCents())) + bitcoinText
+	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px"><p style="color:#a7d129;font-size:12px;font-weight:700;letter-spacing:.12em">BITCOIN++ INSIDER EDITION</p><h1 style="font-size:32px">Receipt adjustment</h1><section style="border:1px solid #a7d129;padding:24px"><p><b>Adjustment</b><br>%s</p><p><b>Original receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p style="font-size:28px">−%s</p>%s<p>%s · %s</p><p><b>Remaining paid total</b><br>%s</p></section><p style="color:#aaa;line-height:1.5">This adjustment is linked to the original receipt; the payment record itself was not rewritten.</p></main></body></html>`,
 		html.EscapeString(adjustment.AdjustmentNumber), html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName),
-		html.EscapeString(FormatUSD(adjustment.AmountCents)), html.EscapeString(reason), html.EscapeString(adjustment.AdjustedAt.Format("January 2, 2006")),
+		html.EscapeString(FormatUSD(adjustment.AmountCents)), bitcoinHTML, html.EscapeString(reason), html.EscapeString(adjustment.AdjustedAt.Format("January 2, 2006")),
 		html.EscapeString(FormatUSD(receipt.NetPaidCents())))
 	email := transactionalEmailRequest{
 		SchemaVersion: 1, Kind: "insider.receipt_adjustment", IdempotencyKey: "insider-receipt-adjustment:" + adjustment.SourceReference,

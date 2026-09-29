@@ -659,6 +659,7 @@ CREATE TABLE insider_receipt_adjustments (
   receipt_id uuid NOT NULL REFERENCES insider_receipts(id) ON DELETE RESTRICT,
   provider_reference text NOT NULL CHECK (length(provider_reference) BETWEEN 1 AND 255),
   amount_cents bigint NOT NULL CHECK (amount_cents > 0),
+  amount_satoshis bigint NOT NULL DEFAULT 0 CHECK (amount_satoshis BETWEEN 0 AND 2100000000000000),
   currency text NOT NULL CHECK (currency='USD'),
   reason text NOT NULL DEFAULT '',
   adjusted_at timestamptz NOT NULL,
@@ -741,3 +742,7 @@ COMMENT ON TABLE insider_subscriber_projection_outbox IS
 CREATE INDEX insider_subscriber_projection_claim_idx
   ON insider_subscriber_projection_outbox(available_at,updated_at)
   WHERE state IN ('pending','processing');
+
+-- The shared commerce administrator decides whether a refund changes access.
+ALTER TABLE insider_membership_commerce_events ADD COLUMN access_action text NOT NULL DEFAULT '' CHECK(access_action IN ('','retain','revoke'));
+ALTER TABLE insider_article_purchase_events ADD COLUMN access_action text NOT NULL DEFAULT '' CHECK(access_action IN ('','retain','revoke'));

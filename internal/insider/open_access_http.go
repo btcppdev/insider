@@ -115,6 +115,7 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 // provider settlement or reversal has been verified. Browser redirects never
 // carry enough authority to unlock an article.
 type openAccessFulfillmentPayload struct {
+	AccessAction              string              `json:"access_action,omitempty"`
 	EventID                   string              `json:"event_id"`
 	EventKind                 OpenAccessEventKind `json:"event_kind"`
 	ProductCode               string              `json:"product_code"`
@@ -135,6 +136,7 @@ type openAccessFulfillmentPayload struct {
 	ReversesEventID           string              `json:"reverses_event_id,omitempty"`
 	AdjustmentReference       string              `json:"adjustment_reference,omitempty"`
 	AdjustmentAmountCents     int64               `json:"adjustment_amount_cents,omitempty"`
+	AdjustmentAmountSatoshis  int64               `json:"adjustment_amount_satoshis,omitempty"`
 	AdjustmentReason          string              `json:"adjustment_reason,omitempty"`
 	PublicCredit              *PublicAccessCredit `json:"public_credit,omitempty"`
 	OccurredAt                time.Time           `json:"occurred_at"`
@@ -333,18 +335,32 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if payload.EventKind == OpenAccessReversed {
+		if payload.ContributionPublicationID == "" && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
+			writeJSONError(w, "refund requires a reviewed access action", http.StatusBadRequest)
+			return
+		}
+		if payload.ContributionPublicationID != "" && payload.AccessAction != "" {
+			writeJSONError(w, "funding reversal access decisions require separate review", http.StatusBadRequest)
+			return
+		}
+		if payload.AdjustmentAmountSatoshis < 0 || payload.AdjustmentAmountSatoshis > 2_100_000_000_000_000 ||
+			(payload.AdjustmentAmountSatoshis > 0 && (payload.Provider != "opennode" || (payload.SettledSats > 0 && payload.AdjustmentAmountSatoshis > payload.SettledSats))) {
+			writeJSONError(w, "Bitcoin refund adjustment facts are invalid", http.StatusBadRequest)
+			return
+		}
 		if strings.TrimSpace(payload.AdjustmentReference) == "" || payload.AdjustmentAmountCents <= 0 ||
 			payload.AdjustmentAmountCents > payload.AmountCents || strings.TrimSpace(payload.ReversesEventID) == "" {
 			writeJSONError(w, "refund adjustment facts are invalid", http.StatusBadRequest)
 			return
 		}
-	} else if payload.AdjustmentReference != "" || payload.AdjustmentAmountCents != 0 || payload.AdjustmentReason != "" {
+	} else if payload.AccessAction != "" || payload.AdjustmentReference != "" || payload.AdjustmentAmountCents != 0 || payload.AdjustmentAmountSatoshis != 0 || payload.AdjustmentReason != "" {
 		writeJSONError(w, "settlement cannot contain refund adjustment facts", http.StatusBadRequest)
 		return
 	}
 	if payload.ContributionPublicationID == "" && (payload.ProductCode == openAccessAnnualProduct || payload.ProductCode == monthlyMembershipProduct) {
 		err := server.store.ApplyMembershipEvent(r.Context(), MembershipCommerceEvent{
-			EventID: payload.EventID, Kind: payload.EventKind, ProductCode: payload.ProductCode,
+			AccessAction: payload.AccessAction,
+			EventID:      payload.EventID, Kind: payload.EventKind, ProductCode: payload.ProductCode,
 			SourceReference: payload.SourceReference, PersonID: payload.PersonID, AmountCents: payload.AmountCents,
 			ReversesEventID: payload.ReversesEventID, OccurredAt: payload.OccurredAt,
 			AccessStartsAt: payload.AccessStartsAt, AccessEndsAt: payload.AccessEndsAt,
@@ -369,7 +385,8 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 	}
 	if payload.ContributionPublicationID == "" && payload.ProductCode == openAccessArticleProduct {
 		err := server.store.ApplyArticlePurchaseEvent(r.Context(), ArticlePurchaseCommerceEvent{
-			EventID: payload.EventID, Kind: payload.EventKind, ProductCode: payload.ProductCode,
+			AccessAction: payload.AccessAction,
+			EventID:      payload.EventID, Kind: payload.EventKind, ProductCode: payload.ProductCode,
 			PublicationID: payload.ResourceID, SourceReference: payload.SourceReference, PersonID: payload.PersonID,
 			AmountCents: payload.AmountCents, ReversesEventID: payload.ReversesEventID, OccurredAt: payload.OccurredAt,
 		})

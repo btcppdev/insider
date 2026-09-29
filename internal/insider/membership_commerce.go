@@ -15,6 +15,7 @@ const (
 )
 
 type MembershipCommerceEvent struct {
+	AccessAction    string
 	EventID         string
 	Kind            OpenAccessEventKind
 	ProductCode     string
@@ -28,6 +29,9 @@ type MembershipCommerceEvent struct {
 }
 
 func (event MembershipCommerceEvent) Validate() error {
+	if (event.Kind == OpenAccessSettled && event.AccessAction != "") || (event.Kind == OpenAccessReversed && event.AccessAction != "" && event.AccessAction != "retain" && event.AccessAction != "revoke") {
+		return errors.New("invalid refund access action")
+	}
 	if strings.TrimSpace(event.EventID) == "" || len(event.EventID) > 200 || strings.TrimSpace(event.SourceReference) == "" || len(event.SourceReference) > 200 || strings.TrimSpace(event.PersonID) == "" {
 		return errors.New("membership event identity is invalid")
 	}
@@ -83,8 +87,10 @@ func (store *MemoryStore) ApplyMembershipEvent(_ context.Context, event Membersh
 		SourceReference: event.SourceReference, PersonID: event.PersonID, AmountCents: event.AmountCents,
 		OccurredAt: event.OccurredAt, AccessStartsAt: event.AccessStartsAt, AccessEndsAt: event.AccessEndsAt,
 	}
-	if err := store.applyAccessGrantLocked(grantEvent); err != nil {
-		return err
+	if event.AccessAction != "retain" {
+		if err := store.applyAccessGrantLocked(grantEvent); err != nil {
+			return err
+		}
 	}
 	store.membershipEvents[event.EventID] = event
 	return nil
@@ -119,10 +125,10 @@ func (store *PostgresStore) ApplyMembershipEvent(ctx context.Context, event Memb
 		}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO insider_membership_commerce_events(
-		event_id,event_kind,product_code,source_reference,person_id,amount_cents,reverses_event_id,occurred_at,access_starts_at,access_ends_at
-	) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10)`, event.EventID, event.Kind, event.ProductCode,
+		event_id,event_kind,product_code,source_reference,person_id,amount_cents,reverses_event_id,occurred_at,access_starts_at,access_ends_at,access_action
+	) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9,$10,$11)`, event.EventID, event.Kind, event.ProductCode,
 		event.SourceReference, event.PersonID, event.AmountCents, event.ReversesEventID, event.OccurredAt,
-		nullableTime(event.AccessStartsAt), nullableTime(event.AccessEndsAt))
+		nullableTime(event.AccessStartsAt), nullableTime(event.AccessEndsAt), event.AccessAction)
 	if err != nil {
 		return err
 	}
@@ -131,8 +137,10 @@ func (store *PostgresStore) ApplyMembershipEvent(ctx context.Context, event Memb
 		SourceReference: event.SourceReference, PersonID: event.PersonID, AmountCents: event.AmountCents,
 		OccurredAt: event.OccurredAt, AccessStartsAt: event.AccessStartsAt, AccessEndsAt: event.AccessEndsAt,
 	}
-	if err := applyPostgresAccessGrant(ctx, tx, grantEvent); err != nil {
-		return err
+	if event.AccessAction != "retain" {
+		if err := applyPostgresAccessGrant(ctx, tx, grantEvent); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -145,10 +153,10 @@ func loadMembershipEvent(ctx context.Context, queryer membershipEventQueryer, ev
 	var event MembershipCommerceEvent
 	var startsAt, endsAt *time.Time
 	err := queryer.QueryRow(ctx, `SELECT event_id,event_kind,product_code,source_reference,person_id,amount_cents,
-		coalesce(reverses_event_id,''),occurred_at,access_starts_at,access_ends_at
+		coalesce(reverses_event_id,''),occurred_at,access_starts_at,access_ends_at,access_action
 		FROM insider_membership_commerce_events WHERE event_id=$1`, eventID).Scan(&event.EventID, &event.Kind,
 		&event.ProductCode, &event.SourceReference, &event.PersonID, &event.AmountCents, &event.ReversesEventID,
-		&event.OccurredAt, &startsAt, &endsAt)
+		&event.OccurredAt, &startsAt, &endsAt, &event.AccessAction)
 	if startsAt != nil {
 		event.AccessStartsAt = *startsAt
 	}
@@ -159,7 +167,7 @@ func loadMembershipEvent(ctx context.Context, queryer membershipEventQueryer, ev
 }
 
 func sameMembershipEvent(left, right MembershipCommerceEvent) bool {
-	return left.EventID == right.EventID && left.Kind == right.Kind && left.ProductCode == right.ProductCode &&
+	return left.AccessAction == right.AccessAction && left.EventID == right.EventID && left.Kind == right.Kind && left.ProductCode == right.ProductCode &&
 		left.SourceReference == right.SourceReference && left.PersonID == right.PersonID && left.AmountCents == right.AmountCents &&
 		left.ReversesEventID == right.ReversesEventID && left.OccurredAt.Equal(right.OccurredAt) &&
 		left.AccessStartsAt.Equal(right.AccessStartsAt) && left.AccessEndsAt.Equal(right.AccessEndsAt)

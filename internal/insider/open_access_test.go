@@ -355,69 +355,101 @@ func TestArticleSettlementCreatesLocalReaderGrant(t *testing.T) {
 }
 
 func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
-	store := NewMemoryStore()
-	sent := make(chan transactionalEmailRequest, 2)
-	mailer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var message transactionalEmailRequest
-		if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
-			t.Errorf("decode transactional email: %v", err)
+	for _, provider := range []string{"stripe", "opennode"} {
+		for _, action := range []string{"retain", "revoke"} {
+			t.Run(provider+"/"+action, func(t *testing.T) {
+				store := NewMemoryStore()
+				sent := make(chan transactionalEmailRequest, 2)
+				mailer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var message transactionalEmailRequest
+					if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
+						t.Errorf("decode transactional email: %v", err)
+					}
+					sent <- message
+					w.WriteHeader(http.StatusAccepted)
+				}))
+				defer mailer.Close()
+				server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", TransactionalEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
+				now := time.Date(2026, time.September, 14, 19, 0, 0, 0, time.UTC)
+				settlement := openAccessFulfillmentPayload{
+					EventID: "stripe:settlement-one", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct,
+					SourceReference: "service-purchase:membership-one", OrderPublicID: "order-membership-one",
+					PersonID: "reader-membership-one", BuyerEmail: "reader@example.test", Description: "Bitcoin++ Insider one-month membership",
+					Provider: provider, ProviderReference: "pi_membership_one", MerchantName: "Bitcoin++ Test Merchant",
+					AmountCents: MonthlyMembershipCents, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now,
+					AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0),
+				}
+				if provider == "opennode" {
+					settlement.SettledSats = 21000
+				}
+				postFulfillment := func(payload openAccessFulfillmentPayload) *httptest.ResponseRecorder {
+					body, _ := json.Marshal(payload)
+					request := httptest.NewRequest(http.MethodPost, "/api/internal/commerce/open-access", strings.NewReader(string(body)))
+					request.Header.Set("Content-Type", "application/json")
+					request.Header.Set("Authorization", "Bearer fulfillment-secret")
+					request.Header.Set("Idempotency-Key", payload.EventID)
+					response := httptest.NewRecorder()
+					server.Routes().ServeHTTP(response, request)
+					return response
+				}
+				if response := postFulfillment(settlement); response.Code != http.StatusOK {
+					t.Fatalf("settlement = %d: %s", response.Code, response.Body.String())
+				}
+				server.processTransactionalEmails(context.Background(), 10)
+				reversal := settlement
+				reversal.EventID = "stripe:refund-event-one"
+				reversal.EventKind = OpenAccessReversed
+				reversal.AccessAction = action
+				if provider == "opennode" {
+					reversal.AdjustmentAmountSatoshis = 7000
+				}
+				reversal.ReversesEventID = settlement.EventID
+				reversal.AdjustmentReference = "re_membership_one"
+				reversal.AdjustmentAmountCents = 700
+				reversal.AdjustmentReason = "requested_by_customer"
+				reversal.OccurredAt = now.Add(24 * time.Hour)
+				reversal.AccessStartsAt = time.Time{}
+				reversal.AccessEndsAt = time.Time{}
+				if response := postFulfillment(reversal); response.Code != http.StatusOK {
+					t.Fatalf("reversal = %d: %s", response.Code, response.Body.String())
+				}
+				server.processTransactionalEmails(context.Background(), 10)
+				if active, err := store.HasMembershipAccess(context.Background(), settlement.PersonID, now.Add(48*time.Hour)); err != nil || active != (action == "retain") {
+					t.Fatalf("reversed membership access = %v, %v", active, err)
+				}
+				receipts, err := store.ReceiptsByPerson(context.Background(), settlement.PersonID)
+				if err != nil || len(receipts) != 1 || len(receipts[0].Adjustments) != 1 || receipts[0].NetPaidCents() != 1_400 {
+					t.Fatalf("adjusted membership receipt = %#v, %v", receipts, err)
+				}
+				first, second := <-sent, <-sent
+				if first.Kind != "insider.receipt" || second.Kind != "insider.receipt_adjustment" ||
+					!strings.Contains(second.Subject, receipts[0].Adjustments[0].AdjustmentNumber) || !strings.Contains(second.Text, "Remaining paid total: $14") {
+					t.Fatalf("transactional messages = %#v, %#v", first, second)
+				}
+				if strings.Contains(second.HTML, "/o/") || strings.Contains(second.HTML, "open.gif") {
+					t.Fatal("transactional adjustment included an editorial open tracker")
+				}
+				if provider == "opennode" {
+					if receipts[0].Adjustments[0].AmountSatoshis != 7000 || !strings.Contains(second.Text, "Bitcoin refunded: 7000 sats") || !strings.Contains(second.HTML, "7000 sats") {
+						t.Fatal("Bitcoin refund amount lost", second)
+					}
+					cookie := httptest.NewRecorder()
+					server.sessions.Create(cookie, &User{Author: Author{PersonID: settlement.PersonID, Name: "Reader"}})
+					request := httptest.NewRequest(http.MethodGet, "/account/receipts/"+receipts[0].ID, nil)
+					request.AddCookie(cookie.Result().Cookies()[0])
+					response := httptest.NewRecorder()
+					server.Routes().ServeHTTP(response, request)
+					if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Bitcoin refunded: 7000 sats") {
+						t.Fatal("Bitcoin adjustment absent from account receipt", response.Code, response.Body.String())
+					}
+					changed := reversal
+					changed.AdjustmentAmountSatoshis++
+					if response := postFulfillment(changed); response.Code == http.StatusOK {
+						t.Fatal("changed Bitcoin refund replay accepted")
+					}
+				}
+			})
 		}
-		sent <- message
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer mailer.Close()
-	server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", TransactionalEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
-	now := time.Date(2026, time.September, 14, 19, 0, 0, 0, time.UTC)
-	settlement := openAccessFulfillmentPayload{
-		EventID: "stripe:settlement-one", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct,
-		SourceReference: "service-purchase:membership-one", OrderPublicID: "order-membership-one",
-		PersonID: "reader-membership-one", BuyerEmail: "reader@example.test", Description: "Bitcoin++ Insider one-month membership",
-		Provider: "stripe", ProviderReference: "pi_membership_one", MerchantName: "Bitcoin++ Test Merchant",
-		AmountCents: MonthlyMembershipCents, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now,
-		AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0),
-	}
-	postFulfillment := func(payload openAccessFulfillmentPayload) *httptest.ResponseRecorder {
-		body, _ := json.Marshal(payload)
-		request := httptest.NewRequest(http.MethodPost, "/api/internal/commerce/open-access", strings.NewReader(string(body)))
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Authorization", "Bearer fulfillment-secret")
-		request.Header.Set("Idempotency-Key", payload.EventID)
-		response := httptest.NewRecorder()
-		server.Routes().ServeHTTP(response, request)
-		return response
-	}
-	if response := postFulfillment(settlement); response.Code != http.StatusOK {
-		t.Fatalf("settlement = %d: %s", response.Code, response.Body.String())
-	}
-	server.processTransactionalEmails(context.Background(), 10)
-	reversal := settlement
-	reversal.EventID = "stripe:refund-event-one"
-	reversal.EventKind = OpenAccessReversed
-	reversal.ReversesEventID = settlement.EventID
-	reversal.AdjustmentReference = "re_membership_one"
-	reversal.AdjustmentAmountCents = 700
-	reversal.AdjustmentReason = "requested_by_customer"
-	reversal.OccurredAt = now.Add(24 * time.Hour)
-	reversal.AccessStartsAt = time.Time{}
-	reversal.AccessEndsAt = time.Time{}
-	if response := postFulfillment(reversal); response.Code != http.StatusOK {
-		t.Fatalf("reversal = %d: %s", response.Code, response.Body.String())
-	}
-	server.processTransactionalEmails(context.Background(), 10)
-	if active, err := store.HasMembershipAccess(context.Background(), settlement.PersonID, now.Add(48*time.Hour)); err != nil || active {
-		t.Fatalf("reversed membership access = %v, %v", active, err)
-	}
-	receipts, err := store.ReceiptsByPerson(context.Background(), settlement.PersonID)
-	if err != nil || len(receipts) != 1 || len(receipts[0].Adjustments) != 1 || receipts[0].NetPaidCents() != 1_400 {
-		t.Fatalf("adjusted membership receipt = %#v, %v", receipts, err)
-	}
-	first, second := <-sent, <-sent
-	if first.Kind != "insider.receipt" || second.Kind != "insider.receipt_adjustment" ||
-		!strings.Contains(second.Subject, receipts[0].Adjustments[0].AdjustmentNumber) || !strings.Contains(second.Text, "Remaining paid total: $14") {
-		t.Fatalf("transactional messages = %#v, %#v", first, second)
-	}
-	if strings.Contains(second.HTML, "/o/") || strings.Contains(second.HTML, "open.gif") {
-		t.Fatal("transactional adjustment included an editorial open tracker")
 	}
 }
 

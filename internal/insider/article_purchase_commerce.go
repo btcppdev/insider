@@ -10,6 +10,7 @@ import (
 )
 
 type ArticlePurchaseCommerceEvent struct {
+	AccessAction                                                                    string
 	EventID, ProductCode, PublicationID, SourceReference, PersonID, ReversesEventID string
 	Kind                                                                            OpenAccessEventKind
 	AmountCents                                                                     int64
@@ -17,6 +18,9 @@ type ArticlePurchaseCommerceEvent struct {
 }
 
 func (event ArticlePurchaseCommerceEvent) Validate() error {
+	if (event.Kind == OpenAccessSettled && event.AccessAction != "") || (event.Kind == OpenAccessReversed && event.AccessAction != "" && event.AccessAction != "retain" && event.AccessAction != "revoke") {
+		return errors.New("invalid refund access action")
+	}
 	if strings.TrimSpace(event.EventID) == "" || len(event.EventID) > 200 || event.ProductCode != openAccessArticleProduct ||
 		strings.TrimSpace(event.PublicationID) == "" || strings.TrimSpace(event.SourceReference) == "" || len(event.SourceReference) > 200 ||
 		strings.TrimSpace(event.PersonID) == "" || event.AmountCents != DefaultArticleUnlockCents || event.OccurredAt.IsZero() {
@@ -61,8 +65,10 @@ func (store *MemoryStore) ApplyArticlePurchaseEvent(_ context.Context, event Art
 	grantEvent := OpenAccessContributionEvent{EventID: event.EventID, PublicationID: event.PublicationID, Kind: event.Kind,
 		Source: OpenAccessArticleUnlock, SourceReference: event.SourceReference, PersonID: event.PersonID,
 		AmountCents: event.AmountCents, ReversesEventID: event.ReversesEventID, OccurredAt: event.OccurredAt}
-	if err := store.applyAccessGrantLocked(grantEvent); err != nil {
-		return err
+	if event.AccessAction != "retain" {
+		if err := store.applyAccessGrantLocked(grantEvent); err != nil {
+			return err
+		}
 	}
 	store.articlePurchaseEvents[event.EventID] = event
 	return nil
@@ -96,17 +102,19 @@ func (store *PostgresStore) ApplyArticlePurchaseEvent(ctx context.Context, event
 			return errors.New("article reversal does not match its settlement")
 		}
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO insider_article_purchase_events(event_id,event_kind,publication_id,source_reference,person_id,amount_cents,reverses_event_id,occurred_at)
-		VALUES($1,$2,$3::uuid,$4,$5,$6,NULLIF($7,''),$8)`, event.EventID, event.Kind, event.PublicationID,
-		event.SourceReference, event.PersonID, event.AmountCents, event.ReversesEventID, event.OccurredAt)
+	_, err = tx.Exec(ctx, `INSERT INTO insider_article_purchase_events(event_id,event_kind,publication_id,source_reference,person_id,amount_cents,reverses_event_id,occurred_at,access_action)
+		VALUES($1,$2,$3::uuid,$4,$5,$6,NULLIF($7,''),$8,$9)`, event.EventID, event.Kind, event.PublicationID,
+		event.SourceReference, event.PersonID, event.AmountCents, event.ReversesEventID, event.OccurredAt, event.AccessAction)
 	if err != nil {
 		return err
 	}
 	grantEvent := OpenAccessContributionEvent{EventID: event.EventID, PublicationID: event.PublicationID, Kind: event.Kind,
 		Source: OpenAccessArticleUnlock, SourceReference: event.SourceReference, PersonID: event.PersonID,
 		AmountCents: event.AmountCents, ReversesEventID: event.ReversesEventID, OccurredAt: event.OccurredAt}
-	if err := applyPostgresAccessGrant(ctx, tx, grantEvent); err != nil {
-		return err
+	if event.AccessAction != "retain" {
+		if err := applyPostgresAccessGrant(ctx, tx, grantEvent); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -114,13 +122,13 @@ func (store *PostgresStore) ApplyArticlePurchaseEvent(ctx context.Context, event
 func loadArticlePurchaseEvent(ctx context.Context, queryer membershipEventQueryer, eventID string) (ArticlePurchaseCommerceEvent, error) {
 	var event ArticlePurchaseCommerceEvent
 	err := queryer.QueryRow(ctx, `SELECT event_id,event_kind,'insider.article',publication_id::text,source_reference,person_id,amount_cents,
-		coalesce(reverses_event_id,''),occurred_at FROM insider_article_purchase_events WHERE event_id=$1`, eventID).Scan(&event.EventID,
-		&event.Kind, &event.ProductCode, &event.PublicationID, &event.SourceReference, &event.PersonID, &event.AmountCents, &event.ReversesEventID, &event.OccurredAt)
+		coalesce(reverses_event_id,''),occurred_at,access_action FROM insider_article_purchase_events WHERE event_id=$1`, eventID).Scan(&event.EventID,
+		&event.Kind, &event.ProductCode, &event.PublicationID, &event.SourceReference, &event.PersonID, &event.AmountCents, &event.ReversesEventID, &event.OccurredAt, &event.AccessAction)
 	return event, err
 }
 
 func sameArticlePurchaseEvent(left, right ArticlePurchaseCommerceEvent) bool {
-	return left.EventID == right.EventID && left.Kind == right.Kind && left.ProductCode == right.ProductCode && left.PublicationID == right.PublicationID &&
+	return left.AccessAction == right.AccessAction && left.EventID == right.EventID && left.Kind == right.Kind && left.ProductCode == right.ProductCode && left.PublicationID == right.PublicationID &&
 		left.SourceReference == right.SourceReference && left.PersonID == right.PersonID && left.AmountCents == right.AmountCents &&
 		left.ReversesEventID == right.ReversesEventID && left.OccurredAt.Equal(right.OccurredAt)
 }

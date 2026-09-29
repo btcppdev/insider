@@ -36,6 +36,18 @@ func TestStandaloneArticlePurchaseAndReversal(t *testing.T) {
 		PublicationID: publication.ID, SourceReference: settlement.SourceReference, PersonID: settlement.PersonID,
 		AmountCents: settlement.AmountCents, ReversesEventID: settlement.EventID, OccurredAt: now.Add(time.Hour),
 	}
+	reversal.AccessAction = "retain"
+	if err := store.ApplyArticlePurchaseEvent(context.Background(), reversal); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, _ := store.HasPaidAccess(context.Background(), settlement.PersonID, publication.ID, now.Add(2*time.Hour)); !allowed {
+		t.Fatal("retain refund revoked article")
+	}
+	reversal.AccessAction = "revoke"
+	if err := store.ApplyArticlePurchaseEvent(context.Background(), reversal); !errors.Is(err, ErrOpenAccessConflict) {
+		t.Fatal("article access decision rewritten", err)
+	}
+	reversal.EventID += "-second"
 	if err := store.ApplyArticlePurchaseEvent(context.Background(), reversal); err != nil {
 		t.Fatal(err)
 	}

@@ -305,6 +305,21 @@ func TestPostgresStandaloneArticlePurchaseIntegration(t *testing.T) {
 	reversal.Kind = OpenAccessReversed
 	reversal.ReversesEventID = settlement.EventID
 	reversal.OccurredAt = now.Add(time.Hour)
+	reversal.AccessAction = "retain"
+	if err := store.ApplyArticlePurchaseEvent(ctx, reversal); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ApplyArticlePurchaseEvent(ctx, reversal); err != nil {
+		t.Fatal("retain replay", err)
+	}
+	if allowed, err := store.HasPaidAccess(ctx, settlement.PersonID, publication.ID, now.Add(2*time.Hour)); err != nil || !allowed {
+		t.Fatal("retain refund revoked article", allowed, err)
+	}
+	reversal.AccessAction = "revoke"
+	if err := store.ApplyArticlePurchaseEvent(ctx, reversal); !errors.Is(err, ErrOpenAccessConflict) {
+		t.Fatal("article access decision rewritten", err)
+	}
+	reversal.EventID += "-second"
 	if err := store.ApplyArticlePurchaseEvent(ctx, reversal); err != nil {
 		t.Fatal(err)
 	}
