@@ -34,12 +34,19 @@ Public-access contribution reversals remain a separate reviewed workflow.
   handoff to a local fixture and the account receipt's Bitcoin amount.
 - Focused race tests passed:
   `/private/tmp/insider-bitcoin-receipts-focused-20260929.log`.
-- The full race suite is not green: the existing Nostr dependency panics in
-  `fiatjaf.com/nostr.writeJSONString` (`event.go:245`) under pointer checking.
-  See `/private/tmp/insider-bitcoin-receipts-20260929.log`.
+- The initial full race run found a pointer-check panic in
+  `fiatjaf.com/nostr.writeJSONString` (`event.go:245`), recorded in
+  `/private/tmp/insider-bitcoin-receipts-20260929.log`. Pinning upstream
+  `v0.0.0-20260928115942-58e4c715304e` fixes that pointer arithmetic. The full
+  `go test -race ./cmd/... ./internal/...` suite now passes with PostgreSQL
+  enabled and pointer checks intact: `/private/tmp/insider-full-race-20260929.log`.
+- The updated vendor hash was verified by a successful local Nix package build:
+  `/private/tmp/insider-nix-build-20260929.log`, output
+  `/nix/store/piwrw9ks2dgijal7rpxxxdyv46kz2k6n-btcpp-insider-0.1.0`.
 
 Three missing module checksums for already selected versions were added; dependency
-versions were not changed. The unshipped consolidated schema was tested in a fresh
-database, without bypassing migration checksums. Remaining work includes the Nostr
-failure, reconciling the older Insider backend worktree with shared commerce,
-integrating this website branch and rehearsing actual configured providers.
+versions were not changed in that repair. The subsequent fix updates only the
+selected Nostr version in `go.mod`. The unshipped consolidated schema was tested
+in a fresh database, without bypassing migration checksums. Remaining work includes
+reconciling the older Insider backend worktree with shared commerce and rehearsing
+actual configured providers. A local package build is not production deployment.
