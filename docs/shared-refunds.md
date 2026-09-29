@@ -47,6 +47,9 @@ Public-access contribution reversals remain a separate reviewed workflow.
 Three missing module checksums for already selected versions were added; dependency
 versions were not changed in that repair. The subsequent fix updates only the
 selected Nostr version in `go.mod`. The unshipped consolidated schema was tested
-in a fresh database, without bypassing migration checksums. Remaining work includes
-reconciling the older Insider backend worktree with shared commerce and rehearsing
-actual configured providers. A local package build is not production deployment.
+in a fresh database, without bypassing migration checksums. The Insider backend
+worktree has since been rebased onto shared commerce and its full fresh-database
+acceptance suite passes; see [branch reconciliation](billing.md#current-branch-reconciliation).
+Remaining work includes replacing the website's old campaign relay transport,
+verified manual payout recording and rehearsing actual configured providers.
+A local package build is not production deployment.

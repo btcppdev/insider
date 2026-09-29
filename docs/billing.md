@@ -33,18 +33,35 @@ Concretely:
 
 ### Current branch reconciliation
 
-The first convergence pass is complete on the isolated `btcpp.dev` branch `codex/insider-commerce-converged`, based on the committed Alerts checkpoint `fd451aaf`. The independently committed Insider copies of migrations `102`–`105` were not replayed. Alerts' migrations `106`–`108`, OpenNode reconciliation, tax handling, account-revision checks, and payment-time rules remain canonical. The combined sequence applies cleanly to a blank database, and the focused Alerts plus Insider PostgreSQL commerce tests pass together.
+On September 29, `codex/insider-commerce-converged` was rebased onto the audited
+shared `codex/alerts-current` tip `1299d1ec`. The two backend trees match exactly.
+The old tip `a1669b33` is retained as
+`archive/insider-commerce-before-shared-20260929` for comparison.
 
-Only the pieces that are genuinely additive were replayed:
+The full backend acceptance suite passed from that Insider checkout against a
+fresh database, with race detection and randomized test order. Log:
+`/private/tmp/insider-backend-convergence-20260929.log`; database:
+`commerce_account_deletion_acceptance_20260929143729_74030`. This includes the
+normal migration runner and the current Alerts executable for connected tests.
 
-1. the minimal read-only Insider subscriber projection and shared mail transport adapter;
-2. an opaque, immutable product-owned fulfillment payload on the generic service quote;
-3. a generic post-settlement external-product dispatch path;
-4. the narrow Insider product/price adapter and branded receipt mail kinds.
+The earlier additive Insider checkout, external fulfillment, projection and
+receipt work was already incorporated into shared commerce. The old migration
+sequence must not be replayed: shared service schema is in unpublished migration
+128. Shared commerce now also contains recurring Stripe lifecycle handling,
+refund accounting, ordered product dispatch and receipt facts. Insider website
+`main` includes Bitcoin adjustment amounts and reviewed retain/revoke decisions.
 
-The original `codex/insider-platform` branch remains an audit/safety record. Its uncommitted provider-refund draft is quarantined in a named stash and must not be landed. Refunds, recurring Stripe invoices/subscriptions, and generic provider-object mappings must be implemented once in the shared commerce layer after the active Alerts work reaches its final merge point.
+Two older behaviors are intentionally not restored: the unused Bitcoin++ email
+relay was removed at the user's request, and profile merges cannot reassign
+immutable service purchase/provider records. A coordinated account migration is
+needed for accounts with those records; the old direct account reassignment is
+not part of the shared implementation.
 
-Before merging the convergence branch, rebase it onto the final Alerts/shared-commerce tip and rerun blank-database migration, merchandise, Alerts, Insider, duplicate-event, cancellation, refund, and reconciliation tests. Until then this remains isolated integration work, not a separately deployable billing platform.
+Continue shared financial work on `codex/alerts-current`; do not revive the
+parallel commerce or quarantined refund drafts. Branch alignment is not deployment
+or proof of real provider integration. In particular, the website's current
+campaign transport still references the removed central relay and must be replaced
+with the confirmed direct-mailer flow before launch.
 
 ## Reader experience
 
