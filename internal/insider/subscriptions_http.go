@@ -291,5 +291,16 @@ func (server *Server) subscriberForPreferenceLink(r *http.Request, raw string) (
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return server.store.SubscriberByID(r.Context(), subscriberID)
+	subscriber, err := server.store.SubscriberByID(r.Context(), subscriberID)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := server.sessionUserAllowed(r.Context(), &User{SubscriberID: subscriberID})
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, ErrNotFound
+	}
+	return subscriber, nil
 }

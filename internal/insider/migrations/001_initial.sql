@@ -403,16 +403,22 @@ CREATE TABLE insider_delivery_events (
 CREATE INDEX insider_delivery_events_delivery_idx
   ON insider_delivery_events(delivery_id, created_at);
 
+CREATE TABLE insider_deleted_tracking_recipients (
+ recipient_hash text PRIMARY KEY CHECK (recipient_hash ~ '^[0-9a-f]{24}$')
+);
+
 CREATE TABLE insider_email_open_events (
   id bigserial PRIMARY KEY,
   publication_id uuid NOT NULL REFERENCES insider_publications(id) ON DELETE CASCADE,
   token_hash text NOT NULL,
+  recipient_hash text NOT NULL DEFAULT '',
   opened_at timestamptz NOT NULL,
   user_agent_hash text NOT NULL DEFAULT ''
 );
 
 CREATE INDEX insider_email_open_publication_idx
   ON insider_email_open_events(publication_id, opened_at DESC);
+CREATE INDEX insider_email_open_recipient_idx ON insider_email_open_events(recipient_hash);
 CREATE INDEX insider_email_open_token_idx
   ON insider_email_open_events(token_hash);
 

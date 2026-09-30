@@ -436,7 +436,14 @@ local recovery/completion checks and the following audit gaps remain:
   (`/private/tmp/insider-contributor-erasure-race-20260930.log`).
 - Sessions deny deleted accounts on access, but inactive session objects can retain
   profile/email/token data until removed. Replica-wide cleanup needs coverage.
-- Late commerce events and signed preference/tracking links need a final audit.
+- Signed newsletter links now honor deletion: preferences and one-click
+  unsubscribe return gone; article links cannot create sessions. Open events carry
+  the existing opaque recipient hash. Deletion removes matching activity and
+  retains hash tombstones, serializing with new opens so old pixels cannot restore
+  it. The GIF response is unchanged. Fresh-PostgreSQL/full race tests, concurrent
+  open/deletion, unrelated-reader preservation and the mailer fixture pass
+  (`/private/tmp/insider-deleted-links-verified-race-20260930.log`). Remaining
+  commerce paths still need the final end-to-end completion audit.
 - Completion must wait for every required mailer erasure acknowledgement and
   successful local cleanup; a suppression acknowledgement alone is insufficient.
 

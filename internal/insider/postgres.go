@@ -298,8 +298,22 @@ func (store *PostgresStore) Deliveries(ctx context.Context, publicationID string
 }
 
 func (store *PostgresStore) RecordOpen(ctx context.Context, event OpenEvent) error {
-	_, err := store.pool.Exec(ctx, `INSERT INTO insider_email_open_events(publication_id,token_hash,opened_at,user_agent_hash) VALUES($1::uuid,$2,$3,$4)`, event.PublicationID, event.TokenHash, event.OpenedAt, event.UserAgentHash)
-	return err
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if event.RecipientHash != "" {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-open:'||$1,0))`, event.RecipientHash); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO insider_email_open_events(publication_id,token_hash,recipient_hash,opened_at,user_agent_hash)
+ SELECT $1::uuid,$2,$3,$4,$5 WHERE NOT EXISTS(SELECT 1 FROM insider_deleted_tracking_recipients WHERE recipient_hash=$3)`, event.PublicationID, event.TokenHash, event.RecipientHash, event.OpenedAt, event.UserAgentHash)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (store *PostgresStore) Stats(ctx context.Context, publicationID string) (PublicationStats, error) {

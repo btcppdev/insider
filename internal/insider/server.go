@@ -581,11 +581,11 @@ func (server *Server) articleFeed(w http.ResponseWriter, r *http.Request) {
 
 func (server *Server) trackOpen(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSuffix(r.PathValue("token"), ".gif")
-	publicationID, _, ok := ParseOpenTrackingToken(server.config.TrackingSecret, token)
+	publicationID, recipientHash, ok := ParseOpenTrackingToken(server.config.TrackingSecret, token)
 	if ok {
 		tokenHash := sha256.Sum256([]byte(token))
 		agentHash := sha256.Sum256([]byte(r.UserAgent()))
-		_ = server.store.RecordOpen(r.Context(), OpenEvent{TokenHash: hex.EncodeToString(tokenHash[:]), PublicationID: publicationID, OpenedAt: time.Now().UTC(), UserAgentHash: hex.EncodeToString(agentHash[:12])})
+		_ = server.store.RecordOpen(r.Context(), OpenEvent{RecipientHash: recipientHash, TokenHash: hex.EncodeToString(tokenHash[:]), PublicationID: publicationID, OpenedAt: time.Now().UTC(), UserAgentHash: hex.EncodeToString(agentHash[:12])})
 	}
 	w.Header().Set("Content-Type", "image/gif")
 	w.Header().Set("Cache-Control", "no-store, private")

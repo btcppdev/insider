@@ -2,7 +2,10 @@ package insider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 )
@@ -93,6 +96,35 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 			subscriber.UpdatedAt = now.UTC()
 		}
 	}
+	identities := []string{personID}
+	for _, subscriber := range store.subscribers {
+		if subscriber.PersonID == personID {
+			identities = append(identities, subscriber.ID)
+		}
+	}
+	for _, identity := range identities {
+		store.deletedTrackingRecipients[trackingRecipientHash(identity)] = true
+	}
+	for token, events := range store.opens {
+		kept := make([]OpenEvent, 0, len(events))
+		for _, event := range events {
+			if !store.deletedTrackingRecipients[event.RecipientHash] {
+				kept = append(kept, event)
+				continue
+			}
+			stats := store.stats[event.PublicationID]
+			stats.TotalOpens--
+			store.stats[event.PublicationID] = stats
+		}
+		if len(kept) == 0 && len(events) > 0 {
+			stats := store.stats[events[0].PublicationID]
+			stats.UniqueOpens--
+			store.stats[events[0].PublicationID] = stats
+			delete(store.opens, token)
+		} else {
+			store.opens[token] = kept
+		}
+	}
 	for id, event := range store.openAccessEvents {
 		redactCredit(event.PublicCredit, store.accountDeletions)
 		store.openAccessEvents[id] = event
@@ -169,6 +201,22 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	rows.Close()
 	if err != nil {
 		return err
+	}
+	hashes := []string{trackingRecipientHash(personID)}
+	for _, id := range subscribers {
+		hashes = append(hashes, trackingRecipientHash(id))
+	}
+	sort.Strings(hashes)
+	for _, hash := range hashes {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-open:'||$1,0))`, hash); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO insider_deleted_tracking_recipients(recipient_hash) VALUES($1) ON CONFLICT DO NOTHING`, hash); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM insider_email_open_events WHERE recipient_hash=$1`, hash); err != nil {
+			return err
+		}
 	}
 	for _, id := range subscribers {
 		if err = queueSubscriberSuppressionsTx(ctx, tx, id, now); err != nil {
@@ -258,4 +306,9 @@ func (server *Server) sessionUserAllowed(ctx context.Context, user *User) (bool,
 		}
 	}
 	return true, nil
+}
+
+func trackingRecipientHash(identity string) string {
+	sum := sha256.Sum256([]byte(identity))
+	return hex.EncodeToString(sum[:12])
 }

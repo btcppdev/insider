@@ -513,6 +513,7 @@ type NostrSigning struct {
 }
 
 type OpenEvent struct {
+	RecipientHash string
 	TokenHash     string
 	PublicationID string
 	OpenedAt      time.Time

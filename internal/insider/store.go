@@ -78,39 +78,41 @@ type Store interface {
 }
 
 type MemoryStore struct {
-	mailerErasures        map[string]*MailerErasure
-	accountDeletions      map[string]time.Time
-	mailerSuppressions    map[string]*MailerSuppression
-	mu                    sync.RWMutex
-	publications          map[string]*Publication
-	deliveries            map[string][]*Delivery
-	opens                 map[string][]OpenEvent
-	stats                 map[string]PublicationStats
-	openAccessCampaigns   map[string]*OpenAccessCampaign
-	openAccessEvents      map[string]OpenAccessContributionEvent
-	membershipEvents      map[string]MembershipCommerceEvent
-	articlePurchaseEvents map[string]ArticlePurchaseCommerceEvent
-	receipts              map[string]*Receipt
-	receiptAdjustments    map[string]*ReceiptAdjustment
-	transactionalEmails   map[string]*TransactionalEmailJob
-	accessGrants          map[string]*AccessGrant
-	earningsPreferences   map[string][]*AuthorEarningsPreference
-	nostrSignings         map[string]*NostrSigning
-	subscribers           map[string]*Subscriber
-	subscriberEmails      map[string]string
-	subscriberPeople      map[string]string
-	subscriberTokens      map[string]*SubscriberToken
-	subscriptionEvents    []SubscriptionEvent
-	campaignAudiences     map[string]*CampaignAudience
-	subscriberProjections map[string]*SubscriberProjection
+	mailerErasures            map[string]*MailerErasure
+	accountDeletions          map[string]time.Time
+	mailerSuppressions        map[string]*MailerSuppression
+	mu                        sync.RWMutex
+	publications              map[string]*Publication
+	deliveries                map[string][]*Delivery
+	opens                     map[string][]OpenEvent
+	stats                     map[string]PublicationStats
+	openAccessCampaigns       map[string]*OpenAccessCampaign
+	openAccessEvents          map[string]OpenAccessContributionEvent
+	membershipEvents          map[string]MembershipCommerceEvent
+	articlePurchaseEvents     map[string]ArticlePurchaseCommerceEvent
+	receipts                  map[string]*Receipt
+	receiptAdjustments        map[string]*ReceiptAdjustment
+	transactionalEmails       map[string]*TransactionalEmailJob
+	accessGrants              map[string]*AccessGrant
+	earningsPreferences       map[string][]*AuthorEarningsPreference
+	nostrSignings             map[string]*NostrSigning
+	subscribers               map[string]*Subscriber
+	subscriberEmails          map[string]string
+	subscriberPeople          map[string]string
+	subscriberTokens          map[string]*SubscriberToken
+	subscriptionEvents        []SubscriptionEvent
+	campaignAudiences         map[string]*CampaignAudience
+	subscriberProjections     map[string]*SubscriberProjection
+	deletedTrackingRecipients map[string]bool
 }
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
-		mailerErasures:     make(map[string]*MailerErasure),
-		accountDeletions:   make(map[string]time.Time),
-		mailerSuppressions: make(map[string]*MailerSuppression),
-		publications:       make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
+		mailerErasures:            make(map[string]*MailerErasure),
+		deletedTrackingRecipients: make(map[string]bool),
+		accountDeletions:          make(map[string]time.Time),
+		mailerSuppressions:        make(map[string]*MailerSuppression),
+		publications:              make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
 		opens: make(map[string][]OpenEvent), stats: make(map[string]PublicationStats),
 		openAccessCampaigns: make(map[string]*OpenAccessCampaign), openAccessEvents: make(map[string]OpenAccessContributionEvent),
 		membershipEvents:      make(map[string]MembershipCommerceEvent),
@@ -296,6 +298,9 @@ func (s *MemoryStore) Deliveries(_ context.Context, publicationID string) ([]*De
 func (s *MemoryStore) RecordOpen(_ context.Context, event OpenEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deletedTrackingRecipients[event.RecipientHash] {
+		return nil
+	}
 	stats := s.stats[event.PublicationID]
 	stats.TotalOpens++
 	if _, exists := s.opens[event.TokenHash]; !exists {

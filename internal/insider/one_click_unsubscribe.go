@@ -41,7 +41,7 @@ func (server *Server) oneClickUnsubscribe(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err = server.store.UnsubscribeCampaign(r.Context(), subscriberID, deliveryID, time.Now().UTC()); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrAccountDeleted) {
 			http.Error(w, "Invalid unsubscribe link.", http.StatusGone)
 			return
 		}
@@ -64,6 +64,9 @@ func (store *MemoryStore) UnsubscribeCampaign(_ context.Context, subscriberID, d
 	subscriber := store.subscribers[subscriberID]
 	if audience == nil || subscriber == nil {
 		return ErrNotFound
+	}
+	if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+		return ErrAccountDeleted
 	}
 	member := false
 	for _, recipient := range audience.Recipients {
@@ -98,12 +101,7 @@ func (store *PostgresStore) UnsubscribeCampaign(ctx context.Context, subscriberI
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var id string
-	err = tx.QueryRow(ctx, `SELECT id::text FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, subscriberID).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
+	if err = lockLiveSubscriberTx(ctx, tx, subscriberID); err != nil {
 		return err
 	}
 	var streams []string
