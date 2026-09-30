@@ -70,6 +70,18 @@ unsubscribe propagation for queued jobs, one-click unsubscribe, actual queue
 rehearsal and provider/inbox verification remain open. Earlier relay checkpoints
 above are historical.
 
+Campaign cancellation checkpoint (September 30): editor cancellation now works
+for mailer-accepted campaigns. The same database operation records per-recipient
+mailer suppression jobs, retried until acknowledged; a late failure cannot undo
+an acknowledgement. The worker wakes after cancellation. Queue suppression cannot
+recall provider-accepted or delivered mail. Full race tests pass on fresh database
+`insider_cancel_mail_final_20260930`; log
+`/private/tmp/insider-cancel-mail-final-race-20260930.log`. Subscriber preference
+changes still need to enqueue these same markers atomically, including pause and
+unsubscribe races; one-click unsubscribe and real-queue verification remain open.
+The consolidated unshipped initial schema now includes the suppression outbox;
+existing local fixture databases must be recreated, not checksum-bypassed.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

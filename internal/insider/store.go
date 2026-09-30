@@ -15,6 +15,8 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	PendingMailerSuppressions(context.Context, time.Time, int) ([]MailerSuppression, error)
+	FinishMailerSuppression(context.Context, string, time.Time, string) error
 	List(context.Context, bool) ([]*Publication, error)
 	GetBySlug(context.Context, string) (*Publication, error)
 	GetByID(context.Context, string) (*Publication, error)
@@ -70,6 +72,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	mailerSuppressions    map[string]*MailerSuppression
 	mu                    sync.RWMutex
 	publications          map[string]*Publication
 	deliveries            map[string][]*Delivery
@@ -96,7 +99,8 @@ type MemoryStore struct {
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
-		publications: make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
+		mailerSuppressions: make(map[string]*MailerSuppression),
+		publications:       make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
 		opens: make(map[string][]OpenEvent), stats: make(map[string]PublicationStats),
 		openAccessCampaigns: make(map[string]*OpenAccessCampaign), openAccessEvents: make(map[string]OpenAccessContributionEvent),
 		membershipEvents:      make(map[string]MembershipCommerceEvent),
@@ -449,7 +453,10 @@ func (s *MemoryStore) CancelDelivery(_ context.Context, publicationID string, de
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, delivery := range s.deliveries[publicationID] {
-		if delivery.Destination == destination && delivery.Status != DeliveryPublished && delivery.Status != DeliveryAccepted {
+		if delivery.Destination == destination && (destination == DestinationEmail || (delivery.Status != DeliveryPublished && delivery.Status != DeliveryAccepted)) {
+			if destination == DestinationEmail {
+				s.queueCampaignSuppressionLocked(delivery)
+			}
 			delivery.Status = DeliveryCanceled
 			delivery.LeaseUntil = nil
 			delivery.LeasedBy = ""

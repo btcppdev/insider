@@ -545,18 +545,38 @@ func (store *PostgresStore) RequeueWaitingDeliveries(ctx context.Context, destin
 }
 
 func (store *PostgresStore) CancelDelivery(ctx context.Context, publicationID string, destination Destination) error {
-	command, err := store.pool.Exec(ctx, `
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// Lock first, then take a new statement snapshot: a concurrent audience freeze
+	// may have committed recipients while this cancellation waited for its lock.
+	var deliveryID string
+	err = tx.QueryRow(ctx, `SELECT id::text FROM insider_deliveries WHERE publication_id=$1::uuid AND destination=$2 FOR UPDATE`, publicationID, destination).Scan(&deliveryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	command, err := tx.Exec(ctx, `
 		WITH candidate AS MATERIALIZED (
 		  SELECT id,status,attempts FROM insider_deliveries
-		  WHERE publication_id=$1::uuid AND destination=$2 AND status NOT IN ('published','accepted')
+		  WHERE publication_id=$1::uuid AND destination=$2 AND ($2='email' OR status NOT IN ('published','accepted'))
 		  FOR UPDATE
 		), changed AS (
 		  UPDATE insider_deliveries delivery
 		  SET status='canceled',lease_until=NULL,leased_by='',updated_at=now()
 		  FROM candidate WHERE delivery.id=candidate.id
 		  RETURNING candidate.id,candidate.status AS old_status,candidate.attempts
-		)
-		INSERT INTO insider_delivery_events(delivery_id,from_status,to_status,attempt,detail)
+        ), suppressions AS (
+          INSERT INTO insider_mailer_suppressions(job_key)
+          SELECT 'insider:campaign:'||changed.id::text||':'||recipient.subscriber_id::text
+          FROM changed JOIN insider_campaign_audience_recipients recipient ON recipient.delivery_id=changed.id
+          WHERE $2='email' ON CONFLICT(job_key) DO NOTHING
+        )
+        INSERT INTO insider_delivery_events(delivery_id,from_status,to_status,attempt,detail)
 		SELECT id,old_status,'canceled',attempts,'canceled by editor' FROM changed
 	`, publicationID, destination)
 	if err != nil {
@@ -565,7 +585,7 @@ func (store *PostgresStore) CancelDelivery(ctx context.Context, publicationID st
 	if command.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (store *PostgresStore) SetRecipientCount(ctx context.Context, publicationID string, count int) error {

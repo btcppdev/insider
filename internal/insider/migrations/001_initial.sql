@@ -746,3 +746,15 @@ CREATE INDEX insider_subscriber_projection_claim_idx
 -- The shared commerce administrator decides whether a refund changes access.
 ALTER TABLE insider_membership_commerce_events ADD COLUMN access_action text NOT NULL DEFAULT '' CHECK(access_action IN ('','retain','revoke'));
 ALTER TABLE insider_article_purchase_events ADD COLUMN access_action text NOT NULL DEFAULT '' CHECK(access_action IN ('','retain','revoke'));
+
+-- Durable mailer cancellation markers; acknowledgement is not provider recall.
+CREATE TABLE insider_mailer_suppressions (
+ job_key text PRIMARY KEY CHECK(length(job_key) BETWEEN 1 AND 512),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ available_at timestamptz NOT NULL DEFAULT now(),
+ acknowledged_at timestamptz,
+ attempts integer NOT NULL DEFAULT 0,
+ last_error text NOT NULL DEFAULT ''
+);
+CREATE INDEX insider_mailer_suppressions_pending_idx ON insider_mailer_suppressions(available_at)
+ WHERE acknowledged_at IS NULL;

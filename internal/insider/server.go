@@ -225,6 +225,7 @@ func (server *Server) StartScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-server.transactionalWake:
+			server.processMailerSuppressions(ctx, 100)
 			server.processTransactionalEmails(ctx, 100)
 		case <-ticker.C:
 			server.publishDue(ctx)
@@ -250,6 +251,7 @@ func (server *Server) publishDue(ctx context.Context) {
 	if err := server.store.RequeueWaitingDeliveries(ctx, configured); err != nil {
 		server.logger.Printf("requeue configured destinations: %v", err)
 	}
+	server.processMailerSuppressions(ctx, 100)
 	server.processSubscriberProjections(ctx, 100)
 	server.processTransactionalEmails(ctx, 100)
 	server.processDeliveries(ctx, 100)
@@ -808,7 +810,7 @@ func (server *Server) editPublication(w http.ResponseWriter, r *http.Request) {
 func (server *Server) refreshCampaignStats(ctx context.Context, publicationID string, deliveries []*Delivery) {
 	for _, delivery := range deliveries {
 		if delivery.Destination != DestinationEmail || delivery.ExternalID == "" ||
-			(delivery.Status != DeliveryAccepted && delivery.Status != DeliveryPublished) {
+			(delivery.Status != DeliveryAccepted && delivery.Status != DeliveryPublished && delivery.Status != DeliveryCanceled) {
 			continue
 		}
 		stats, err := server.publisher.FetchCampaignStats(ctx, delivery)
@@ -950,7 +952,11 @@ func (server *Server) cancelDelivery(w http.ResponseWriter, r *http.Request) {
 		server.internalError(w, err)
 		return
 	}
-	http.Redirect(w, r, "/studio/articles/"+publicationID+"/edit?notice="+url.QueryEscape("Delivery canceled."), http.StatusSeeOther)
+	select {
+	case server.transactionalWake <- struct{}{}:
+	default:
+	}
+	http.Redirect(w, r, "/studio/articles/"+publicationID+"/edit?notice="+url.QueryEscape("Cancellation requested. Messages already delivered cannot be recalled."), http.StatusSeeOther)
 }
 
 func (server *Server) previewEmail(w http.ResponseWriter, r *http.Request) {

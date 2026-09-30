@@ -169,5 +169,6 @@ The durable local outbox retries with the same message identity after an ambiguo
 response. The removed Bitcoin++ transactional relay is no longer supported.
 Campaigns also use direct mailer jobs and `/job-status` reporting. Recipient
 suppression is checked through `/recipient-status`; the old campaign and audience
-relay settings are removed. Durable cancellation after queue acceptance and
-one-click unsubscribe propagation remain launch blockers.
+relay settings are removed. Editor cancellation after queue acceptance uses a durable suppression outbox.
+Subscriber preference changes still need equivalent propagation; one-click
+unsubscribe and a connected queue rehearsal remain launch blockers.
