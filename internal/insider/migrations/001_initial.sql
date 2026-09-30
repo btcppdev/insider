@@ -266,7 +266,29 @@ COMMENT ON TABLE insider_legacy_membership_imports IS
   'Substack paid-tier terms awaiting a verified Bitcoin++ identity; these are policy grants, never payment records.';
 
 CREATE FUNCTION insider_guard_legacy_membership_import() RETURNS trigger AS $$
+DECLARE linked_person text;
 BEGIN
+  IF TG_OP='INSERT' THEN
+    -- Serialize imports with deletion before recording a contact address.
+    SELECT person_id INTO linked_person FROM insider_subscribers WHERE id=NEW.subscriber_id FOR UPDATE;
+    IF NEW.email::text='' OR EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id IN (linked_person,NEW.person_id)) THEN
+      RAISE EXCEPTION 'cannot import contact data for a deleted account';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_OP='UPDATE' AND NEW.email::text='' AND
+    (to_jsonb(NEW)-'email')=(to_jsonb(OLD)-'email') AND EXISTS(
+      SELECT 1 FROM insider_account_deletions d WHERE d.person_id=OLD.person_id OR EXISTS(
+        SELECT 1 FROM insider_subscribers s WHERE s.id=OLD.subscriber_id AND s.person_id=d.person_id)
+    ) THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP='UPDATE' AND (OLD.email::text='' OR EXISTS(
+    SELECT 1 FROM insider_account_deletions d WHERE d.person_id IN (OLD.person_id,NEW.person_id) OR EXISTS(
+      SELECT 1 FROM insider_subscribers s WHERE s.id=OLD.subscriber_id AND s.person_id=d.person_id)
+  )) THEN
+    RAISE EXCEPTION 'deleted legacy import cannot be restored or resolved';
+  END IF;
   IF TG_OP = 'UPDATE' AND OLD.state = 'pending_identity' AND NEW.state = 'resolved' AND
     OLD.source_reference = NEW.source_reference AND OLD.subscriber_id = NEW.subscriber_id AND
     OLD.email = NEW.email AND OLD.plan = NEW.plan AND OLD.started_at = NEW.started_at AND
@@ -290,7 +312,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER insider_legacy_membership_imports_guard
-BEFORE UPDATE OR DELETE ON insider_legacy_membership_imports
+BEFORE INSERT OR UPDATE OR DELETE ON insider_legacy_membership_imports
 FOR EACH ROW EXECUTE FUNCTION insider_guard_legacy_membership_import();
 
 CREATE TABLE insider_subscriber_tokens (

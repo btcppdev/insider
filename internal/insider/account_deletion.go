@@ -177,6 +177,10 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	if err != nil {
 		return err
 	}
+	_, err = tx.Exec(ctx, `UPDATE insider_legacy_membership_imports SET email='' WHERE person_id=$1 OR subscriber_id IN (SELECT id FROM insider_subscribers WHERE person_id=$1)`, personID)
+	if err != nil {
+		return err
+	}
 	for _, table := range []string{"insider_subscriber_tokens", "insider_subscriber_projection_outbox"} {
 		if _, err = tx.Exec(ctx, `DELETE FROM `+table+` WHERE subscriber_id IN (SELECT id FROM insider_subscribers WHERE person_id=$1)`, personID); err != nil {
 			return err

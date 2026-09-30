@@ -416,8 +416,11 @@ for completion and retains/retries its event on any other status. Local cleanup
 failure returns 503. This endpoint is not a shipped completion flow yet: durable
 local recovery/completion checks and the following audit gaps remain:
 
-- `insider_legacy_membership_imports.email` still retains imported contact data;
-  the immutable import guard currently has no deletion exception.
+- Legacy import email erasure is now implemented: deletion clears the address
+  for linked pending/resolved/expired imports while preserving the remaining
+  audit fields. The guard rejects new imports for deleted identities, restoration
+  and later resolution. The full fresh-PostgreSQL race suite and mailer fixture
+  pass (`/private/tmp/insider-legacy-erasure-race-20260930.log`).
 - `insider_receipts.buyer_email` remains in the immutable presentation copy.
   Shared commerce is the financial authority; local receipt projection redaction
   must preserve payment/refund facts and idempotent replays.
