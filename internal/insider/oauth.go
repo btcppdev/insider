@@ -37,11 +37,12 @@ type session struct {
 }
 
 type SessionManager struct {
-	mu       sync.Mutex
-	sessions map[string]session
-	attempts map[string]oauthAttempt
-	secure   bool
-	now      func() time.Time
+	UserAllowed func(context.Context, *User) (bool, error)
+	mu          sync.Mutex
+	sessions    map[string]session
+	attempts    map[string]oauthAttempt
+	secure      bool
+	now         func() time.Time
 }
 
 func NewSessionManager(secure bool) *SessionManager {
@@ -117,6 +118,12 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return nil, "", err
 	}
+	if manager.UserAllowed != nil {
+		allowed, err := manager.UserAllowed(r.Context(), user)
+		if err != nil || !allowed {
+			return nil, "", errors.New("account is unavailable")
+		}
+	}
 	user.AccessToken = token.AccessToken
 	manager.Create(w, user)
 	return user, attempt.ReturnTo, nil
@@ -191,11 +198,23 @@ func (manager *SessionManager) Current(r *http.Request) (*User, string) {
 		return nil, ""
 	}
 	manager.mu.Lock()
-	defer manager.mu.Unlock()
 	current, ok := manager.sessions[cookie.Value]
 	if !ok || manager.now().After(current.ExpiresAt) {
 		delete(manager.sessions, cookie.Value)
+		manager.mu.Unlock()
 		return nil, ""
+	}
+	manager.mu.Unlock()
+	if manager.UserAllowed != nil {
+		allowed, err := manager.UserAllowed(r.Context(), current.User)
+		if err != nil || !allowed {
+			if err == nil {
+				manager.mu.Lock()
+				delete(manager.sessions, cookie.Value)
+				manager.mu.Unlock()
+			}
+			return nil, ""
+		}
 	}
 	return current.User, current.CSRF
 }

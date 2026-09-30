@@ -2,6 +2,10 @@ package insider
 
 import (
 	"context"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -43,6 +47,29 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if pg, ok := store.(*PostgresStore); ok {
 		defer pg.pool.Exec(ctx, `DELETE FROM insider_publications WHERE id=$1::uuid`, publication.ID)
 	}
+	grant := &AccessGrant{PersonID: person, Benefit: BenefitMembership, SourceKind: AccessSourceManual, SourceReference: "delete-test-" + person, PolicyKey: AccessPolicyComplimentary, StartsAt: now.Add(-time.Hour), EndsAt: pointerTime(now.Add(time.Hour)), CreatedBy: "test-editor", Reason: "Deletion access test"}
+	if _, err := store.CreatePolicyAccessGrant(ctx, grant); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := store.HasMembershipAccess(ctx, person, now); err != nil || !allowed {
+		t.Fatalf("initial membership %v %v", allowed, err)
+	}
+	subscriber, err := store.GetOrCreateSubscriber(ctx, "deleted-session-"+person+"@example.com", person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(ServerConfig{}, store, log.New(io.Discard, "", 0))
+	requests := []*http.Request{}
+	for _, user := range []*User{{Author: Author{PersonID: person}, Roles: []string{"insider-editor"}}, {Subscriber: true, SubscriberID: subscriber.ID}} {
+		writer := httptest.NewRecorder()
+		server.sessions.Create(writer, user)
+		request := httptest.NewRequest(http.MethodGet, "/studio", nil)
+		request.AddCookie(writer.Result().Cookies()[0])
+		requests = append(requests, request)
+		if current, _ := server.sessions.Current(request); current == nil {
+			t.Fatal("live session rejected")
+		}
+	}
 	stale := clonePublication(publication)
 	if err := store.BeginAccountDeletion(ctx, person, "wrong-event", now); err == nil {
 		t.Fatal("mismatched deletion event accepted")
@@ -51,6 +78,27 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 		if err := store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, now.Add(time.Duration(i)*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	for _, request := range requests {
+		if current, _ := server.sessions.Current(request); current != nil {
+			t.Fatal("deleted account session remained valid")
+		}
+	}
+	if allowed, err := store.HasMembershipAccess(ctx, person, now); err != nil || allowed {
+		t.Fatalf("deleted membership allowed %v %v", allowed, err)
+	}
+	if allowed, err := store.HasPaidAccess(ctx, person, publication.ID, now); err != nil || allowed {
+		t.Fatalf("deleted article access allowed %v %v", allowed, err)
+	}
+	// Preserve accounting/grant history, but late grants must not reactivate access.
+	late := cloneAccessGrant(grant)
+	late.SourceReference += "-late"
+	late.ID = ""
+	if _, err := store.CreatePolicyAccessGrant(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := store.HasMembershipAccess(ctx, person, now); err != nil || allowed {
+		t.Fatalf("late grant restored deleted account %v %v", allowed, err)
 	}
 	check := func() {
 		t.Helper()
@@ -81,5 +129,29 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 		if err := pg.pool.QueryRow(ctx, `SELECT requested_at,completed_at FROM insider_account_deletions WHERE person_id=$1`, person).Scan(&requested, &complete); err != nil || !requested.Equal(now.Truncate(time.Microsecond)) || complete != nil {
 			t.Fatalf("deletion incorrectly acknowledged or replay changed timestamp: %v %v %v", requested, complete, err)
 		}
+	}
+}
+
+func TestSessionDeletionLookupFailureDeniesAccessUntilRecovery(t *testing.T) {
+	manager := NewSessionManager(false)
+	writer := httptest.NewRecorder()
+	manager.Create(writer, &User{Author: Author{PersonID: "reader"}})
+	request := httptest.NewRequest(http.MethodGet, "/account", nil)
+	request.AddCookie(writer.Result().Cookies()[0])
+	manager.UserAllowed = func(context.Context, *User) (bool, error) { return false, io.ErrUnexpectedEOF }
+	if user, _ := manager.Current(request); user != nil {
+		t.Fatal("failed deletion lookup granted session access")
+	}
+	manager.UserAllowed = func(context.Context, *User) (bool, error) { return true, nil }
+	if user, _ := manager.Current(request); user == nil {
+		t.Fatal("temporary lookup failure permanently removed a valid session")
+	}
+	manager.UserAllowed = func(context.Context, *User) (bool, error) { return false, nil }
+	if user, _ := manager.Current(request); user != nil {
+		t.Fatal("deleted session granted access")
+	}
+	manager.UserAllowed = func(context.Context, *User) (bool, error) { return true, nil }
+	if user, _ := manager.Current(request); user != nil {
+		t.Fatal("revoked session was resurrected")
 	}
 }

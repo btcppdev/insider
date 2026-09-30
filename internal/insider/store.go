@@ -15,6 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	AccountDeleted(context.Context, string) (bool, error)
 	BeginAccountDeletion(context.Context, string, string, time.Time) error
 	UnsubscribeCampaign(context.Context, string, string, time.Time) error
 	MailerJobAllowed(context.Context, string) (bool, error)

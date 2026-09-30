@@ -128,6 +128,17 @@ queue erasure, session/access revocation and late-event handling remain necessar
 This is not a completed account deletion flow. The unshipped initial schema now
 contains the deletion ledger; recreate local test databases when needed.
 
+Deleted-account access checkpoint (September 30): existing account and linked
+subscriber sessions check the durable deletion record before being used; OAuth
+completion and new subscriber-link sessions reject deleted accounts. Lookup errors
+deny access. Membership/article lookups also exclude deleted people, so late grant
+records cannot restore access. Full race tests pass against fresh PostgreSQL
+`insider_deleted_access_20260930`; log
+`/private/tmp/insider-deleted-access-race-20260930.log`, plus targeted failure/recovery
+session tests. This is functional access denial; comprehensive session/contact
+payload erasure, the account-event receiver and completed acknowledgement remain
+unfinished, as does remote queue erasure.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

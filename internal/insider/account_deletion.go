@@ -77,3 +77,43 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	}
 	return tx.Commit(ctx)
 }
+
+func (store *MemoryStore) AccountDeleted(_ context.Context, personID string) (bool, error) {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	_, deleted := store.accountDeletions[personID]
+	return deleted, nil
+}
+func (store *PostgresStore) AccountDeleted(ctx context.Context, personID string) (bool, error) {
+	var deleted bool
+	err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, personID).Scan(&deleted)
+	return deleted, err
+}
+
+func (server *Server) sessionUserAllowed(ctx context.Context, user *User) (bool, error) {
+	if user == nil {
+		return false, nil
+	}
+	if user.PersonID != "" {
+		deleted, err := server.store.AccountDeleted(ctx, user.PersonID)
+		if err != nil || deleted {
+			return false, err
+		}
+	}
+	if user.SubscriberID != "" {
+		subscriber, err := server.store.SubscriberByID(ctx, user.SubscriberID)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if subscriber.PersonID != "" {
+			deleted, err := server.store.AccountDeleted(ctx, subscriber.PersonID)
+			if err != nil || deleted {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}

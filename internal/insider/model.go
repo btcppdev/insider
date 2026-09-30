@@ -377,6 +377,7 @@ type User struct {
 	Email                  string
 	Roles                  []string
 	Membership             MemberStatus
+	SubscriberID           string
 	Subscriber             bool
 	EntitledPublicationIDs []string
 	AccessToken            string

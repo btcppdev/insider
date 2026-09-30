@@ -153,6 +153,7 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	}
 	config.EditorialTimezone = timezone
 	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
+	server.sessions.UserAllowed = server.sessionUserAllowed
 	server.publisher = &Publisher{MailerJobAllowed: store.MailerJobAllowed, BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, Mailer: &DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain, HTTP: server.httpClient}, HTTPClient: server.httpClient}
 	return server
 }
@@ -599,7 +600,11 @@ func (server *Server) subscriberAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subscriber, err := server.store.SubscriberByID(r.Context(), subscriberID)
-	if err != nil || !subscriber.ActiveForStreams(publication.EmailStreams, time.Now().UTC()) {
+	allowed := false
+	if err == nil {
+		allowed, err = server.sessionUserAllowed(r.Context(), &User{SubscriberID: subscriber.ID})
+	}
+	if err != nil || !allowed || !subscriber.ActiveForStreams(publication.EmailStreams, time.Now().UTC()) {
 		http.Redirect(w, r, "/?notice="+url.QueryEscape("That subscriber link expired or its targeted subscription is no longer active."), http.StatusSeeOther)
 		return
 	}
@@ -610,10 +615,11 @@ func (server *Server) subscriberAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if effectiveAccess == AccessSubscribers {
 		current, _ := server.sessions.Current(r)
-		user := &User{Subscriber: true}
+		user := &User{Subscriber: true, SubscriberID: subscriber.ID}
 		if current != nil {
 			copy := *current
 			copy.Subscriber = true
+			copy.SubscriberID = subscriber.ID
 			user = &copy
 		}
 		server.sessions.Create(w, user)
