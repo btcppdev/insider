@@ -243,8 +243,17 @@ func (store *MemoryStore) GetOrCreateSubscriber(_ context.Context, email, person
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if _, deleted := store.accountDeletions[personID]; deleted {
+		return nil, ErrAccountDeleted
+	}
 	if id := store.subscriberEmails[email]; id != "" {
 		subscriber := store.subscribers[id]
+		if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+			return nil, ErrAccountDeleted
+		}
+		if personID != "" && subscriber.PersonID != "" && personID != subscriber.PersonID {
+			return nil, errors.New("email is already linked to another Bitcoin++ account")
+		}
 		if personID != "" && subscriber.PersonID == "" {
 			if existing := store.subscriberPeople[personID]; existing != "" && existing != id {
 				return nil, errors.New("Bitcoin++ account is already linked to another Insider subscriber")

@@ -55,7 +55,18 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if allowed, err := store.HasMembershipAccess(ctx, person, now); err != nil || !allowed {
 		t.Fatalf("initial membership %v %v", allowed, err)
 	}
-	subscriber, err := store.GetOrCreateSubscriber(ctx, "deleted-session-"+person+"@example.com", person)
+	subscriber, err := store.GetOrCreateSubscriber(ctx, "deleted-session-"+person+"@example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymousConfirmation := &TransactionalEmailJob{Message: testTransactionalMessage("anonymous-confirmation:" + person)}
+	anonymousConfirmation.Message.Kind = "insider.subscription_confirmation"
+	anonymousConfirmation.Message.SubscriberID = subscriber.ID
+	anonymousConfirmation.Message.Recipient.Email = subscriber.Email
+	if _, err := store.EnqueueTransactionalEmail(ctx, anonymousConfirmation); err != nil {
+		t.Fatal(err)
+	}
+	subscriber, err = store.GetOrCreateSubscriber(ctx, subscriber.Email, person)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +186,32 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 		if job.JobKey == queuedKey {
 			t.Fatal("late failure revived acknowledged erasure")
 		}
+	}
+	anonKey := "insider:" + anonymousConfirmation.Message.IdempotencyKey
+	anonErasures, err := store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonFound := false
+	for _, job := range anonErasures {
+		if job.JobKey == anonKey {
+			anonFound = true
+		}
+	}
+	if !anonFound {
+		t.Fatal("pre-link confirmation erasure missing")
+	}
+	if _, err := store.EnqueueTransactionalEmail(ctx, anonymousConfirmation); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("deleted subscriber confirmation accepted: %v", err)
+	}
+	if err := server.sendTransactionalEmail(ctx, anonymousConfirmation.Message); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("pre-link stale confirmation not stopped: %v", err)
+	}
+	if _, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, ""); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("deleted subscriber relinked anonymously: %v", err)
+	}
+	if _, err := store.GetOrCreateSubscriber(ctx, "new-"+person+"@example.com", person); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("deleted person linked to new email: %v", err)
 	}
 	transactionalKey := "insider:" + transactional.Message.IdempotencyKey
 	erasures, err = store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)

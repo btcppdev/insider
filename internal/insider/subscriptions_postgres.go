@@ -28,10 +28,31 @@ func (store *PostgresStore) GetOrCreateSubscriber(ctx context.Context, email, pe
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if personID != "" {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, personID); err != nil {
+			return nil, err
+		}
+		var deleted bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, personID).Scan(&deleted); err != nil {
+			return nil, err
+		}
+		if deleted {
+			return nil, ErrAccountDeleted
+		}
+	}
+
 	var subscriberID, currentPersonID string
 	err = tx.QueryRow(ctx, `SELECT id::text,person_id FROM insider_subscribers WHERE email=$1 FOR UPDATE`, email).Scan(&subscriberID, &currentPersonID)
 	switch {
 	case err == nil:
+		var deleted bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, currentPersonID).Scan(&deleted); err != nil {
+			return nil, err
+		}
+		if deleted {
+			return nil, ErrAccountDeleted
+		}
+
 		if personID != "" && currentPersonID != "" && currentPersonID != personID {
 			return nil, errors.New("email is already linked to another Bitcoin++ account")
 		}

@@ -58,7 +58,7 @@ func validTransactionalEmailKind(kind string) bool {
 
 func sameTransactionalEmail(left, right *TransactionalEmailJob) bool {
 	return left != nil && right != nil && left.Message.SchemaVersion == right.Message.SchemaVersion &&
-		left.Message.PersonID == right.Message.PersonID && left.Message.Kind == right.Message.Kind && left.Message.IdempotencyKey == right.Message.IdempotencyKey &&
+		left.Message.SubscriberID == right.Message.SubscriberID && left.Message.PersonID == right.Message.PersonID && left.Message.Kind == right.Message.Kind && left.Message.IdempotencyKey == right.Message.IdempotencyKey &&
 		left.Message.Recipient.Email == right.Message.Recipient.Email && left.Message.Subject == right.Message.Subject &&
 		left.Message.Text == right.Message.Text && left.Message.HTML == right.Message.HTML
 }
@@ -79,6 +79,15 @@ func (store *MemoryStore) EnqueueTransactionalEmail(_ context.Context, job *Tran
 	defer store.mu.Unlock()
 	if _, deleted := store.accountDeletions[job.Message.PersonID]; deleted {
 		return false, ErrAccountDeleted
+	}
+	if job.Message.SubscriberID != "" {
+		subscriber := store.subscribers[job.Message.SubscriberID]
+		if subscriber == nil || subscriber.Email != job.Message.Recipient.Email || (job.Message.PersonID != "" && subscriber.PersonID != job.Message.PersonID) {
+			return false, errors.New("transactional subscriber ownership mismatch")
+		}
+		if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+			return false, ErrAccountDeleted
+		}
 	}
 	if existing := store.transactionalEmails[job.Message.IdempotencyKey]; existing != nil {
 		if !sameTransactionalEmail(existing, job) {
@@ -167,10 +176,26 @@ func (store *PostgresStore) EnqueueTransactionalEmail(ctx context.Context, job *
 			return false, ErrAccountDeleted
 		}
 	}
+	if job.Message.SubscriberID != "" {
+		var personID, email string
+		if err = tx.QueryRow(ctx, `SELECT person_id,email::text FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, job.Message.SubscriberID).Scan(&personID, &email); err != nil {
+			return false, err
+		}
+		if normalizeEmail(email) != job.Message.Recipient.Email || (job.Message.PersonID != "" && job.Message.PersonID != personID) {
+			return false, errors.New("transactional subscriber ownership mismatch")
+		}
+		var deleted bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, personID).Scan(&deleted); err != nil {
+			return false, err
+		}
+		if deleted {
+			return false, ErrAccountDeleted
+		}
+	}
 	command, err := tx.Exec(ctx, `INSERT INTO insider_transactional_email_outbox(
-		idempotency_key,kind,recipient_email,subject,text_body,html_body,state,available_at,person_id
-	) VALUES($1,$2,$3,$4,$5,$6,'pending',now(),$7) ON CONFLICT(idempotency_key) DO NOTHING`,
-		job.Message.IdempotencyKey, job.Message.Kind, job.Message.Recipient.Email, job.Message.Subject, job.Message.Text, job.Message.HTML, job.Message.PersonID)
+		idempotency_key,kind,recipient_email,subject,text_body,html_body,state,available_at,person_id,subscriber_id
+	) VALUES($1,$2,$3,$4,$5,$6,'pending',now(),$7,$8) ON CONFLICT(idempotency_key) DO NOTHING`,
+		job.Message.IdempotencyKey, job.Message.Kind, job.Message.Recipient.Email, job.Message.Subject, job.Message.Text, job.Message.HTML, job.Message.PersonID, job.Message.SubscriberID)
 	if err != nil {
 		return false, err
 	}
@@ -201,7 +226,7 @@ func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker
 		FROM candidates WHERE job.id=candidates.id
 		RETURNING job.id::text,job.idempotency_key,job.kind,job.recipient_email::text,job.subject,
 			job.text_body,job.html_body,job.state,job.attempts,job.available_at,job.lease_until,
-			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at,job.person_id
+			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at,job.person_id,job.subscriber_id
 	) SELECT * FROM claimed ORDER BY created_at,id`, now.UTC(), maximum, now.UTC().Add(lease), worker)
 	if err != nil {
 		return nil, err
@@ -237,7 +262,7 @@ func (store *PostgresStore) UpdateTransactionalEmail(ctx context.Context, update
 }
 
 const transactionalEmailSelect = `SELECT id::text,idempotency_key,kind,recipient_email::text,subject,
-	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at,person_id
+	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at,person_id,subscriber_id
 	FROM insider_transactional_email_outbox`
 
 func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
@@ -245,7 +270,7 @@ func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
 	job.Message.SchemaVersion = 1
 	err := row.Scan(&job.ID, &job.Message.IdempotencyKey, &job.Message.Kind, &job.Message.Recipient.Email,
 		&job.Message.Subject, &job.Message.Text, &job.Message.HTML, &job.State, &job.Attempts,
-		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt, &job.Message.PersonID)
+		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt, &job.Message.PersonID, &job.Message.SubscriberID)
 	return job, err
 }
 
@@ -305,6 +330,15 @@ func (server *Server) sendTransactionalEmail(ctx context.Context, message transa
 			return err
 		}
 		if deleted {
+			return ErrAccountDeleted
+		}
+	}
+	if message.SubscriberID != "" {
+		allowed, err := server.sessionUserAllowed(ctx, &User{SubscriberID: message.SubscriberID})
+		if err != nil {
+			return err
+		}
+		if !allowed {
 			return ErrAccountDeleted
 		}
 	}

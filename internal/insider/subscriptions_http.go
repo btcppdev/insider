@@ -39,6 +39,7 @@ type subscriptionRequestPage struct {
 }
 
 type transactionalEmailRequest struct {
+	SubscriberID   string `json:"subscriber_id,omitempty"`
 	PersonID       string `json:"person_id,omitempty"`
 	SchemaVersion  int    `json:"schema_version"`
 	Kind           string `json:"kind"`
@@ -104,7 +105,7 @@ func (server *Server) requestSubscription(w http.ResponseWriter, r *http.Request
 
 func (server *Server) sendSubscriptionConfirmation(r *http.Request, subscriber *Subscriber, stream NewsletterStream, confirmationURL string, token *SubscriberToken) error {
 	requestBody := transactionalEmailRequest{
-		PersonID: subscriber.PersonID, SchemaVersion: 1, Kind: "insider.subscription_confirmation",
+		SubscriberID: subscriber.ID, PersonID: subscriber.PersonID, SchemaVersion: 1, Kind: "insider.subscription_confirmation",
 		IdempotencyKey: "insider-subscription-confirmation:" + fmt.Sprintf("%x", token.TokenHash),
 		Subject:        "Confirm your " + stream.Name + " subscription",
 		Text: "Confirm your free Bitcoin++ Insider Edition email subscription:\n\n" + confirmationURL +

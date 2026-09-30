@@ -225,6 +225,14 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 		t.Fatalf("retry created duplicate queue rows: %s %v", raw, err)
 	}
 	// Link this subscriber to an account, then delete it after unsubscribe.
+	confirmation := testTransactionalMessage("connected-confirmation:" + subscriber.ID)
+	confirmation.Kind = "insider.subscription_confirmation"
+	confirmation.SubscriberID = subscriber.ID
+	confirmation.Recipient.Email = subscriber.Email
+	if err := server.enqueueTransactionalEmail(ctx, confirmation); err != nil {
+		t.Fatal(err)
+	}
+	server.processTransactionalEmails(ctx, 100)
 	person := randomUUID()
 	if _, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, person); err != nil {
 		t.Fatal(err)
@@ -264,13 +272,16 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	if _, err = server.publisher.Mailer.Send(ctx, directMailerMessage{ID: receipt.IdempotencyKey, To: receipt.Recipient.Email, Subject: receipt.Subject, Text: receipt.Text, HTML: receipt.HTML}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = server.publisher.Mailer.Send(ctx, directMailerMessage{ID: confirmation.IdempotencyKey, To: confirmation.Recipient.Email, Subject: confirmation.Subject, Text: confirmation.Text, HTML: confirmation.HTML}); err != nil {
+		t.Fatal(err)
+	}
 	raw, err = exec.Command(binary, "-db", sqlite, "-inspect").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines = strings.Split(strings.TrimSpace(string(raw)), "\n")
 	raw = []byte(lines[len(lines)-1])
-	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 2 || counts.Content != 0 || counts.Erased != 2 {
+	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 3 || counts.Content != 0 || counts.Erased != 3 {
 		t.Fatalf("deleted message content remained or replay restored it: %s %v", raw, err)
 	}
 

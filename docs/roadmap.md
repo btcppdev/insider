@@ -176,6 +176,19 @@ ownership handling. Local contact/outbox erasure, late-commerce handling and the
 account-event receiver/final acknowledgement remain incomplete. The unshipped
 initial schema now includes transactional person ownership.
 
+Pre-link confirmation erasure checkpoint (September 30): confirmations now store
+immutable subscriber ownership independently of account ownership. Deletion finds
+messages created anonymously before account linking; enqueue validates subscriber
+ownership under its row lock, stale sends recheck the linked account, and deleted
+subscribers/accounts cannot be relinked to resume delivery. Full race tests with
+fresh PostgreSQL and the actual mailer pass; log
+`/private/tmp/insider-deleted-anonymous-final-race-20260930.log`. The connected test
+verifies newsletter, receipt and pre-link confirmation content all remain erased
+after restart and stale replay. An unintended access-grant trigger edit caught by
+the full suite was corrected before this passing run. Local contact/outbox erasure,
+late-commerce handling and the authenticated deletion receiver/completion response
+remain unfinished. Local databases require the current unshipped initial schema.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

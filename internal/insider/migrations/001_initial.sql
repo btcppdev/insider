@@ -674,6 +674,7 @@ BEFORE UPDATE OR DELETE ON insider_receipt_adjustments
 FOR EACH ROW EXECUTE FUNCTION insider_reject_open_access_event_mutation();
 
 CREATE TABLE insider_transactional_email_outbox (
+ subscriber_id text NOT NULL DEFAULT '',
  person_id text NOT NULL DEFAULT '',
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   idempotency_key text NOT NULL UNIQUE CHECK (length(idempotency_key) BETWEEN 1 AND 200),
@@ -708,7 +709,7 @@ CREATE FUNCTION insider_guard_transactional_email_mutation() RETURNS trigger AS 
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.state <> 'sent' AND
     OLD.id = NEW.id AND OLD.idempotency_key = NEW.idempotency_key AND OLD.kind = NEW.kind AND
-    OLD.person_id = NEW.person_id AND OLD.recipient_email = NEW.recipient_email AND OLD.subject = NEW.subject AND
+    OLD.subscriber_id = NEW.subscriber_id AND OLD.person_id = NEW.person_id AND OLD.recipient_email = NEW.recipient_email AND OLD.subject = NEW.subject AND
     OLD.text_body = NEW.text_body AND OLD.html_body = NEW.html_body AND
     OLD.created_at = NEW.created_at AND NEW.attempts >= OLD.attempts THEN
     RETURN NEW;
@@ -815,3 +816,5 @@ CREATE INDEX insider_mailer_erasures_pending_idx ON insider_mailer_erasures(avai
  WHERE acknowledged_at IS NULL;
 
 CREATE INDEX insider_transactional_email_person_idx ON insider_transactional_email_outbox(person_id) WHERE person_id<>'';
+
+CREATE INDEX insider_transactional_email_subscriber_idx ON insider_transactional_email_outbox(subscriber_id) WHERE subscriber_id<>'';
