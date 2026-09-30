@@ -496,9 +496,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER insider_open_access_events_immutable
-BEFORE UPDATE OR DELETE ON insider_open_access_contribution_events
-FOR EACH ROW EXECUTE FUNCTION insider_reject_open_access_event_mutation();
 
 CREATE TABLE insider_membership_commerce_events (
   event_id text PRIMARY KEY CHECK (length(event_id) BETWEEN 1 AND 200),
@@ -947,3 +944,19 @@ END;
 $$;
 CREATE TRIGGER insider_receipts_immutable BEFORE INSERT OR UPDATE OR DELETE ON insider_receipts
 FOR EACH ROW EXECUTE FUNCTION insider_guard_receipt_erasure();
+
+CREATE FUNCTION insider_guard_contribution_attribution() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  NEW.public_credit=insider_redact_deleted_attribution(NEW.public_credit);
+  RETURN NEW;
+ END IF;
+ IF TG_OP='UPDATE' AND (to_jsonb(NEW)-'public_credit')=(to_jsonb(OLD)-'public_credit') AND
+  NEW.public_credit IS NOT DISTINCT FROM insider_redact_deleted_attribution(OLD.public_credit) THEN
+  RETURN NEW;
+ END IF;
+ RAISE EXCEPTION 'contribution facts are immutable except for deleted profile attribution';
+END;
+$$;
+CREATE TRIGGER insider_open_access_events_immutable BEFORE INSERT OR UPDATE OR DELETE ON insider_open_access_contribution_events
+FOR EACH ROW EXECUTE FUNCTION insider_guard_contribution_attribution();

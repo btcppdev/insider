@@ -428,8 +428,12 @@ local recovery/completion checks and the following audit gaps remain:
   The full fresh-PostgreSQL race suite and real queue-only mailer fixture pass
   (`/private/tmp/insider-receipt-erasure-race-20260930.log`). Shared commerce
   remains the financial authority; no central financial records were changed.
-- Original `insider_open_access_contribution_events.public_credit` may retain
-  profile links; public publication/campaign projections are already redacted.
+- Original contribution profile snapshots are now redacted too. Names and
+  payment facts remain; identical/late events cannot restore public IDs or profile
+  links. Changed names/amounts remain conflicts. Contribution writes serialize
+  with deletion, using consistent campaign/publication lock order. The full
+  fresh-PostgreSQL race suite with the queue-only mailer fixture passes
+  (`/private/tmp/insider-contributor-erasure-race-20260930.log`).
 - Sessions deny deleted accounts on access, but inactive session objects can retain
   profile/email/token data until removed. Replica-wide cleanup needs coverage.
 - Late commerce events and signed preference/tracking links need a final audit.

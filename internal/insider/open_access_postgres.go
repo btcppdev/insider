@@ -101,6 +101,18 @@ func (store *PostgresStore) ApplyOpenAccessEvent(ctx context.Context, event Open
 		return nil, false, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, event.PersonID); err != nil {
+		return nil, false, err
+	}
+	var deleted bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, event.PersonID).Scan(&deleted); err != nil {
+		return nil, false, err
+	}
+	if deleted && event.PublicCredit != nil {
+		event = cloneOpenAccessEvent(event)
+		event.PublicCredit.PublicID = ""
+		event.PublicCredit.ProfileURL = ""
+	}
 	campaign, err := scanOpenAccessCampaign(tx.QueryRow(ctx, openAccessCampaignSelect+` WHERE publication_id=$1::uuid FOR UPDATE`, event.PublicationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, ErrNotFound

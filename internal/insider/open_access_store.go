@@ -78,6 +78,8 @@ func (s *MemoryStore) ApplyOpenAccessEvent(_ context.Context, event OpenAccessCo
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	event = cloneOpenAccessEvent(event)
+	redactCredit(event.PublicCredit, s.accountDeletions)
 	campaign, ok := s.openAccessCampaigns[event.PublicationID]
 	if !ok {
 		return nil, false, ErrNotFound

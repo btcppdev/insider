@@ -93,6 +93,10 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 			subscriber.UpdatedAt = now.UTC()
 		}
 	}
+	for id, event := range store.openAccessEvents {
+		redactCredit(event.PublicCredit, store.accountDeletions)
+		store.openAccessEvents[id] = event
+	}
 	for _, receipt := range store.receipts {
 		if receipt.PersonID == personID {
 			receipt.BuyerEmail = ""
@@ -131,13 +135,17 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	if err != nil {
 		return err
 	}
-	// Triggers also sanitize subsequent imports, edits and credit recomputations.
+	// Keep campaign/publication lock order consistent with contribution writes.
+	_, err = tx.Exec(ctx, `UPDATE insider_open_access_campaigns SET named_contributors=insider_redact_deleted_attribution(named_contributors) WHERE named_contributors @> jsonb_build_array(jsonb_build_object('person_id',$1::text))`, personID)
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE insider_publications SET authors=insider_redact_deleted_attribution(authors),public_access_credit=insider_redact_deleted_attribution(public_access_credit),public_access_credits=insider_redact_deleted_attribution(public_access_credits)
  WHERE authors @> jsonb_build_array(jsonb_build_object('PersonID',$1::text)) OR public_access_credit->>'person_id'=$1 OR public_access_credits @> jsonb_build_array(jsonb_build_object('person_id',$1::text))`, personID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE insider_open_access_campaigns SET named_contributors=insider_redact_deleted_attribution(named_contributors) WHERE named_contributors @> jsonb_build_array(jsonb_build_object('person_id',$1::text))`, personID)
+	_, err = tx.Exec(ctx, `UPDATE insider_open_access_contribution_events SET public_credit=insider_redact_deleted_attribution(public_credit) WHERE person_id=$1`, personID)
 	if err != nil {
 		return err
 	}
