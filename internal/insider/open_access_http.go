@@ -348,7 +348,8 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 			writeJSONError(w, "Bitcoin refund adjustment facts are invalid", http.StatusBadRequest)
 			return
 		}
-		if strings.TrimSpace(payload.AdjustmentReference) == "" || payload.AdjustmentAmountCents <= 0 ||
+		if strings.TrimSpace(payload.AdjustmentReference) == "" || payload.AdjustmentAmountCents < 0 ||
+			(payload.AdjustmentAmountCents == 0 && (payload.AdjustmentAmountSatoshis <= 0 || payload.SettledSats <= 0)) ||
 			payload.AdjustmentAmountCents > payload.AmountCents || strings.TrimSpace(payload.ReversesEventID) == "" {
 			writeJSONError(w, "refund adjustment facts are invalid", http.StatusBadRequest)
 			return

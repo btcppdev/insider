@@ -15,6 +15,21 @@ both HTML/plain-text adjustment emails. Replayed events cannot alter the stored
 Bitcoin amount, and known cumulative Bitcoin adjustments cannot exceed the
 original settlement.
 
+Positive Bitcoin adjustments may have `adjustment_amount_cents: 0` when their
+USD accounting value is below a cent. These require known original Bitcoin
+settlement evidence; zero-value adjustments, negative cents, and Bitcoin amounts
+on card refunds are rejected. The account receipt and HTML/plain-text email
+continue to display the exact satoshis. Insider consumes the centrally verified
+amounts; it does not calculate USD/tax allocation or decide how to pay dust-sized
+refunds.
+
+September 30: the full race suite passes with fresh PostgreSQL database
+`insider_subcent_refunds_20260930` and the queue-only mailer fixture enabled.
+Memory/PostgreSQL tests cover zero-cent and positive-cent Bitcoin adjustments,
+replay integrity and Bitcoin balance limits. HTTP tests verify zero-cent
+fulfillment, replay, email/account receipt output and invalid adjustment rejection.
+Log: `/private/tmp/insider-subcent-refunds-20260930.log`.
+
 Standalone membership/article reversals require the central administrator's
 `access_action` (`retain` or `revoke`). Both actions record the financial reversal;
 `retain` preserves the existing grant, while `revoke` revokes it. Replays cannot
@@ -50,6 +65,7 @@ selected Nostr version in `go.mod`. The unshipped consolidated schema was tested
 in a fresh database, without bypassing migration checksums. The Insider backend
 worktree has since been rebased onto shared commerce and its full fresh-database
 acceptance suite passes; see [branch reconciliation](billing.md#current-branch-reconciliation).
-Remaining work includes replacing the website's old campaign relay transport,
-verified manual payout recording and rehearsing actual configured providers.
+Direct mailer delivery has since replaced the local-test campaign relay.
+Remaining work includes verified manual payout recording and rehearsing actual
+configured providers.
 A local package build is not production deployment.

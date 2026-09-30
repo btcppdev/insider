@@ -60,7 +60,7 @@ func (adjustment *ReceiptAdjustment) Validate() error {
 	if adjustment == nil || strings.TrimSpace(adjustment.SourceReference) == "" || len(adjustment.SourceReference) > 255 ||
 		strings.TrimSpace(adjustment.ReceiptSourceReference) == "" || strings.TrimSpace(adjustment.PersonID) == "" ||
 		strings.TrimSpace(adjustment.ProviderReference) == "" || len(adjustment.ProviderReference) > 255 ||
-		adjustment.AmountCents <= 0 || adjustment.AmountSatoshis < 0 || adjustment.AmountSatoshis > 2_100_000_000_000_000 || adjustment.Currency != "USD" || adjustment.AdjustedAt.IsZero() {
+		adjustment.AmountCents < 0 || (adjustment.AmountCents == 0 && adjustment.AmountSatoshis == 0) || adjustment.AmountSatoshis < 0 || adjustment.AmountSatoshis > 2_100_000_000_000_000 || adjustment.Currency != "USD" || adjustment.AdjustedAt.IsZero() {
 		return errors.New("receipt adjustment facts are invalid")
 	}
 	return nil
@@ -146,7 +146,7 @@ func (store *MemoryStore) SaveReceiptAdjustment(_ context.Context, adjustment *R
 	if refunded+adjustment.AmountCents > receipt.AmountCents {
 		return false, errors.New("receipt adjustments exceed the original payment")
 	}
-	if adjustment.AmountSatoshis > 0 && (receipt.Provider != "opennode" || (receipt.SettledSats > 0 && adjustment.AmountSatoshis > receipt.SettledSats-refundedSats)) {
+	if adjustment.AmountSatoshis > 0 && (receipt.Provider != "opennode" || (adjustment.AmountCents == 0 && receipt.SettledSats <= 0) || (receipt.SettledSats > 0 && adjustment.AmountSatoshis > receipt.SettledSats-refundedSats)) {
 		return false, errors.New("Bitcoin receipt adjustments exceed the original payment")
 	}
 	copy := *adjustment
@@ -280,7 +280,7 @@ func (store *PostgresStore) SaveReceiptAdjustment(ctx context.Context, adjustmen
 	if refunded+adjustment.AmountCents > receiptAmount {
 		return false, errors.New("receipt adjustments exceed the original payment")
 	}
-	if adjustment.AmountSatoshis > 0 && (provider != "opennode" || (settledSats > 0 && adjustment.AmountSatoshis > settledSats-refundedSats)) {
+	if adjustment.AmountSatoshis > 0 && (provider != "opennode" || (adjustment.AmountCents == 0 && settledSats <= 0) || (settledSats > 0 && adjustment.AmountSatoshis > settledSats-refundedSats)) {
 		return false, errors.New("Bitcoin receipt adjustments exceed the original payment")
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO insider_receipt_adjustments(
