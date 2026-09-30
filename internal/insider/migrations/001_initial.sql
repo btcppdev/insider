@@ -802,11 +802,16 @@ CREATE TABLE insider_account_deletions (
  person_id text PRIMARY KEY CHECK(length(person_id) BETWEEN 1 AND 200),
  event_id text NOT NULL UNIQUE,
  requested_at timestamptz NOT NULL DEFAULT now(),
+ local_cleaned_at timestamptz,
+ cleanup_available_at timestamptz NOT NULL DEFAULT now(),
+ cleanup_attempts integer NOT NULL DEFAULT 0 CHECK(cleanup_attempts>=0),
  completed_at timestamptz
 );
 
 -- Empty contact fields are reserved for an account-deletion tombstone.
 -- Keep its identity immutable so stale writes cannot detach it from deletion.
+CREATE INDEX insider_account_deletion_cleanup_idx ON insider_account_deletions(cleanup_available_at,person_id) WHERE local_cleaned_at IS NULL AND completed_at IS NULL;
+
 CREATE FUNCTION insider_guard_subscriber_contact() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='UPDATE' AND EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=OLD.person_id) THEN

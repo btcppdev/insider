@@ -46,6 +46,7 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	defer store.mu.Unlock()
 	if _, ok := store.accountDeletions[personID]; !ok {
 		store.accountDeletions[personID] = now.UTC()
+		store.accountDeletionJobs[personID] = &AccountDeletionJob{PersonID: personID, EventID: eventID, RequestedAt: now.UTC(), AvailableAt: now.UTC()}
 	}
 	for _, job := range store.transactionalEmails {
 		linked := store.subscribers[job.Message.SubscriberID]
@@ -148,6 +149,9 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 		for i := range campaign.NamedContributors {
 			redactCredit(&campaign.NamedContributors[i], store.accountDeletions)
 		}
+	}
+	if job := store.accountDeletionJobs[personID]; job != nil {
+		job.LocalCleaned = true
 	}
 	return nil
 }
@@ -265,6 +269,10 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	// erasure markers are durable first; retries finish this second phase.
 	_, err = store.pool.Exec(ctx, `UPDATE insider_deliveries d SET payload=insider_redact_email_payload(d.id,d.payload)
  WHERE d.destination='email' AND EXISTS(SELECT 1 FROM insider_campaign_audience_recipients r JOIN insider_subscribers s ON s.id=r.subscriber_id WHERE r.delivery_id=d.id AND s.person_id=$1)`, personID)
+	if err != nil {
+		return err
+	}
+	_, err = store.pool.Exec(ctx, `UPDATE insider_account_deletions SET local_cleaned_at=COALESCE(local_cleaned_at,now()) WHERE person_id=$1`, personID)
 	return err
 }
 

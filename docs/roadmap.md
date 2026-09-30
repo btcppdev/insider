@@ -457,3 +457,18 @@ local recovery/completion checks and the following audit gaps remain:
 
 These are implementation findings, not a decision to retain these fields forever.
 Provider logs, mailboxes and backups are outside the local active-queue rehearsal.
+
+Deletion recovery checkpoint (September 30): local cleanup now has a durable
+`local_cleaned_at` marker, retry availability and attempt count. An independent
+30-second worker retries interrupted jobs in bounded batches with backoff; it does
+not depend on Bitcoin++ redelivery or publication success. Repeated work is
+idempotent and serialized per person, and stale failures cannot revive cleaned
+jobs. Success wakes remote mailer processing but never marks overall deletion
+complete.
+
+The full race suite passes on fresh PostgreSQL with the queue-only mailer fixture
+(`/private/tmp/insider-deletion-recovery-race-20260930.log`). A database fault
+interrupts the post-commit payload pass; the test verifies pending intent, retry
+backoff, recovery through a newly opened store/server, and retained remote erasure
+obligations. Final acknowledgement still needs complete local/remote and deployed
+replica evidence; the receiver continues returning 202 pending.

@@ -19,6 +19,8 @@ type Store interface {
 	FinishMailerErasure(context.Context, string, time.Time, string) error
 	AccountDeleted(context.Context, string) (bool, error)
 	BeginAccountDeletion(context.Context, string, string, time.Time) error
+	PendingAccountDeletions(context.Context, time.Time, int) ([]AccountDeletionJob, error)
+	RetryAccountDeletion(context.Context, string, time.Time) error
 	UnsubscribeCampaign(context.Context, string, string, time.Time) error
 	MailerJobAllowed(context.Context, string) (bool, error)
 	PendingMailerSuppressions(context.Context, time.Time, int) ([]MailerSuppression, error)
@@ -104,12 +106,14 @@ type MemoryStore struct {
 	campaignAudiences         map[string]*CampaignAudience
 	subscriberProjections     map[string]*SubscriberProjection
 	deletedTrackingRecipients map[string]bool
+	accountDeletionJobs       map[string]*AccountDeletionJob
 }
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
 		mailerErasures:            make(map[string]*MailerErasure),
 		deletedTrackingRecipients: make(map[string]bool),
+		accountDeletionJobs:       make(map[string]*AccountDeletionJob),
 		accountDeletions:          make(map[string]time.Time),
 		mailerSuppressions:        make(map[string]*MailerSuppression),
 		publications:              make(map[string]*Publication), deliveries: make(map[string][]*Delivery),

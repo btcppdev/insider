@@ -228,6 +228,7 @@ func (server *Server) Routes() http.Handler {
 
 func (server *Server) StartScheduler(ctx context.Context) {
 	go server.runSessionCleanup(ctx)
+	go server.runAccountDeletionRecovery(ctx)
 	server.publishDue(ctx)
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
