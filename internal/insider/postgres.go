@@ -509,7 +509,7 @@ func (store *PostgresStore) UpdateDelivery(ctx context.Context, update *Delivery
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE insider_deliveries SET status=$3,external_id=$4,last_error=$5,available_at=$6,
-		  lease_until=NULL,leased_by='',completed_at=$7,payload=$8::jsonb,updated_at=$9
+		  lease_until=NULL,leased_by='',completed_at=$7,payload=CASE WHEN destination='email' AND payload<>'{}'::jsonb THEN payload ELSE $8::jsonb END,updated_at=$9
 		WHERE id=$1::uuid AND publication_id=$2::uuid
 	`, update.ID, update.PublicationID, update.Status, update.ExternalID, boundedError(update.LastError),
 		update.AvailableAt, update.CompletedAt, nonemptyJSONObject(update.Payload), now)

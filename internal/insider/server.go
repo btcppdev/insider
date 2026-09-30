@@ -291,7 +291,14 @@ func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
 			var audience *CampaignAudience
 			audience, err = server.freezeCampaignAudience(ctx, publication, delivery)
 			if err == nil {
-				result, err = server.publisher.DeliverCampaign(ctx, publication, delivery, audience, server.config.TrackingSecret)
+				payload, marshalErr := json.Marshal(server.publisher.campaignPayload(publication, delivery, audience, server.config.TrackingSecret))
+				err = marshalErr
+				if err == nil {
+					delivery.Payload, err = server.store.FreezeEmailPayload(ctx, delivery, payload)
+				}
+				if err == nil {
+					result, err = server.publisher.DeliverCampaign(ctx, publication, delivery, audience, server.config.TrackingSecret)
+				}
 			}
 		} else {
 			result, err = server.publisher.Deliver(ctx, publication, delivery)

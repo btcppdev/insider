@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -27,6 +28,7 @@ type Store interface {
 	PublishDue(context.Context, time.Time, int) ([]*Publication, error)
 	ClaimDeliveries(context.Context, string, time.Time, time.Duration, int) ([]*Delivery, error)
 	UpdateDelivery(context.Context, *Delivery) error
+	FreezeEmailPayload(context.Context, *Delivery, json.RawMessage) (json.RawMessage, error)
 	RequeueWaitingDeliveries(context.Context, []Destination) error
 	CancelDelivery(context.Context, string, Destination) error
 	SetRecipientCount(context.Context, string, int) error
@@ -409,6 +411,9 @@ func (s *MemoryStore) UpdateDelivery(_ context.Context, update *Delivery) error 
 				return ErrNotFound
 			}
 			stored := cloneDelivery(update)
+			if delivery.Destination == DestinationEmail && validEmailPayload(delivery.Payload) {
+				stored.Payload = append(json.RawMessage(nil), delivery.Payload...)
+			}
 			stored.LeaseUntil = nil
 			stored.LeasedBy = ""
 			stored.UpdatedAt = time.Now().UTC()

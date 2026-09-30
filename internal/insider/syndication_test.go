@@ -340,3 +340,37 @@ func TestEmailRendersMarkdownAsMarkup(t *testing.T) {
 		t.Fatal("email is missing the open pixel")
 	}
 }
+
+func TestCampaignRetryUsesFrozenBodyAndRecipientLinks(t *testing.T) {
+	publication := testPublication()
+	publication.Access = AccessSubscribers
+	delivery := &Delivery{ID: randomUUID(), PublicationID: publication.ID, Destination: DestinationEmail, IdempotencyKey: randomUUID(), AvailableAt: time.Now().UTC()}
+	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesPodcasts.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, Recipients: []CampaignRecipient{{SubscriberID: randomUUID(), Email: "reader@example.com"}}, FrozenAt: time.Now().UTC()}
+	var received campaignRequest
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"campaign_id":"frozen","accepted_recipient_count":1}`))
+	}))
+	defer endpoint.Close()
+	publisher := Publisher{BaseURL: "https://insider.example.com", CampaignURL: endpoint.URL}
+	original := publisher.campaignPayload(publication, delivery, audience, []byte("original-secret"))
+	var err error
+	delivery.Payload, err = json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publication.Title = "Edited title"
+	publication.EmailSubject = "Edited subject"
+	publication.Markdown = "Edited body"
+	publisher.BaseURL = "https://changed.example.com"
+	if _, err = publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("rotated-secret")); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(received)
+	want, _ := json.Marshal(original)
+	if string(got) != string(want) {
+		t.Fatalf("retry changed frozen request: got %s want %s", got, want)
+	}
+}

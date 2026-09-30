@@ -48,6 +48,15 @@ adapter/receipt behavior, not actual provider or inbox delivery. Newsletter
 campaign transport, suppression/cancellation and campaign-result reporting still
 need conversion from the removed central relay.
 
+Campaign retry checkpoint (September 30): the worker now persists the outbound
+campaign snapshot before provider I/O. Both stores fence snapshot creation by
+worker, attempt and unexpired lease; retries recover the original body and signed
+recipient links, and completion cannot overwrite the snapshot. Access is evaluated
+at the frozen audience time. Full race tests pass against fresh PostgreSQL database
+`insider_frozen_email_20260930`; log
+`/private/tmp/insider-frozen-email-race-20260930.log`. This is preparation for the
+remaining direct campaign queue conversion; the campaign relay is still present.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

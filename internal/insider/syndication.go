@@ -194,6 +194,32 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 	if strings.TrimSpace(publisher.CampaignURL) == "" {
 		return DeliveryResult{}, fmt.Errorf("%w: email campaign endpoint", ErrDestinationNotConfigured)
 	}
+	var payload campaignRequest
+	if validEmailPayload(delivery.Payload) {
+		if err := json.Unmarshal(delivery.Payload, &payload); err != nil {
+			return DeliveryResult{}, err
+		}
+		if payload.PublicationID != publication.ID || payload.IdempotencyKey != delivery.IdempotencyKey {
+			return DeliveryResult{}, errors.New("frozen email payload identity mismatch")
+		}
+	}
+	if !validEmailPayload(delivery.Payload) {
+		payload = publisher.campaignPayload(publication, delivery, audience, secret)
+	}
+	var response campaignResponse
+	if err := publisher.postJSON(ctx, publisher.CampaignURL, publisher.CampaignToken, delivery.IdempotencyKey, payload, &response); err != nil {
+		return DeliveryResult{}, err
+	}
+	if strings.TrimSpace(response.CampaignID) == "" {
+		return DeliveryResult{}, errors.New("campaign endpoint accepted the request without a campaign ID")
+	}
+	if response.RecipientCount != len(payload.Recipients) {
+		return DeliveryResult{}, fmt.Errorf("campaign endpoint accepted %d recipients from a frozen audience of %d", response.RecipientCount, len(payload.Recipients))
+	}
+	return DeliveryResult{ExternalID: response.CampaignID, RecipientCount: response.RecipientCount}, nil
+}
+
+func (publisher *Publisher) campaignPayload(publication *Publication, delivery *Delivery, audience *CampaignAudience, secret []byte) campaignRequest {
 	canonicalURL := publisher.canonicalURL(publication)
 	subject := strings.TrimSpace(publication.EmailSubject)
 	if subject == "" {
@@ -204,7 +230,7 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 		preview = publication.Dek
 	}
 	bodyMarkdown := WithoutEditorPreviewBreak(publication.Markdown)
-	if publication.EffectiveAccess(time.Now().UTC()) == AccessMembers {
+	if publication.EffectiveAccess(audience.FrozenAt) == AccessMembers {
 		bodyMarkdown = MemberPreviewText(publication.Markdown, MemberPreviewPercent) +
 			"\n\n[Continue reading as an Insider member](" + canonicalURL + ")"
 	} else if !strings.Contains(bodyMarkdown, canonicalURL) {
@@ -221,7 +247,7 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 	preferenceLinkExpiry := audience.FrozenAt.Add(180 * 24 * time.Hour)
 	for _, recipient := range audience.Recipients {
 		articleURL := canonicalURL
-		if publication.EffectiveAccess(time.Now().UTC()) == AccessSubscribers {
+		if publication.EffectiveAccess(audience.FrozenAt) == AccessSubscribers {
 			token := signedSubscriberLink(secret, subscriberLinkArticle, recipient.SubscriberID, publication.ID, articleLinkExpiry)
 			articleURL = strings.TrimRight(publisher.BaseURL, "/") + "/auth/subscriber?token=" + url.QueryEscape(token)
 		}
@@ -233,17 +259,7 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 			OpenTrackingURL: strings.TrimRight(publisher.BaseURL, "/") + "/o/" + OpenTrackingToken(secret, publication.ID, recipient.SubscriberID) + ".gif",
 		})
 	}
-	var response campaignResponse
-	if err := publisher.postJSON(ctx, publisher.CampaignURL, publisher.CampaignToken, delivery.IdempotencyKey, payload, &response); err != nil {
-		return DeliveryResult{}, err
-	}
-	if strings.TrimSpace(response.CampaignID) == "" {
-		return DeliveryResult{}, errors.New("campaign endpoint accepted the request without a campaign ID")
-	}
-	if response.RecipientCount != len(payload.Recipients) {
-		return DeliveryResult{}, fmt.Errorf("campaign endpoint accepted %d recipients from a frozen audience of %d", response.RecipientCount, len(payload.Recipients))
-	}
-	return DeliveryResult{ExternalID: response.CampaignID, RecipientCount: response.RecipientCount}, nil
+	return payload
 }
 
 func (publisher *Publisher) deliverWebhook(ctx context.Context, publication *Publication, delivery *Delivery) (DeliveryResult, error) {
