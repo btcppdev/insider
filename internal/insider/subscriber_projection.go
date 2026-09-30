@@ -54,6 +54,10 @@ func (store *MemoryStore) ClaimSubscriberProjections(_ context.Context, worker s
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	for _, subscriber := range store.subscribers {
+		if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+			delete(store.subscriberProjections, subscriber.ID)
+			continue
+		}
 		if strings.TrimSpace(subscriber.PersonID) == "" {
 			continue
 		}

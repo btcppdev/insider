@@ -146,16 +146,47 @@ func loadSubscriber(ctx context.Context, target subscriberQuerier, query string,
 	return subscriber, rows.Err()
 }
 
+// Serialize token and preference writes with deletion, always locking the
+// subscriber before its token so confirmation and erasure cannot deadlock.
+func lockLiveSubscriberTx(ctx context.Context, tx pgx.Tx, subscriberID string) error {
+	var personID string
+	if err := tx.QueryRow(ctx, `SELECT person_id FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, subscriberID).Scan(&personID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	var deleted bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, personID).Scan(&deleted); err != nil {
+		return err
+	}
+	if deleted {
+		return ErrAccountDeleted
+	}
+	return nil
+}
+
 func (store *PostgresStore) SaveSubscriberToken(ctx context.Context, token *SubscriberToken) error {
 	if token == nil || len(token.TokenHash) != sha256.Size || strings.TrimSpace(token.Source) == "" {
 		return errors.New("valid subscriber token is required")
 	}
-	_, err := store.pool.Exec(ctx, `
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockLiveSubscriberTx(ctx, tx, token.SubscriberID); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO insider_subscriber_tokens(token_hash,subscriber_id,purpose,stream,source,expires_at,consumed_at,created_at)
 		VALUES($1,$2::uuid,$3,$4,$5,$6,$7,$8)
 	`, token.TokenHash, token.SubscriberID, token.Purpose, token.Stream, token.Source,
 		token.ExpiresAt, token.ConsumedAt, token.CreatedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (store *PostgresStore) ConfirmSubscription(ctx context.Context, tokenHash []byte, now time.Time) (*Subscriber, error) {
@@ -168,6 +199,15 @@ func (store *PostgresStore) ConfirmSubscription(ctx context.Context, tokenHash [
 	}
 	defer tx.Rollback(ctx)
 	var subscriberID, stream, source string
+	if err = tx.QueryRow(ctx, `SELECT subscriber_id::text FROM insider_subscriber_tokens WHERE token_hash=$1`, tokenHash).Scan(&subscriberID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if err = lockLiveSubscriberTx(ctx, tx, subscriberID); err != nil {
+		return nil, err
+	}
 	err = tx.QueryRow(ctx, `
 		SELECT subscriber_id::text,stream,source FROM insider_subscriber_tokens
 		WHERE token_hash=$1 AND purpose='confirmation' AND consumed_at IS NULL AND expires_at>$2
@@ -247,10 +287,7 @@ func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subsc
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT true FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, subscriberID).Scan(&exists); errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	} else if err != nil {
+	if err := lockLiveSubscriberTx(ctx, tx, subscriberID); err != nil {
 		return err
 	}
 	now = now.UTC()

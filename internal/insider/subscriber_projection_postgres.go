@@ -40,7 +40,7 @@ func (store *PostgresStore) ClaimSubscriberProjections(ctx context.Context, work
 		  ) THEN 'subscribed' ELSE 'not_subscribed' END,
 		  1,'pending',$1,$1,$1
 		FROM insider_subscribers subscriber
-		WHERE subscriber.person_id <> ''
+		WHERE subscriber.person_id <> '' AND NOT EXISTS(SELECT 1 FROM insider_account_deletions d WHERE d.person_id=subscriber.person_id)
 		ON CONFLICT(subscriber_id) DO UPDATE SET
 		  person_id=excluded.person_id,
 		  subscriber_tier=excluded.subscriber_tier,
@@ -57,7 +57,7 @@ func (store *PostgresStore) ClaimSubscriberProjections(ctx context.Context, work
 	rows, err := tx.Query(ctx, `
 		WITH candidates AS (
 		  SELECT subscriber_id FROM insider_subscriber_projection_outbox
-		  WHERE available_at <= $1 AND (
+		  WHERE NOT EXISTS(SELECT 1 FROM insider_account_deletions d WHERE d.person_id=insider_subscriber_projection_outbox.person_id) AND available_at <= $1 AND (
 		    state='pending' OR (state='processing' AND (lease_until IS NULL OR lease_until <= $1))
 		  )
 		  ORDER BY updated_at,subscriber_id
@@ -104,7 +104,7 @@ func (store *PostgresStore) UpdateSubscriberProjection(ctx context.Context, upda
 	command, err := store.pool.Exec(ctx, `
 		UPDATE insider_subscriber_projection_outbox SET
 		  state=$4,available_at=$5,lease_until=NULL,leased_by='',last_error=$6,updated_at=now()
-		WHERE subscriber_id=$1::uuid AND version=$2 AND state='processing' AND leased_by=$3
+		WHERE subscriber_id=$1::uuid AND version=$2 AND state='processing' AND leased_by=$3 AND NOT EXISTS(SELECT 1 FROM insider_account_deletions d WHERE d.person_id=insider_subscriber_projection_outbox.person_id)
 	`, update.SubscriberID, update.Version, update.LeasedBy, update.State, update.AvailableAt, boundedError(update.LastError))
 	if err != nil {
 		return err

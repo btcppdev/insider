@@ -43,6 +43,13 @@ func (server *Server) processSubscriberProjections(ctx context.Context, maximum 
 }
 
 func (server *Server) deliverSubscriberProjection(ctx context.Context, projection *SubscriberProjection) error {
+	deleted, err := server.store.AccountDeleted(ctx, projection.PersonID)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		return ErrAccountDeleted
+	}
 	payload, err := json.Marshal(subscriberProjectionRequest{
 		PersonID: projection.PersonID, SubscriberTier: projection.SubscriberTier,
 		NewsletterStatus: projection.NewsletterStatus, Version: projection.Version, AsOf: projection.AsOf,

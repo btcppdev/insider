@@ -13,7 +13,9 @@ import (
 )
 
 func TestMemoryDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
-	testDeletionRetainsNamesWithoutProfileAttribution(t, NewMemoryStore())
+	store := NewMemoryStore()
+	testDeletionRetainsNamesWithoutProfileAttribution(t, store)
+	testTokenCreationRacesDeletion(t, store)
 }
 func TestPostgresDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
 	database := os.Getenv("INSIDER_TEST_DATABASE_URL")
@@ -29,6 +31,7 @@ func TestPostgresDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	testDeletionRetainsNamesWithoutProfileAttribution(t, store)
+	testTokenCreationRacesDeletion(t, store)
 }
 func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store) {
 	ctx := context.Background()
@@ -138,6 +141,34 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if acceptedClaim == nil {
 		t.Fatal("receipt was not claimed before deletion")
 	}
+	var deletionTokens []*SubscriberToken
+	for _, purpose := range []SubscriberTokenPurpose{SubscriberTokenConfirmation, SubscriberTokenPreferences} {
+		stream := ""
+		if purpose == SubscriberTokenConfirmation {
+			stream = SeriesDeepDives.NewsletterStream()
+		}
+		_, token, err := NewSubscriberToken(subscriber.ID, purpose, stream, "deletion-test", now, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveSubscriberToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+		deletionTokens = append(deletionTokens, token)
+	}
+	projections, err := store.ClaimSubscriberProjections(ctx, "deletion-test", now.Add(time.Second), time.Minute, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var staleProjection *SubscriberProjection
+	for _, projection := range projections {
+		if projection.SubscriberID == subscriber.ID {
+			staleProjection = projection
+		}
+	}
+	if staleProjection == nil {
+		t.Fatal("subscriber projection was not claimed")
+	}
 	stale := clonePublication(publication)
 	if err := store.BeginAccountDeletion(ctx, person, "wrong-event", now); err == nil {
 		t.Fatal("mismatched deletion event accepted")
@@ -145,6 +176,43 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	for i := 0; i < 2; i++ {
 		if err := store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, now.Add(time.Duration(i)*time.Hour)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if _, err := store.ConfirmSubscription(ctx, deletionTokens[0].TokenHash, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted confirmation remains usable: %v", err)
+	}
+	if _, err := store.SubscriberByPreferenceToken(ctx, deletionTokens[1].TokenHash, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted preference token remains usable: %v", err)
+	}
+	for _, token := range deletionTokens {
+		if err := store.SaveSubscriberToken(ctx, token); !errors.Is(err, ErrAccountDeleted) {
+			t.Fatalf("deleted token recreated: %v", err)
+		}
+	}
+	if err := store.SaveSubscriberPreferences(ctx, subscriber.ID, preferences, nil, "stale", now); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("deleted preferences rewritten: %v", err)
+	}
+	staleProjection.State = "sent"
+	if err := store.UpdateSubscriberProjection(ctx, staleProjection); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale projection update accepted: %v", err)
+	}
+	projectionServer := NewServer(ServerConfig{ProjectionEndpoint: "http://invalid.invalid"}, store, log.New(io.Discard, "", 0))
+	if err := projectionServer.deliverSubscriberProjection(ctx, staleProjection); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("deleted projection attempted delivery: %v", err)
+	}
+	projections, err = store.ClaimSubscriberProjections(ctx, "after-deletion", now.Add(time.Hour), time.Minute, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, projection := range projections {
+		if projection.SubscriberID == subscriber.ID {
+			t.Fatal("deleted projection recreated")
+		}
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		var tokens, projections int
+		if err := pg.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM insider_subscriber_tokens WHERE subscriber_id=$1::uuid), (SELECT count(*) FROM insider_subscriber_projection_outbox WHERE subscriber_id=$1::uuid)`, subscriber.ID).Scan(&tokens, &projections); err != nil || tokens != 0 || projections != 0 {
+			t.Fatalf("deleted subscriber jobs retained: tokens=%d projections=%d err=%v", tokens, projections, err)
 		}
 	}
 	if allowed, err := store.MailerJobAllowed(ctx, queuedKey); err != nil || allowed {
@@ -386,5 +454,37 @@ func TestSessionDeletionLookupFailureDeniesAccessUntilRecovery(t *testing.T) {
 	manager.UserAllowed = func(context.Context, *User) (bool, error) { return true, nil }
 	if user, _ := manager.Current(request); user != nil {
 		t.Fatal("revoked session was resurrected")
+	}
+}
+
+// Regardless of which transaction wins, deletion must remove a saved token or
+// reject the writer after it obtains the subscriber lock.
+func testTokenCreationRacesDeletion(t *testing.T, store Store) {
+	t.Helper()
+	ctx := context.Background()
+	for i := 0; i < 8; i++ {
+		person := randomUUID()
+		subscriber, err := store.GetOrCreateSubscriber(ctx, "race-"+person+"@example.com", person)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		_, token, err := NewSubscriberToken(subscriber.ID, SubscriberTokenConfirmation, SeriesDeepDives.NewsletterStream(), "race-test", now, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		saved := make(chan error, 1)
+		deleted := make(chan error, 1)
+		go func() { <-start; saved <- store.SaveSubscriberToken(ctx, token) }()
+		go func() { <-start; deleted <- store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, now) }()
+		close(start)
+		saveErr, deleteErr := <-saved, <-deleted
+		if deleteErr != nil || (saveErr != nil && !errors.Is(saveErr, ErrAccountDeleted)) {
+			t.Fatalf("token/deletion race: save=%v deletion=%v", saveErr, deleteErr)
+		}
+		if _, err := store.ConfirmSubscription(ctx, token.TokenHash, now); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("concurrent token survived deletion: %v", err)
+		}
 	}
 }

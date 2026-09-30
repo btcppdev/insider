@@ -310,6 +310,9 @@ func (store *MemoryStore) SaveSubscriberToken(_ context.Context, token *Subscrib
 	if store.subscribers[token.SubscriberID] == nil {
 		return ErrNotFound
 	}
+	if _, deleted := store.accountDeletions[store.subscribers[token.SubscriberID].PersonID]; deleted {
+		return ErrAccountDeleted
+	}
 	store.subscriberTokens[hex.EncodeToString(token.TokenHash)] = cloneSubscriberToken(token)
 	return nil
 }
@@ -369,6 +372,9 @@ func (store *MemoryStore) SaveSubscriberPreferences(_ context.Context, subscribe
 	subscriber := store.subscribers[subscriberID]
 	if subscriber == nil {
 		return ErrNotFound
+	}
+	if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+		return ErrAccountDeleted
 	}
 	if err := validatePreferenceSet(preferences); err != nil {
 		return err
