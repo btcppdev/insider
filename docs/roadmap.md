@@ -115,6 +115,19 @@ memory store and disposable mailer SQLite; it does not prove Insider process
 restart or real provider/inbox delivery. See README for the reproducible command.
 Account-deletion propagation and deployed/provider rehearsals remain open.
 
+Deletion attribution foundation (September 30): the store can begin an idempotent
+`account-deleted:{person_id}` event, retaining a pending deletion record and
+removing public profile IDs/links/photos while keeping author/supporter names and
+counts. PostgreSQL triggers prevent later article saves and contributor snapshot
+writes from restoring those fields. Memory-store article saves and contribution
+updates apply the same redaction. Full race tests pass on fresh database
+`insider_deletion_attribution_20260930`; log
+`/private/tmp/insider-deletion-attribution-race-20260930.log`. There is deliberately
+no completion acknowledgement or HTTP receiver yet: subscriber/contact erasure,
+queue erasure, session/access revocation and late-event handling remain necessary.
+This is not a completed account deletion flow. The unshipped initial schema now
+contains the deletion ledger; recreate local test databases when needed.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

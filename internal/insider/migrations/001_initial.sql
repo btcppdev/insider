@@ -758,3 +758,46 @@ CREATE TABLE insider_mailer_suppressions (
 );
 CREATE INDEX insider_mailer_suppressions_pending_idx ON insider_mailer_suppressions(available_at)
  WHERE acknowledged_at IS NULL;
+
+-- Pending until contact erasure, access revocation and remote erasure finish.
+CREATE TABLE insider_account_deletions (
+ person_id text PRIMARY KEY CHECK(length(person_id) BETWEEN 1 AND 200),
+ event_id text NOT NULL UNIQUE,
+ requested_at timestamptz NOT NULL DEFAULT now(),
+ completed_at timestamptz
+);
+
+CREATE FUNCTION insider_redact_deleted_attribution(value jsonb) RETURNS jsonb
+LANGUAGE plpgsql AS $$
+DECLARE result jsonb;
+BEGIN
+ IF value IS NULL THEN RETURN NULL; END IF;
+ IF jsonb_typeof(value)='array' THEN
+  SELECT coalesce(jsonb_agg(insider_redact_deleted_attribution(item) ORDER BY ordinal),'[]'::jsonb)
+    INTO result FROM jsonb_array_elements(value) WITH ORDINALITY AS items(item,ordinal);
+  RETURN result;
+ END IF;
+ IF jsonb_typeof(value)='object' AND EXISTS(
+  SELECT 1 FROM insider_account_deletions WHERE person_id=coalesce(value->>'PersonID',value->>'person_id')
+ ) THEN RETURN value - ARRAY['PublicID','PhotoURL','ProfileURL','public_id','photo_url','profile_url']; END IF;
+ RETURN value;
+END;
+$$;
+CREATE FUNCTION insider_redact_publication_attribution() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ NEW.authors=insider_redact_deleted_attribution(NEW.authors);
+ NEW.public_access_credit=insider_redact_deleted_attribution(NEW.public_access_credit);
+ NEW.public_access_credits=insider_redact_deleted_attribution(NEW.public_access_credits);
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_publication_attribution_guard BEFORE INSERT OR UPDATE ON insider_publications
+ FOR EACH ROW EXECUTE FUNCTION insider_redact_publication_attribution();
+CREATE FUNCTION insider_redact_campaign_attribution() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ NEW.named_contributors=insider_redact_deleted_attribution(NEW.named_contributors);
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_campaign_attribution_guard BEFORE INSERT OR UPDATE ON insider_open_access_campaigns
+ FOR EACH ROW EXECUTE FUNCTION insider_redact_campaign_attribution();

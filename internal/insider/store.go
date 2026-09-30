@@ -15,6 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	BeginAccountDeletion(context.Context, string, string, time.Time) error
 	UnsubscribeCampaign(context.Context, string, string, time.Time) error
 	MailerJobAllowed(context.Context, string) (bool, error)
 	PendingMailerSuppressions(context.Context, time.Time, int) ([]MailerSuppression, error)
@@ -74,6 +75,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	accountDeletions      map[string]time.Time
 	mailerSuppressions    map[string]*MailerSuppression
 	mu                    sync.RWMutex
 	publications          map[string]*Publication
@@ -101,6 +103,7 @@ type MemoryStore struct {
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
+		accountDeletions:   make(map[string]time.Time),
 		mailerSuppressions: make(map[string]*MailerSuppression),
 		publications:       make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
 		opens: make(map[string][]OpenEvent), stats: make(map[string]PublicationStats),
@@ -205,6 +208,7 @@ func (s *MemoryStore) Save(_ context.Context, publication *Publication) error {
 }
 
 func (s *MemoryStore) saveLocked(publication *Publication) {
+	redactPublicationAttribution(publication, s.accountDeletions)
 	if publication.ID == "" {
 		publication.ID = randomID()
 	}

@@ -119,6 +119,7 @@ func (s *MemoryStore) ApplyOpenAccessEvent(_ context.Context, event OpenAccessCo
 			publication.PublicAccessCredits = append([]PublicAccessCredit(nil), named...)
 			publication.PublicAccessContributorCount = contributors
 			publication.UpdatedAt = campaign.UpdatedAt
+			redactPublicationAttribution(publication, s.accountDeletions)
 			s.publications[publication.ID] = clonePublication(publication)
 		}
 	} else if event.Kind == OpenAccessSettled {
@@ -132,7 +133,11 @@ func (s *MemoryStore) ApplyOpenAccessEvent(_ context.Context, event OpenAccessCo
 		publication.PublicAccessCredits = append([]PublicAccessCredit(nil), named...)
 		publication.PublicAccessContributorCount = contributors
 		publication.UpdatedAt = campaign.UpdatedAt
+		redactPublicationAttribution(publication, s.accountDeletions)
 		s.publications[publication.ID] = clonePublication(publication)
+	}
+	for i := range campaign.NamedContributors {
+		redactCredit(&campaign.NamedContributors[i], s.accountDeletions)
 	}
 	return cloneOpenAccessCampaign(campaign), unlocked, nil
 }
