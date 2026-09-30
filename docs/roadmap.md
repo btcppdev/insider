@@ -401,3 +401,33 @@ X long-form Articles are not in X’s official public write API. V1 should use t
 - Do not put emails or person IDs in tracking URLs.
 - Never expose individual-reader activity to writers; editors see aggregate publication and campaign results.
 - Record platform delivery IDs and timestamps, but link out to platform-native analytics rather than scraping private interfaces.
+
+Account-event receiver checkpoint (September 30):
+`POST /api/internal/account-events` now accepts the shared Bitcoin++ deletion
+contract with a dedicated `INSIDER_ACCOUNT_EVENTS_TOKEN` (minimum 32 characters).
+Configure the same token on Bitcoin++ and set its
+`INSIDER_ACCOUNT_EVENTS_ENDPOINT` to this route. The request requires JSON schema
+version 1, `event_id=account-deleted:{person_id}`, and the matching Idempotency-Key.
+Malformed/unauthenticated requests cannot create deletion records. Valid requests
+run the replayable local cleanup and wake remote mailer erasure processing.
+
+The response is deliberately **202 pending**, never 204. Bitcoin++ requires 204
+for completion and retains/retries its event on any other status. Local cleanup
+failure returns 503. This endpoint is not a shipped completion flow yet: durable
+local recovery/completion checks and the following audit gaps remain:
+
+- `insider_legacy_membership_imports.email` still retains imported contact data;
+  the immutable import guard currently has no deletion exception.
+- `insider_receipts.buyer_email` remains in the immutable presentation copy.
+  Shared commerce is the financial authority; local receipt projection redaction
+  must preserve payment/refund facts and idempotent replays.
+- Original `insider_open_access_contribution_events.public_credit` may retain
+  profile links; public publication/campaign projections are already redacted.
+- Sessions deny deleted accounts on access, but inactive session objects can retain
+  profile/email/token data until removed. Replica-wide cleanup needs coverage.
+- Late commerce events and signed preference/tracking links need a final audit.
+- Completion must wait for every required mailer erasure acknowledgement and
+  successful local cleanup; a suppression acknowledgement alone is insufficient.
+
+These are implementation findings, not a decision to retain these fields forever.
+Provider logs, mailboxes and backups are outside the local active-queue rehearsal.

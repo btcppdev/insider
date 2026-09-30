@@ -38,6 +38,7 @@ type ServerConfig struct {
 	CommerceCheckoutEndpoint string
 	CommerceToken            string
 	CommerceFulfillmentToken string
+	AccountEventsToken       string
 	MailerEndpoint           string
 	MailerSecret             string
 	MailerFrom               string
@@ -176,6 +177,8 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
 	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
 	mux.HandleFunc("POST /api/internal/commerce/open-access", server.openAccessFulfillment)
+	mux.HandleFunc("POST /api/internal/account-events", server.accountEvent)
+	mux.HandleFunc("GET /api/internal/account-events", server.accountEvent)
 	mux.HandleFunc("GET /feed", server.articleFeed)
 	mux.HandleFunc("GET /feed.xml", server.articleFeed)
 	mux.HandleFunc("GET /podcast/feed.xml", server.podcastFeed)

@@ -35,6 +35,7 @@ func main() {
 		CommerceCheckoutEndpoint: os.Getenv("BTCPP_COMMERCE_CHECKOUT_ENDPOINT"),
 		CommerceToken:            os.Getenv("BTCPP_COMMERCE_TOKEN"),
 		CommerceFulfillmentToken: os.Getenv("INSIDER_COMMERCE_FULFILLMENT_TOKEN"),
+		AccountEventsToken:       os.Getenv("INSIDER_ACCOUNT_EVENTS_TOKEN"),
 		MailerEndpoint:           os.Getenv("MAILER_ENDPOINT"),
 		MailerSecret:             os.Getenv("MAILER_SECRET"),
 		MailerFrom:               os.Getenv("MAILER_FROM"),
@@ -43,6 +44,9 @@ func main() {
 		ProjectionToken:          os.Getenv("BTCPP_PROJECTION_TOKEN"),
 		AssetStorage:             assetStorage,
 		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
+	}
+	if config.AccountEventsToken != "" && len(strings.TrimSpace(config.AccountEventsToken)) < 32 {
+		logger.Fatal("INSIDER_ACCOUNT_EVENTS_TOKEN must contain at least 32 characters")
 	}
 	if config.MailerEndpoint != "" || config.MailerSecret != "" || config.MailerFrom != "" || config.MailerDomain != "" {
 		if err := (insider.DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain}).Validate(); err != nil {
