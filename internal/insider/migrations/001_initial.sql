@@ -341,10 +341,11 @@ CREATE TABLE insider_campaign_audience_recipients (
   email citext NOT NULL,
   shared_contact_id text NOT NULL DEFAULT '',
   PRIMARY KEY(delivery_id,subscriber_id),
-  UNIQUE(delivery_id,email),
   FOREIGN KEY(delivery_id) REFERENCES insider_campaign_audiences(delivery_id) ON DELETE CASCADE,
-  CHECK (email::text = lower(btrim(email::text)) AND position('@' IN email::text) > 1)
+  CHECK (email::text = '' OR (email::text = lower(btrim(email::text)) AND position('@' IN email::text) > 1))
 );
+
+CREATE UNIQUE INDEX insider_campaign_recipient_email_idx ON insider_campaign_audience_recipients(delivery_id,email) WHERE email::text <> '';
 
 CREATE FUNCTION insider_reject_campaign_audience_mutation() RETURNS trigger AS $$
 BEGIN
@@ -356,9 +357,6 @@ CREATE TRIGGER insider_campaign_audiences_immutable
 BEFORE UPDATE ON insider_campaign_audiences
 FOR EACH ROW EXECUTE FUNCTION insider_reject_campaign_audience_mutation();
 
-CREATE TRIGGER insider_campaign_audience_recipients_immutable
-BEFORE UPDATE ON insider_campaign_audience_recipients
-FOR EACH ROW EXECUTE FUNCTION insider_reject_campaign_audience_mutation();
 
 CREATE FUNCTION insider_reject_subscription_event_mutation() RETURNS trigger AS $$
 BEGIN
@@ -806,6 +804,28 @@ END;
 $$;
 CREATE TRIGGER insider_subscriber_contact_guard BEFORE INSERT OR UPDATE ON insider_subscribers
 FOR EACH ROW EXECUTE FUNCTION insider_guard_subscriber_contact();
+
+-- Only deletion may redact a frozen recipient. Its original job identity
+-- remains immutable, including after erasure, for replay suppression.
+CREATE FUNCTION insider_guard_campaign_recipient() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF NEW.delivery_id=OLD.delivery_id AND NEW.subscriber_id=OLD.subscriber_id
+     AND NEW.email::text='' AND NEW.shared_contact_id=''
+     AND EXISTS(SELECT 1 FROM insider_subscribers s JOIN insider_account_deletions d ON d.person_id=s.person_id WHERE s.id=OLD.subscriber_id) THEN
+   RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'campaign recipients are immutable except for account erasure';
+ END IF;
+ IF NEW.email::text='' OR EXISTS(SELECT 1 FROM insider_subscribers s JOIN insider_account_deletions d ON d.person_id=s.person_id WHERE s.id=NEW.subscriber_id) THEN
+  RAISE EXCEPTION 'deleted or empty campaign recipient';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_campaign_audience_recipients_immutable
+BEFORE INSERT OR UPDATE ON insider_campaign_audience_recipients
+FOR EACH ROW EXECUTE FUNCTION insider_guard_campaign_recipient();
 
 CREATE FUNCTION insider_redact_deleted_attribution(value jsonb) RETURNS jsonb
 LANGUAGE plpgsql AS $$

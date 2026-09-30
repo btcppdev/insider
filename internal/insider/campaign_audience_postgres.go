@@ -24,7 +24,7 @@ func (store *PostgresStore) CampaignAudience(ctx context.Context, deliveryID str
 	}
 	rows, err := store.pool.Query(ctx, `
 		SELECT subscriber_id::text,email::text,shared_contact_id
-		FROM insider_campaign_audience_recipients WHERE delivery_id=$1::uuid ORDER BY email
+		FROM insider_campaign_audience_recipients WHERE delivery_id=$1::uuid AND email::text <> '' ORDER BY email
 	`, audience.DeliveryID)
 	if err != nil {
 		return nil, err

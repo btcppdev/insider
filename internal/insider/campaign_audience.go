@@ -57,7 +57,7 @@ func (store *MemoryStore) CampaignAudience(_ context.Context, deliveryID string)
 	store.mu.RLock()
 	defer store.mu.RUnlock()
 	if audience := store.campaignAudiences[strings.TrimSpace(deliveryID)]; audience != nil {
-		return cloneCampaignAudience(audience), nil
+		return deliverableCampaignAudience(audience), nil
 	}
 	return nil, ErrNotFound
 }
@@ -69,7 +69,7 @@ func (store *MemoryStore) FreezeCampaignAudience(_ context.Context, audience *Ca
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if existing := store.campaignAudiences[audience.DeliveryID]; existing != nil {
-		return cloneCampaignAudience(existing), nil
+		return deliverableCampaignAudience(existing), nil
 	}
 	matchedDelivery := false
 	for _, delivery := range store.deliveries[audience.PublicationID] {
@@ -91,7 +91,7 @@ func (store *MemoryStore) FreezeCampaignAudience(_ context.Context, audience *Ca
 	for _, recipient := range audience.Recipients {
 		store.queueSubscriberSuppressionsLocked(recipient.SubscriberID, time.Now().UTC())
 	}
-	return cloneCampaignAudience(audience), nil
+	return deliverableCampaignAudience(audience), nil
 }
 
 func cloneCampaignAudience(audience *CampaignAudience) *CampaignAudience {
@@ -102,4 +102,17 @@ func cloneCampaignAudience(audience *CampaignAudience) *CampaignAudience {
 	clone.Streams = append([]string(nil), audience.Streams...)
 	clone.Recipients = append([]CampaignRecipient(nil), audience.Recipients...)
 	return &clone
+}
+
+// Erased recipients remain as identity-only suppression tombstones internally.
+// Never hand their empty contact fields to rendering or delivery code.
+func deliverableCampaignAudience(audience *CampaignAudience) *CampaignAudience {
+	clone := cloneCampaignAudience(audience)
+	clone.Recipients = nil
+	for _, recipient := range audience.Recipients {
+		if recipient.Email != "" {
+			clone.Recipients = append(clone.Recipients, recipient)
+		}
+	}
+	return clone
 }

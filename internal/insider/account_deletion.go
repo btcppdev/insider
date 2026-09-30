@@ -72,6 +72,14 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	for _, subscriber := range store.subscribers {
 		if subscriber.PersonID == personID {
 			store.queueSubscriberSuppressionsLocked(subscriber.ID, now)
+			for _, audience := range store.campaignAudiences {
+				for i := range audience.Recipients {
+					if audience.Recipients[i].SubscriberID == subscriber.ID {
+						audience.Recipients[i].Email = ""
+						audience.Recipients[i].SharedContactID = ""
+					}
+				}
+			}
 			delete(store.subscriberEmails, subscriber.Email)
 			delete(store.subscriberProjections, subscriber.ID)
 			for hash, token := range store.subscriberTokens {
@@ -155,6 +163,10 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	}
 	_, err = tx.Exec(ctx, `UPDATE insider_transactional_email_outbox SET recipient_email='',subject='',text_body='',html_body='',state='erased',erased_at=$2,lease_until=NULL,leased_by='',last_error='',updated_at=$2
  WHERE erased_at IS NULL AND (person_id=$1 OR subscriber_id IN (SELECT id::text FROM insider_subscribers WHERE person_id=$1))`, personID, now.UTC())
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE insider_campaign_audience_recipients SET email='',shared_contact_id='' WHERE subscriber_id IN (SELECT id FROM insider_subscribers WHERE person_id=$1)`, personID)
 	if err != nil {
 		return err
 	}

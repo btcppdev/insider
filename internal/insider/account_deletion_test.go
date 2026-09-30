@@ -16,6 +16,7 @@ func TestMemoryDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
 	store := NewMemoryStore()
 	testDeletionRetainsNamesWithoutProfileAttribution(t, store)
 	testTokenCreationRacesDeletion(t, store)
+	testFrozenRecipientErasure(t, store)
 }
 func TestPostgresDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
 	database := os.Getenv("INSIDER_TEST_DATABASE_URL")
@@ -32,6 +33,7 @@ func TestPostgresDeletionRetainsNamesWithoutProfileAttribution(t *testing.T) {
 	}
 	testDeletionRetainsNamesWithoutProfileAttribution(t, store)
 	testTokenCreationRacesDeletion(t, store)
+	testFrozenRecipientErasure(t, store)
 }
 func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store) {
 	ctx := context.Background()
@@ -485,6 +487,81 @@ func testTokenCreationRacesDeletion(t *testing.T, store Store) {
 		}
 		if _, err := store.ConfirmSubscription(ctx, token.TokenHash, now); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("concurrent token survived deletion: %v", err)
+		}
+	}
+}
+
+func testFrozenRecipientErasure(t *testing.T, store Store) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	publication := testPublication()
+	publication.ID = ""
+	publication.Slug = "recipient-erasure-" + randomID()
+	if err := store.Save(ctx, publication); err != nil {
+		t.Fatal(err)
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		defer pg.pool.Exec(ctx, `DELETE FROM insider_publications WHERE id=$1::uuid`, publication.ID)
+	}
+	delivery := &Delivery{ID: randomUUID(), PublicationID: publication.ID, Destination: DestinationEmail, Status: DeliveryAccepted, IdempotencyKey: randomUUID(), AvailableAt: now}
+	if err := store.ReplaceDeliveries(ctx, publication.ID, []*Delivery{delivery}); err != nil {
+		t.Fatal(err)
+	}
+	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesDeepDives.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, FrozenAt: now}
+	var subscribers []*Subscriber
+	for i := 0; i < 2; i++ {
+		person := randomUUID()
+		subscriber, err := store.GetOrCreateSubscriber(ctx, person+"@example.com", person)
+		if err != nil {
+			t.Fatal(err)
+		}
+		subscribers = append(subscribers, subscriber)
+		audience.Recipients = append(audience.Recipients, CampaignRecipient{SubscriberID: subscriber.ID, Email: subscriber.Email, SharedContactID: "contact-" + person})
+	}
+	if _, err := store.FreezeCampaignAudience(ctx, audience); err != nil {
+		t.Fatal(err)
+	}
+	for index, subscriber := range subscribers {
+		if err := store.BeginAccountDeletion(ctx, subscriber.PersonID, "account-deleted:"+subscriber.PersonID, now); err != nil {
+			t.Fatal(err)
+		}
+		current, err := store.CampaignAudience(ctx, delivery.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(current.Recipients) != 1-index {
+			t.Fatalf("erased recipient exposed: %+v", current.Recipients)
+		}
+		if index == 0 {
+			remaining := current.Recipients[0]
+			if remaining.SubscriberID != subscribers[1].ID || remaining.Email != subscribers[1].Email || remaining.SharedContactID != "contact-"+subscribers[1].PersonID {
+				t.Fatalf("unrelated recipient changed: %+v", remaining)
+			}
+		}
+		replay, err := store.FreezeCampaignAudience(ctx, audience)
+		if err != nil || len(replay.Recipients) != len(current.Recipients) {
+			t.Fatalf("stale freeze restored recipient: %+v %v", replay, err)
+		}
+		if allowed, err := store.MailerJobAllowed(ctx, campaignJobKey(delivery.ID, subscriber.ID)); err != nil || allowed {
+			t.Fatalf("erasure lost suppression: %v %v", allowed, err)
+		}
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		var count int
+		if err := pg.pool.QueryRow(ctx, `SELECT count(*) FROM insider_campaign_audience_recipients WHERE delivery_id=$1::uuid AND email::text='' AND shared_contact_id=''`, delivery.ID).Scan(&count); err != nil || count != 2 {
+			t.Fatalf("recipient tombstones missing: %d %v", count, err)
+		}
+		if _, err := pg.pool.Exec(ctx, `UPDATE insider_campaign_audience_recipients SET email=$3 WHERE delivery_id=$1::uuid AND subscriber_id=$2::uuid`, delivery.ID, subscribers[0].ID, subscribers[0].Email); err == nil {
+			t.Fatal("erased recipient contact restored")
+		}
+	} else if memory, ok := store.(*MemoryStore); ok {
+		memory.mu.RLock()
+		defer memory.mu.RUnlock()
+		for _, recipient := range memory.campaignAudiences[delivery.ID].Recipients {
+			if recipient.Email != "" || recipient.SharedContactID != "" {
+				t.Fatal("recipient contact retained in memory")
+			}
 		}
 	}
 }
