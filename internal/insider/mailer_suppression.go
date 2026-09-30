@@ -3,6 +3,7 @@ package insider
 import (
 	"context"
 	"encoding/json"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"time"
 )
@@ -107,4 +108,57 @@ func (server *Server) processMailerSuppressions(ctx context.Context, maximum int
 			server.logger.Printf("record mailer cancellation: %v", err)
 		}
 	}
+}
+
+func campaignSubscriberEligible(subscriber *Subscriber, audience *CampaignAudience, now time.Time) bool {
+	if subscriber == nil || (subscriber.PausedUntil != nil && subscriber.PausedUntil.After(now)) {
+		return false
+	}
+	for _, preference := range subscriber.Preferences {
+		for _, stream := range audience.Streams {
+			if preference.Stream == stream && preference.Status == SubscriptionSubscribed && preference.DeliveryMode == audience.DeliveryMode {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (store *MemoryStore) queueSubscriberSuppressionsLocked(subscriberID string, now time.Time) {
+	for _, audience := range store.campaignAudiences {
+		if campaignSubscriberEligible(store.subscribers[subscriberID], audience, now) {
+			continue
+		}
+		for _, recipient := range audience.Recipients {
+			if recipient.SubscriberID != subscriberID {
+				continue
+			}
+			key := campaignJobKey(audience.DeliveryID, subscriberID)
+			if store.mailerSuppressions[key] == nil {
+				store.mailerSuppressions[key] = &MailerSuppression{JobKey: key, AvailableAt: now}
+			}
+		}
+	}
+}
+
+func queueSubscriberSuppressionsTx(ctx context.Context, tx pgx.Tx, subscriberID string, now time.Time) error {
+	_, err := tx.Exec(ctx, `INSERT INTO insider_mailer_suppressions(job_key)
+ SELECT 'insider:campaign:'||a.delivery_id::text||':'||r.subscriber_id::text
+ FROM insider_campaign_audiences a JOIN insider_campaign_audience_recipients r ON r.delivery_id=a.delivery_id
+ JOIN insider_subscribers s ON s.id=r.subscriber_id
+ WHERE r.subscriber_id=$1::uuid AND (s.paused_until>$2 OR NOT EXISTS (
+ SELECT 1 FROM insider_subscription_preferences p WHERE p.subscriber_id=s.id AND p.stream=ANY(a.streams) AND p.status='subscribed' AND p.delivery_mode=a.delivery_mode))
+ ON CONFLICT(job_key) DO NOTHING`, subscriberID, now)
+	return err
+}
+
+func (store *MemoryStore) MailerJobAllowed(_ context.Context, key string) (bool, error) {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	return store.mailerSuppressions[key] == nil, nil
+}
+func (store *PostgresStore) MailerJobAllowed(ctx context.Context, key string) (bool, error) {
+	var allowed bool
+	err := store.pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM insider_mailer_suppressions WHERE job_key=$1)`, key).Scan(&allowed)
+	return allowed, err
 }

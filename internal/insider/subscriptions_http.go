@@ -228,6 +228,11 @@ func (server *Server) updateSubscriberPreferences(w http.ResponseWriter, r *http
 		server.renderSubscriberPreferences(w, r, raw, "Unable to save your preferences.", http.StatusInternalServerError)
 		return
 	}
+	select {
+	case server.transactionalWake <- struct{}{}:
+	default:
+	}
+
 	if user, _ := server.sessions.Current(r); user != nil && normalizeEmail(user.Email) == normalizeEmail(subscriber.Email) {
 		user.Subscriber = !unsubscribeAll && subscriberActivePreferenceSet(preferences) && (pausedUntil == nil || !pausedUntil.After(now))
 	}

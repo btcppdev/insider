@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -76,6 +77,13 @@ func (store *PostgresStore) FreezeCampaignAudience(ctx context.Context, audience
 		return store.CampaignAudience(ctx, audience.DeliveryID)
 	}
 	for _, recipient := range audience.Recipients {
+		// Serialize with preference changes. The next statement takes a fresh
+		// snapshot after a concurrent preference transaction releases its lock.
+		var subscriberID string
+		if err := tx.QueryRow(ctx, `SELECT id::text FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, recipient.SubscriberID).Scan(&subscriberID); err != nil {
+			return nil, err
+		}
+
 		command, err := tx.Exec(ctx, `
 			INSERT INTO insider_campaign_audience_recipients(delivery_id,subscriber_id,email,shared_contact_id)
 			SELECT $1::uuid,subscriber.id,$3,$4 FROM insider_subscribers subscriber
@@ -86,6 +94,11 @@ func (store *PostgresStore) FreezeCampaignAudience(ctx context.Context, audience
 		}
 		if command.RowsAffected() != 1 {
 			return nil, errors.New("campaign recipient is not an Insider subscriber")
+		}
+	}
+	for _, recipient := range audience.Recipients {
+		if err := queueSubscriberSuppressionsTx(ctx, tx, recipient.SubscriberID, time.Now().UTC()); err != nil {
+			return nil, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

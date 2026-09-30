@@ -82,6 +82,17 @@ unsubscribe races; one-click unsubscribe and real-queue verification remain open
 The consolidated unshipped initial schema now includes the suppression outbox;
 existing local fixture databases must be recreated, not checksum-bypassed.
 
+Preference suppression checkpoint (September 30): pause, cadence and unsubscribe
+changes now enqueue durable per-campaign stop requests in the same preference
+transaction. Audience freezing serializes with subscriber changes and records stop
+requests for stale recipient selections. The publisher checks local markers before
+each queue request; resubscription never revives a stopped campaign job. Full race
+tests pass on fresh database `insider_preference_stops_20260930` (log:
+`/private/tmp/insider-preference-stops-race-20260930.log`), with targeted PostgreSQL
+and pre-send suppression tests passing afterwards. One-click unsubscribe, connected
+real-queue verification, provider rehearsal and account-deletion propagation still
+need verification/implementation before launch.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |
@@ -96,7 +107,7 @@ Close the remaining provider callback and staging-rehearsal gaps, then stage the
 
 ### What to build next
 
-1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish durable cancellation and unsubscribe propagation for already queued jobs, plus a connected real-queue rehearsal. Do not revive old parallel commerce or refund migrations.
+1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish one-click unsubscribe and account-deletion propagation, plus a connected real-queue rehearsal. Do not revive old parallel commerce or refund migrations.
 2. Exercise publish, test-email, campaign, retry, cancel, and process-restart behavior against staging services; wire provider delivered/bounced/complained callbacks.
 3. Merge and deploy the implemented P0.7 Bunker signing flow, then rehearse schedule, edit-and-resign, cancel, relay retry, and signer-unavailable behavior in staging.
 4. Rehearse the existing shared recurring Stripe and cancel-at-period-end flows from the website; complete verified manual Bitcoin payout recording and merchant/tax accounting for closure refunds.

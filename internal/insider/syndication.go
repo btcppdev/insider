@@ -61,11 +61,12 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 }
 
 type Publisher struct {
-	BaseURL      string
-	WebhookURL   string
-	WebhookToken string
-	Mailer       *DirectMailer
-	HTTPClient   *http.Client
+	MailerJobAllowed func(context.Context, string) (bool, error)
+	BaseURL          string
+	WebhookURL       string
+	WebhookToken     string
+	Mailer           *DirectMailer
+	HTTPClient       *http.Client
 }
 
 var ErrDestinationNotConfigured = errors.New("destination is not configured")
@@ -173,12 +174,23 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 	if len(payload.Jobs) != len(payload.Recipients) {
 		return DeliveryResult{}, errors.New("campaign has no frozen mailer jobs")
 	}
+	accepted := 0
 	for _, job := range payload.Jobs {
+		if publisher.MailerJobAllowed != nil {
+			allowed, err := publisher.MailerJobAllowed(ctx, job.JobKey)
+			if err != nil {
+				return DeliveryResult{}, err
+			}
+			if !allowed {
+				continue
+			}
+		}
 		if _, err := publisher.Mailer.sendJob(ctx, job); err != nil {
 			return DeliveryResult{}, err
 		}
+		accepted++
 	}
-	return DeliveryResult{ExternalID: "insider-campaign:" + delivery.ID, RecipientCount: len(payload.Jobs)}, nil
+	return DeliveryResult{ExternalID: "insider-campaign:" + delivery.ID, RecipientCount: accepted}, nil
 }
 
 func (publisher *Publisher) campaignPayload(publication *Publication, delivery *Delivery, audience *CampaignAudience, secret []byte) campaignRequest {

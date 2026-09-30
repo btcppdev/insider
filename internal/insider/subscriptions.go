@@ -402,6 +402,7 @@ func (store *MemoryStore) SaveSubscriberPreferences(_ context.Context, subscribe
 		subscriber.PausedUntil = nil
 	}
 	subscriber.UpdatedAt = now
+	store.queueSubscriberSuppressionsLocked(subscriberID, now)
 	return nil
 }
 

@@ -392,3 +392,21 @@ func TestCampaignPartialQueueFailureRetriesIdenticalMessages(t *testing.T) {
 		t.Fatalf("result %#v jobs %d attempts %d err %v", result, len(jobs), attempts, err)
 	}
 }
+
+func TestCampaignChecksLocalSuppressionBeforeQueueIO(t *testing.T) {
+	contacted := false
+	queue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contacted = true
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
+	}))
+	defer queue.Close()
+	publication := testPublication()
+	delivery := &Delivery{ID: randomUUID(), PublicationID: publication.ID, IdempotencyKey: randomUUID(), AvailableAt: time.Now().UTC()}
+	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesDeepDives.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, FrozenAt: time.Now().UTC(), Recipients: []CampaignRecipient{{SubscriberID: randomUUID(), Email: "reader@example.com"}}}
+	checked := false
+	publisher := Publisher{BaseURL: "https://insider.example.com", Mailer: testCampaignMailer(queue.URL), MailerJobAllowed: func(ctx context.Context, key string) (bool, error) { checked = true; return false, nil }}
+	result, err := publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("secret"))
+	if err != nil || !checked || contacted || result.RecipientCount != 0 {
+		t.Fatalf("stopped recipient reached queue: checked=%v contacted=%v result=%#v err=%v", checked, contacted, result, err)
+	}
+}

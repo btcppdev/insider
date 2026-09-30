@@ -15,6 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	MailerJobAllowed(context.Context, string) (bool, error)
 	PendingMailerSuppressions(context.Context, time.Time, int) ([]MailerSuppression, error)
 	FinishMailerSuppression(context.Context, string, time.Time, string) error
 	List(context.Context, bool) ([]*Publication, error)

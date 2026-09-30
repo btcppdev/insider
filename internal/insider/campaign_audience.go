@@ -88,6 +88,9 @@ func (store *MemoryStore) FreezeCampaignAudience(_ context.Context, audience *Ca
 		}
 	}
 	store.campaignAudiences[audience.DeliveryID] = cloneCampaignAudience(audience)
+	for _, recipient := range audience.Recipients {
+		store.queueSubscriberSuppressionsLocked(recipient.SubscriberID, time.Now().UTC())
+	}
 	return cloneCampaignAudience(audience), nil
 }
 

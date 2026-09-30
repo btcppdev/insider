@@ -281,6 +281,9 @@ func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subsc
 	if _, err := tx.Exec(ctx, `UPDATE insider_subscribers SET paused_until=$2,updated_at=$3 WHERE id=$1::uuid`, subscriberID, pausedUntil, now); err != nil {
 		return err
 	}
+	if err := queueSubscriberSuppressionsTx(ctx, tx, subscriberID, now); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
