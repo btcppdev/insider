@@ -31,10 +31,6 @@ type ServerConfig struct {
 	PodcastArtwork           string
 	PublishWebhook           string
 	PublishToken             string
-	CampaignEndpoint         string
-	CampaignToken            string
-	AudienceEndpoint         string
-	AudienceToken            string
 	EditorialTimezone        string
 	TipEndpoint              string
 	TipToken                 string
@@ -157,7 +153,7 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	}
 	config.EditorialTimezone = timezone
 	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
-	server.publisher = &Publisher{BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, CampaignURL: config.CampaignEndpoint, CampaignToken: config.CampaignToken, HTTPClient: server.httpClient}
+	server.publisher = &Publisher{BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, Mailer: &DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain, HTTP: server.httpClient}, HTTPClient: server.httpClient}
 	return server
 }
 
@@ -289,7 +285,11 @@ func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
 			result, err = server.deliverNostr(ctx, publication)
 		} else if delivery.Destination == DestinationEmail {
 			var audience *CampaignAudience
-			audience, err = server.freezeCampaignAudience(ctx, publication, delivery)
+			if server.publisher.Mailer == nil || server.publisher.Mailer.Validate() != nil {
+				err = ErrDestinationNotConfigured
+			} else {
+				audience, err = server.freezeCampaignAudience(ctx, publication, delivery)
+			}
 			if err == nil {
 				payload, marshalErr := json.Marshal(server.publisher.campaignPayload(publication, delivery, audience, server.config.TrackingSecret))
 				err = marshalErr
@@ -811,7 +811,7 @@ func (server *Server) refreshCampaignStats(ctx context.Context, publicationID st
 			(delivery.Status != DeliveryAccepted && delivery.Status != DeliveryPublished) {
 			continue
 		}
-		stats, err := server.publisher.FetchCampaignStats(ctx, delivery.ExternalID)
+		stats, err := server.publisher.FetchCampaignStats(ctx, delivery)
 		if err != nil {
 			server.logger.Printf("refresh campaign %s stats: %v", delivery.ExternalID, err)
 			return

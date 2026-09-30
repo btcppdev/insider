@@ -20,20 +20,21 @@ func TestCampaignAudienceCombinesLocalConsentAndSharedSuppressionThenFreezes(t *
 	resolverCalls := 0
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resolverCalls++
-		if r.Header.Get("Authorization") != "Bearer audience-secret" {
-			t.Errorf("authorization = %q", r.Header.Get("Authorization"))
+		if r.Method != http.MethodPost || r.URL.Path != "/recipient-status" {
+			t.Error("wrong suppression route")
 		}
-		var request audienceResolutionRequest
+		var request struct {
+			Recipient string `json:"recipient"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
+			t.Error(err)
 		}
-		if len(request.Candidates) != 2 {
-			t.Fatalf("local candidates = %#v", request.Candidates)
+		if request.Recipient == first.Email {
+			_, _ = w.Write([]byte(`{"success":true,"code":200,"blocked":false,"reason":""}`))
+		} else {
+			_, _ = w.Write([]byte(`{"success":true,"code":200,"blocked":true,"reason":"complaint"}`))
 		}
-		response := audienceResolutionResponse{Recipients: []CampaignRecipient{{
-			SubscriberID: first.ID, Email: first.Email, SharedContactID: "shared-contact-1",
-		}}}
-		_ = json.NewEncoder(w).Encode(response)
+
 	}))
 	defer resolver.Close()
 
@@ -54,7 +55,7 @@ func TestCampaignAudienceCombinesLocalConsentAndSharedSuppressionThenFreezes(t *
 	if delivery == nil {
 		t.Fatal("email delivery missing")
 	}
-	server := NewServer(ServerConfig{BaseURL: "https://insider.example", AudienceEndpoint: resolver.URL, AudienceToken: "audience-secret"}, store, log.New(io.Discard, "", 0))
+	server := NewServer(ServerConfig{BaseURL: "https://insider.example", MailerEndpoint: resolver.URL, MailerSecret: "mail-secret", MailerFrom: "insider@example.com", MailerDomain: "example.com"}, store, log.New(io.Discard, "", 0))
 	audience, err := server.freezeCampaignAudience(context.Background(), publication, delivery)
 	if err != nil {
 		t.Fatal(err)
@@ -69,17 +70,17 @@ func TestCampaignAudienceCombinesLocalConsentAndSharedSuppressionThenFreezes(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolverCalls != 1 || len(again.Recipients) != 1 || !again.FrozenAt.Equal(audience.FrozenAt) {
+	if resolverCalls != 2 || len(again.Recipients) != 1 || !again.FrozenAt.Equal(audience.FrozenAt) {
 		t.Fatalf("audience changed after freeze: calls=%d audience=%#v", resolverCalls, again)
 	}
 }
 
 func TestSharedSuppressionResolverCannotExpandAudience(t *testing.T) {
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(audienceResolutionResponse{Recipients: []CampaignRecipient{{SubscriberID: "injected", Email: "victim@example.com"}}})
+		_, _ = w.Write([]byte(`{"success":true,"code":200,"recipients":[{"subscriber_id":"injected","email":"victim@example.com"}]}`))
 	}))
 	defer resolver.Close()
-	server := NewServer(ServerConfig{AudienceEndpoint: resolver.URL}, NewMemoryStore(), log.New(io.Discard, "", 0))
+	server := NewServer(ServerConfig{MailerEndpoint: resolver.URL, MailerSecret: "mail-secret", MailerFrom: "insider@example.com", MailerDomain: "example.com"}, NewMemoryStore(), log.New(io.Discard, "", 0))
 	_, err := server.resolveSharedSuppressions(context.Background(), "publication", "delivery", []CampaignRecipient{{SubscriberID: "allowed", Email: "reader@example.com"}})
 	if err == nil {
 		t.Fatal("shared resolver expanded the Insider-authorized audience")

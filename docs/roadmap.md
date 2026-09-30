@@ -57,6 +57,19 @@ at the frozen audience time. Full race tests pass against fresh PostgreSQL datab
 `/private/tmp/insider-frozen-email-race-20260930.log`. This is preparation for the
 remaining direct campaign queue conversion; the campaign relay is still present.
 
+Direct campaign transport checkpoint (September 30): the website no longer calls
+the removed campaign or audience relay. Each frozen recipient has a stable mailer
+job with stored HTML/text, sender, domain and send time. Partial queue failures
+retry the exact jobs. Mailer status lookup batches at 100 jobs, rejects missing or
+duplicate results, and distinguishes queue/provider acceptance from delivery.
+Suppression reads fail closed and cannot expand the locally authorized audience.
+Full command/internal race tests pass against fresh database
+`insider_campaign_direct_20260930`; log
+`/private/tmp/insider-campaign-direct-race-20260930.log`. Durable cancellation and
+unsubscribe propagation for queued jobs, one-click unsubscribe, actual queue
+rehearsal and provider/inbox verification remain open. Earlier relay checkpoints
+above are historical.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |
@@ -71,7 +84,7 @@ Close the remaining provider callback and staging-rehearsal gaps, then stage the
 
 ### What to build next
 
-1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Remove the website campaign transport that still targets the deleted Bitcoin++ relay. Do not revive old parallel commerce or refund migrations.
+1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish durable cancellation and unsubscribe propagation for already queued jobs, plus a connected real-queue rehearsal. Do not revive old parallel commerce or refund migrations.
 2. Exercise publish, test-email, campaign, retry, cancel, and process-restart behavior against staging services; wire provider delivered/bounced/complained callbacks.
 3. Merge and deploy the implemented P0.7 Bunker signing flow, then rehearse schedule, edit-and-resign, cancel, relay retry, and signer-unavailable behavior in staging.
 4. Rehearse the existing shared recurring Stripe and cancel-at-period-end flows from the website; complete verified manual Bitcoin payout recording and merchant/tax accounting for closure refunds.

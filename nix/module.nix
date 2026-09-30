@@ -93,8 +93,6 @@ in
         BTCPP_BASE_URL = cfg.bitcoinPlusPlusURL;
         BTCPP_ARTICLE_PURCHASE_URL = "${cfg.bitcoinPlusPlusURL}/insider/purchase";
         BTCPP_COMMERCE_CHECKOUT_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/checkouts";
-        BTCPP_CAMPAIGN_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/campaigns";
-        BTCPP_AUDIENCE_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/audiences/resolve";
         # MAILER_ENDPOINT, MAILER_SECRET, MAILER_FROM and MAILER_DOMAIN come from environmentFile.
 		BTCPP_PROJECTION_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/subscriber-projections";
         BTCPP_TIP_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/tips";

@@ -98,10 +98,6 @@ BTCPP_COMMERCE_CHECKOUT_ENDPOINT=https://btcpp.dev/api/internal/insider/checkout
 BTCPP_COMMERCE_TOKEN=...
 # Separate inbound secret used by shared commerce when it reports verified settlement.
 INSIDER_COMMERCE_FULFILLMENT_TOKEN=...
-BTCPP_CAMPAIGN_ENDPOINT=https://btcpp.dev/api/internal/insider/campaigns
-BTCPP_CAMPAIGN_TOKEN=...
-BTCPP_AUDIENCE_ENDPOINT=https://btcpp.dev/api/internal/insider/audiences/resolve
-BTCPP_AUDIENCE_TOKEN=...
 MAILER_ENDPOINT=https://mailer.example.com
 MAILER_FROM="Bitcoin++ Insider <insider@example.com>"
 MAILER_DOMAIN=example.com
@@ -145,7 +141,6 @@ Editors can enable a reader-funded release for a member article in Studio. The l
 
 Writers can record a private, versioned preference at `/studio/earnings` to retain their future eligible earnings or direct 100% to OpenSats. This records intent only: the author revenue percentage, accrual ledger, charity verification, and payouts are V2 work. Every future accrual must snapshot the active instruction so later changes are not retroactive. Bitcoin++ remains responsible for verified payees, payout rails, tax documentation, withholding, and reporting; the setting makes no promise about the author's tax treatment or eligibility for a charitable deduction.
 
-`BTCPP_CAMPAIGN_ENDPOINT` is the current independent email path. The target boundary keeps contacts, stream consent, frequency, pauses, and the frozen campaign recipient snapshot in Insider. The shared mailer receives the authorized message and resolved recipients, applies global provider suppression, transports the campaign, and returns durable campaign and aggregate delivery state. Acceptance is never presented as delivery.
 
 Insider creates and verifies recipient-specific opaque article links against its local stream consent, producing a one-hour free-subscriber session only while a stream targeted by that publication remains subscribed. The URL contains no email or person ID, expires after 14 days, and can never grant member access.
 
@@ -172,4 +167,7 @@ is the HTTPS origin without an API path; HTTP is allowed only for loopback tests
 Queue acknowledgement means accepted for delivery, not delivered to the inbox.
 The durable local outbox retries with the same message identity after an ambiguous
 response. The removed Bitcoin++ transactional relay is no longer supported.
-Campaign delivery still needs conversion from its older relay contract.
+Campaigns also use direct mailer jobs and `/job-status` reporting. Recipient
+suppression is checked through `/recipient-status`; the old campaign and audience
+relay settings are removed. Durable cancellation after queue acceptance and
+one-click unsubscribe propagation remain launch blockers.

@@ -90,6 +90,14 @@ func (s DirectMailer) Send(ctx context.Context, m directMailerMessage) (string, 
 	}
 	from, _ := mail.ParseAddress(s.From)
 	job := directMailerJob{JobKey: "insider:" + m.ID, To: to.Address, From: from.Address, FromName: from.Name, Subject: m.Subject, Text: m.Text, HTML: m.HTML, SendAt: time.Now().Unix(), Domain: s.Domain, UnsubscribeURL: m.UnsubscribeURL}
+	return s.sendJob(ctx, job)
+}
+
+// sendJob transmits the previously frozen message without rebuilding its content.
+func (s DirectMailer) sendJob(ctx context.Context, job directMailerJob) (string, error) {
+	if err := s.Validate(); err != nil {
+		return "", err
+	}
 	body, err := json.Marshal(job)
 	if err != nil {
 		return "", err

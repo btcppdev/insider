@@ -77,7 +77,7 @@ func TestMemberPublicationXWebhookIsPublicPreviewOnly(t *testing.T) {
 	var payload []byte
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		payload, _ = io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusOK)
 	}))
 	defer receiver.Close()
 	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", WebhookURL: receiver.URL, HTTPClient: receiver.Client()}
@@ -97,44 +97,41 @@ func TestEmailCampaignUsesStreamsAndNeverLeaksMemberBody(t *testing.T) {
 	publication.EmailSubject = "Subject override"
 	publication.EmailPreview = "Inbox preview"
 	publication.Markdown = strings.Repeat("opening signal ", 20) + "private-finish-marker"
-	var request campaignRequest
-	var authorization, idempotency string
+	var request directMailerJob
+
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorization = r.Header.Get("Authorization")
-		idempotency = r.Header.Get("Idempotency-Key")
+		assertDirectMailerAuth(t, r, "mail-secret")
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Fatal(err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte("{\"campaign_id\":\"campaign-42\",\"status\":\"accepted\",\"accepted_recipient_count\":1}"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer receiver.Close()
 	delivery := &Delivery{
 		ID: "20000000-0000-4000-8000-000000000001", PublicationID: publication.ID, Destination: DestinationEmail,
 		IdempotencyKey: "publication:" + publication.ID + ":email", AvailableAt: time.Now().UTC(),
 	}
-	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", CampaignURL: receiver.URL, CampaignToken: "service-token", HTTPClient: receiver.Client()}
+	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", Mailer: testCampaignMailer(receiver.URL), HTTPClient: receiver.Client()}
 	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: append([]string(nil), publication.EmailStreams...), DeliveryMode: DeliveryAsPublished, Recipients: []CampaignRecipient{{SubscriberID: "30000000-0000-4000-8000-000000000001", Email: "reader@example.com"}}, FrozenAt: time.Now().UTC()}
 	result, err := publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("link-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.ExternalID != "campaign-42" || result.RecipientCount != 1 {
+	if result.ExternalID != "insider-campaign:"+delivery.ID || result.RecipientCount != 1 {
 		t.Fatalf("unexpected campaign result: %#v", result)
 	}
-	if authorization != "Bearer service-token" || idempotency != delivery.IdempotencyKey || request.IdempotencyKey != delivery.IdempotencyKey {
-		t.Fatalf("campaign authentication/idempotency missing: %q %q %#v", authorization, idempotency, request)
+	if strings.Contains(request.Text, "private-finish-marker") || !strings.Contains(request.Text, "Continue reading as an Insider member") {
+		t.Fatalf("member campaign leaked its full body: %q", request.Text)
 	}
-	if strings.Contains(request.BodyMarkdown, "private-finish-marker") || !strings.Contains(request.BodyMarkdown, "Continue reading as an Insider member") {
-		t.Fatalf("member campaign leaked its full body: %q", request.BodyMarkdown)
+	if request.Subject != publication.EmailSubject || !strings.Contains(request.HTML, publication.EmailPreview) {
+		t.Fatalf("metadata changed: %#v", request)
 	}
-	if strings.Join(request.Streams, ",") != strings.Join(publication.EmailStreams, ",") || request.Subject != publication.EmailSubject || request.PreviewText != publication.EmailPreview {
-		t.Fatalf("campaign targeting or metadata changed: %#v", request)
+	if !strings.Contains(request.Text, "/preferences/") || !strings.Contains(request.HTML, "/o/") || !strings.Contains(request.HTML, "Continue reading as an Insider member") {
+		t.Fatalf("recipient links missing: %#v", request)
 	}
-	if len(request.Recipients) != 1 || !strings.Contains(request.Recipients[0].PreferencesURL, "/preferences/") || !strings.Contains(request.Recipients[0].OpenTrackingURL, "/o/") {
-		t.Fatalf("frozen recipient links missing: %#v", request.Recipients)
-	}
+
 }
 
 func TestSubscriberEmailCampaignMayContainSubscriberBody(t *testing.T) {
@@ -142,45 +139,24 @@ func TestSubscriberEmailCampaignMayContainSubscriberBody(t *testing.T) {
 	publication.Access = AccessSubscribers
 	publication.EmailStreams = []string{SeriesPodcasts.NewsletterStream()}
 	publication.Markdown += "\n\n" + EditorPreviewBreak + "\n\nsubscriber-finish-marker"
-	var request campaignRequest
+	var request directMailerJob
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&request)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("{\"campaign_id\":\"campaign-43\",\"status\":\"accepted\",\"accepted_recipient_count\":1}"))
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer receiver.Close()
-	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", CampaignURL: receiver.URL, HTTPClient: receiver.Client()}
+	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", Mailer: testCampaignMailer(receiver.URL), HTTPClient: receiver.Client()}
 	delivery := &Delivery{ID: "20000000-0000-4000-8000-000000000002", PublicationID: publication.ID, Destination: DestinationEmail, IdempotencyKey: "email-key", AvailableAt: time.Now().UTC()}
 	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: append([]string(nil), publication.EmailStreams...), DeliveryMode: DeliveryAsPublished, Recipients: []CampaignRecipient{{SubscriberID: "30000000-0000-4000-8000-000000000002", Email: "reader@example.com"}}, FrozenAt: time.Now().UTC()}
 	if _, err := publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("link-secret")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(request.BodyMarkdown, "subscriber-finish-marker") {
+	if !strings.Contains(request.Text, "subscriber-finish-marker") {
 		t.Fatal("subscriber email unexpectedly received only a public preview")
 	}
-	if strings.Contains(request.BodyMarkdown, EditorPreviewBreak) {
+	if strings.Contains(request.Text, EditorPreviewBreak) {
 		t.Fatal("editor-only preview marker leaked into subscriber email")
-	}
-}
-
-func TestFetchCampaignStatsUsesAuthenticatedCampaignResource(t *testing.T) {
-	var gotPath, gotAuthorization string
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath, gotAuthorization = r.URL.Path, r.Header.Get("Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("{\"status\":\"queued\",\"accepted_recipient_count\":42,\"scheduled_count\":41,\"delivered_count\":39,\"bounced_count\":2,\"complained_count\":1,\"estimated_unique_opens\":20,\"estimated_total_opens\":27}"))
-	}))
-	defer receiver.Close()
-	publisher := Publisher{CampaignURL: receiver.URL + "/api/internal/insider/campaigns", CampaignToken: "stats-token", HTTPClient: receiver.Client()}
-	stats, err := publisher.FetchCampaignStats(context.Background(), "campaign-42")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gotPath != "/api/internal/insider/campaigns/campaign-42" || gotAuthorization != "Bearer stats-token" {
-		t.Fatalf("campaign stats request = %q, %q", gotPath, gotAuthorization)
-	}
-	if stats.RecipientCount != 42 || stats.DeliveredCount != 39 || stats.EstimatedUniqueOpen != 20 {
-		t.Fatalf("campaign stats did not decode: %#v", stats)
 	}
 }
 
@@ -346,15 +322,15 @@ func TestCampaignRetryUsesFrozenBodyAndRecipientLinks(t *testing.T) {
 	publication.Access = AccessSubscribers
 	delivery := &Delivery{ID: randomUUID(), PublicationID: publication.ID, Destination: DestinationEmail, IdempotencyKey: randomUUID(), AvailableAt: time.Now().UTC()}
 	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesPodcasts.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, Recipients: []CampaignRecipient{{SubscriberID: randomUUID(), Email: "reader@example.com"}}, FrozenAt: time.Now().UTC()}
-	var received campaignRequest
+	var received directMailerJob
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
 			t.Error(err)
 		}
-		_, _ = w.Write([]byte(`{"campaign_id":"frozen","accepted_recipient_count":1}`))
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer endpoint.Close()
-	publisher := Publisher{BaseURL: "https://insider.example.com", CampaignURL: endpoint.URL}
+	publisher := Publisher{BaseURL: "https://insider.example.com", Mailer: testCampaignMailer(endpoint.URL)}
 	original := publisher.campaignPayload(publication, delivery, audience, []byte("original-secret"))
 	var err error
 	delivery.Payload, err = json.Marshal(original)
@@ -369,8 +345,50 @@ func TestCampaignRetryUsesFrozenBodyAndRecipientLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(received)
-	want, _ := json.Marshal(original)
+	want, _ := json.Marshal(original.Jobs[0])
 	if string(got) != string(want) {
 		t.Fatalf("retry changed frozen request: got %s want %s", got, want)
+	}
+}
+
+func testCampaignMailer(endpoint string) *DirectMailer {
+	return &DirectMailer{Endpoint: endpoint, Secret: "mail-secret", From: "Insider <insider@example.com>", Domain: "example.com"}
+}
+
+func TestCampaignPartialQueueFailureRetriesIdenticalMessages(t *testing.T) {
+	jobs := map[string]string{}
+	attempts := 0
+	queue := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertDirectMailerAuth(t, r, "mail-secret")
+		var job directMailerJob
+		if err := json.NewDecoder(r.Body).Decode(&job); err != nil {
+			t.Error(err)
+		}
+		raw, _ := json.Marshal(job)
+		if old, ok := jobs[job.JobKey]; ok && old != string(raw) {
+			t.Error("changed retry payload")
+		}
+		jobs[job.JobKey] = string(raw)
+		attempts++
+		if attempts == 2 {
+			http.Error(w, "ambiguous acceptance", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
+	}))
+	defer queue.Close()
+	publication := testPublication()
+	delivery := &Delivery{ID: randomUUID(), PublicationID: publication.ID, IdempotencyKey: randomUUID(), AvailableAt: time.Now().UTC()}
+	audience := &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesDeepDives.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, FrozenAt: time.Now().UTC(), Recipients: []CampaignRecipient{{SubscriberID: randomUUID(), Email: "a@example.com"}, {SubscriberID: randomUUID(), Email: "b@example.com"}}}
+	publisher := Publisher{BaseURL: "https://insider.example.com", Mailer: testCampaignMailer(queue.URL)}
+	payload := publisher.campaignPayload(publication, delivery, audience, []byte("secret"))
+	delivery.Payload, _ = json.Marshal(payload)
+	if _, err := publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("secret")); err == nil {
+		t.Fatal("partial acceptance was marked complete")
+	}
+	publication.Markdown = "edited"
+	result, err := publisher.DeliverCampaign(context.Background(), publication, delivery, audience, []byte("secret"))
+	if err != nil || result.RecipientCount != 2 || len(jobs) != 2 || attempts != 4 {
+		t.Fatalf("result %#v jobs %d attempts %d err %v", result, len(jobs), attempts, err)
 	}
 }

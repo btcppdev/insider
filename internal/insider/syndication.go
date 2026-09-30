@@ -11,9 +11,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"path"
 	"strings"
@@ -59,12 +61,11 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 }
 
 type Publisher struct {
-	BaseURL       string
-	WebhookURL    string
-	WebhookToken  string
-	CampaignURL   string
-	CampaignToken string
-	HTTPClient    *http.Client
+	BaseURL      string
+	WebhookURL   string
+	WebhookToken string
+	Mailer       *DirectMailer
+	HTTPClient   *http.Client
 }
 
 var ErrDestinationNotConfigured = errors.New("destination is not configured")
@@ -76,6 +77,7 @@ type DeliveryResult struct {
 }
 
 type campaignRequest struct {
+	Jobs             []directMailerJob          `json:"jobs"`
 	PublicationID    string                     `json:"publication_id"`
 	IdempotencyKey   string                     `json:"idempotency_key"`
 	Series           string                     `json:"series"`
@@ -101,12 +103,6 @@ type campaignRecipientRequest struct {
 	OpenTrackingURL string `json:"open_tracking_url"`
 }
 
-type campaignResponse struct {
-	CampaignID     string `json:"campaign_id"`
-	Status         string `json:"status"`
-	RecipientCount int    `json:"accepted_recipient_count"`
-}
-
 type CampaignStats struct {
 	Status              string `json:"status"`
 	RecipientCount      int    `json:"accepted_recipient_count"`
@@ -122,7 +118,7 @@ type CampaignStats struct {
 
 func (publisher *Publisher) ConfiguredDestinations() []Destination {
 	var configured []Destination
-	if strings.TrimSpace(publisher.CampaignURL) != "" {
+	if publisher.Mailer != nil && publisher.Mailer.Validate() == nil {
 		configured = append(configured, DestinationEmail)
 	}
 	if strings.TrimSpace(publisher.WebhookURL) != "" {
@@ -158,41 +154,9 @@ func (publisher *Publisher) DeliverCampaign(ctx context.Context, publication *Pu
 	return publisher.deliverCampaign(ctx, publication, delivery, audience, secret)
 }
 
-func (publisher *Publisher) FetchCampaignStats(ctx context.Context, campaignID string) (CampaignStats, error) {
-	if strings.TrimSpace(publisher.CampaignURL) == "" {
-		return CampaignStats{}, fmt.Errorf("%w: email campaign endpoint", ErrDestinationNotConfigured)
-	}
-	endpoint := strings.TrimRight(publisher.CampaignURL, "/") + "/" + url.PathEscape(strings.TrimSpace(campaignID))
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return CampaignStats{}, err
-	}
-	request.Header.Set("Accept", "application/json")
-	if strings.TrimSpace(publisher.CampaignToken) != "" {
-		request.Header.Set("Authorization", "Bearer "+publisher.CampaignToken)
-	}
-	client := publisher.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return CampaignStats{}, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return CampaignStats{}, fmt.Errorf("campaign stats returned %s", response.Status)
-	}
-	var stats CampaignStats
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&stats); err != nil {
-		return CampaignStats{}, fmt.Errorf("decode campaign stats: %w", err)
-	}
-	return stats, nil
-}
-
 func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Publication, delivery *Delivery, audience *CampaignAudience, secret []byte) (DeliveryResult, error) {
-	if strings.TrimSpace(publisher.CampaignURL) == "" {
-		return DeliveryResult{}, fmt.Errorf("%w: email campaign endpoint", ErrDestinationNotConfigured)
+	if publisher.Mailer == nil || publisher.Mailer.Validate() != nil {
+		return DeliveryResult{}, fmt.Errorf("%w: direct mailer", ErrDestinationNotConfigured)
 	}
 	var payload campaignRequest
 	if validEmailPayload(delivery.Payload) {
@@ -206,17 +170,15 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 	if !validEmailPayload(delivery.Payload) {
 		payload = publisher.campaignPayload(publication, delivery, audience, secret)
 	}
-	var response campaignResponse
-	if err := publisher.postJSON(ctx, publisher.CampaignURL, publisher.CampaignToken, delivery.IdempotencyKey, payload, &response); err != nil {
-		return DeliveryResult{}, err
+	if len(payload.Jobs) != len(payload.Recipients) {
+		return DeliveryResult{}, errors.New("campaign has no frozen mailer jobs")
 	}
-	if strings.TrimSpace(response.CampaignID) == "" {
-		return DeliveryResult{}, errors.New("campaign endpoint accepted the request without a campaign ID")
+	for _, job := range payload.Jobs {
+		if _, err := publisher.Mailer.sendJob(ctx, job); err != nil {
+			return DeliveryResult{}, err
+		}
 	}
-	if response.RecipientCount != len(payload.Recipients) {
-		return DeliveryResult{}, fmt.Errorf("campaign endpoint accepted %d recipients from a frozen audience of %d", response.RecipientCount, len(payload.Recipients))
-	}
-	return DeliveryResult{ExternalID: response.CampaignID, RecipientCount: response.RecipientCount}, nil
+	return DeliveryResult{ExternalID: "insider-campaign:" + delivery.ID, RecipientCount: len(payload.Jobs)}, nil
 }
 
 func (publisher *Publisher) campaignPayload(publication *Publication, delivery *Delivery, audience *CampaignAudience, secret []byte) campaignRequest {
@@ -258,6 +220,17 @@ func (publisher *Publisher) campaignPayload(publication *Publication, delivery *
 			PreferencesURL:  strings.TrimRight(publisher.BaseURL, "/") + "/preferences/" + url.PathEscape(preferenceToken),
 			OpenTrackingURL: strings.TrimRight(publisher.BaseURL, "/") + "/o/" + OpenTrackingToken(secret, publication.ID, recipient.SubscriberID) + ".gif",
 		})
+	}
+	if publisher.Mailer != nil {
+		from, _ := mail.ParseAddress(publisher.Mailer.From)
+		if from != nil {
+			for _, recipient := range payload.Recipients {
+				body := strings.ReplaceAll(payload.BodyMarkdown, payload.CanonicalURL, recipient.ArticleURL)
+				text := payload.Subject + "\n\n" + body + "\n\nManage your subscription: " + recipient.PreferencesURL
+				rendered := "<!doctype html><html><body><div style=\"display:none;max-height:0;overflow:hidden\">" + html.EscapeString(payload.PreviewText) + "</div><h1>" + html.EscapeString(payload.Subject) + "</h1>" + string(RenderMarkdown(body)) + "<p><a href=\"" + html.EscapeString(recipient.ArticleURL) + "\">Read on Bitcoin++ Insider</a></p><p>You received this from Bitcoin++ Insider. <a href=\"" + html.EscapeString(recipient.PreferencesURL) + "\">Manage subscription</a>.</p><img alt=\"\" width=\"1\" height=\"1\" src=\"" + html.EscapeString(recipient.OpenTrackingURL) + "\"></body></html>"
+				payload.Jobs = append(payload.Jobs, directMailerJob{JobKey: "insider:campaign:" + delivery.ID + ":" + recipient.SubscriberID, To: recipient.Email, From: from.Address, FromName: from.Name, Domain: publisher.Mailer.Domain, Subject: payload.Subject, Text: text, HTML: rendered, SendAt: payload.SendAt.Unix()})
+			}
+		}
 	}
 	return payload
 }
