@@ -112,6 +112,25 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if _, err := store.EnqueueTransactionalEmail(ctx, transactional); err != nil {
 		t.Fatal(err)
 	}
+	// Exercise erasure of an already accepted transactional message too.
+	preclaims, err := store.ClaimTransactionalEmails(ctx, "pre-deletion-worker", now.Add(time.Second), time.Minute, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var acceptedClaim *TransactionalEmailJob
+	for _, job := range preclaims {
+		if job.Message.IdempotencyKey == transactional.Message.IdempotencyKey {
+			acceptedClaim = job
+			job.State = transactionalEmailSent
+			job.AcceptedAt = &now
+			if err := store.UpdateTransactionalEmail(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if acceptedClaim == nil {
+		t.Fatal("receipt was not claimed before deletion")
+	}
 	stale := clonePublication(publication)
 	if err := store.BeginAccountDeletion(ctx, person, "wrong-event", now); err == nil {
 		t.Fatal("mismatched deletion event accepted")
@@ -242,6 +261,35 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	for _, job := range claimed {
 		if job.Message.PersonID == person {
 			t.Fatal("deleted recipient mail was claimable")
+		}
+	}
+	for _, key := range []string{transactional.Message.IdempotencyKey, anonymousConfirmation.Message.IdempotencyKey} {
+		var stored *TransactionalEmailJob
+		switch target := store.(type) {
+		case *MemoryStore:
+			target.mu.RLock()
+			stored = cloneTransactionalEmail(target.transactionalEmails[key])
+			target.mu.RUnlock()
+		case *PostgresStore:
+			stored, err = scanTransactionalEmail(target.pool.QueryRow(ctx, transactionalEmailSelect+` WHERE idempotency_key=$1`, key))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if stored == nil || stored.ErasedAt == nil || stored.State != transactionalEmailErased || stored.Message.Recipient.Email != "" || stored.Message.Subject != "" || stored.Message.Text != "" || stored.Message.HTML != "" || stored.LastError != "" || stored.LeaseUntil != nil || stored.LeasedBy != "" {
+			t.Fatalf("local content or active lease remains: %#v", stored)
+		}
+		if stored.Message.IdempotencyKey != key {
+			t.Fatal("deduplication identity lost")
+		}
+	}
+	acceptedClaim.State = transactionalEmailSent
+	if err := store.UpdateTransactionalEmail(ctx, acceptedClaim); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale worker rewrote erased mail: %v", err)
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		if _, err := pg.pool.Exec(ctx, `UPDATE insider_transactional_email_outbox SET text_body='restored private content' WHERE idempotency_key=$1`, transactional.Message.IdempotencyKey); err == nil {
+			t.Fatal("database allowed erased message resurrection")
 		}
 	}
 	for _, request := range requests {

@@ -14,9 +14,11 @@ const (
 	transactionalEmailPending    = "pending"
 	transactionalEmailProcessing = "processing"
 	transactionalEmailSent       = "sent"
+	transactionalEmailErased     = "erased"
 )
 
 type TransactionalEmailJob struct {
+	ErasedAt    *time.Time
 	ID          string
 	Message     transactionalEmailRequest
 	State       string
@@ -226,7 +228,7 @@ func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker
 		FROM candidates WHERE job.id=candidates.id
 		RETURNING job.id::text,job.idempotency_key,job.kind,job.recipient_email::text,job.subject,
 			job.text_body,job.html_body,job.state,job.attempts,job.available_at,job.lease_until,
-			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at,job.person_id,job.subscriber_id
+			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at,job.person_id,job.subscriber_id,job.erased_at
 	) SELECT * FROM claimed ORDER BY created_at,id`, now.UTC(), maximum, now.UTC().Add(lease), worker)
 	if err != nil {
 		return nil, err
@@ -262,7 +264,7 @@ func (store *PostgresStore) UpdateTransactionalEmail(ctx context.Context, update
 }
 
 const transactionalEmailSelect = `SELECT id::text,idempotency_key,kind,recipient_email::text,subject,
-	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at,person_id,subscriber_id
+	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at,person_id,subscriber_id,erased_at
 	FROM insider_transactional_email_outbox`
 
 func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
@@ -270,7 +272,7 @@ func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
 	job.Message.SchemaVersion = 1
 	err := row.Scan(&job.ID, &job.Message.IdempotencyKey, &job.Message.Kind, &job.Message.Recipient.Email,
 		&job.Message.Subject, &job.Message.Text, &job.Message.HTML, &job.State, &job.Attempts,
-		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt, &job.Message.PersonID, &job.Message.SubscriberID)
+		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt, &job.Message.PersonID, &job.Message.SubscriberID, &job.ErasedAt)
 	return job, err
 }
 

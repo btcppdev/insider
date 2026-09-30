@@ -47,6 +47,19 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	for _, job := range store.transactionalEmails {
 		linked := store.subscribers[job.Message.SubscriberID]
 		if job.Message.PersonID == personID || (linked != nil && linked.PersonID == personID) {
+			if job.ErasedAt == nil {
+				stamp := now.UTC()
+				job.ErasedAt = &stamp
+				job.State = transactionalEmailErased
+				job.LeaseUntil = nil
+				job.LeasedBy = ""
+				job.LastError = ""
+				job.Message.Recipient.Email = ""
+				job.Message.Subject = ""
+				job.Message.Text = ""
+				job.Message.HTML = ""
+				job.UpdatedAt = stamp
+			}
 			key := "insider:" + job.Message.IdempotencyKey
 			if store.mailerErasures[key] == nil {
 				store.mailerErasures[key] = &MailerErasure{JobKey: key, AvailableAt: now}
@@ -126,6 +139,11 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	_, err = tx.Exec(ctx, `WITH marked AS (
  INSERT INTO insider_mailer_erasures(job_key) SELECT 'insider:'||idempotency_key FROM insider_transactional_email_outbox WHERE person_id=$1 OR subscriber_id IN (SELECT id::text FROM insider_subscribers WHERE person_id=$1) ON CONFLICT(job_key) DO NOTHING)
  INSERT INTO insider_mailer_suppressions(job_key) SELECT 'insider:'||idempotency_key FROM insider_transactional_email_outbox WHERE person_id=$1 OR subscriber_id IN (SELECT id::text FROM insider_subscribers WHERE person_id=$1) ON CONFLICT(job_key) DO NOTHING`, personID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE insider_transactional_email_outbox SET recipient_email='',subject='',text_body='',html_body='',state='erased',erased_at=$2,lease_until=NULL,leased_by='',last_error='',updated_at=$2
+ WHERE erased_at IS NULL AND (person_id=$1 OR subscriber_id IN (SELECT id::text FROM insider_subscribers WHERE person_id=$1))`, personID, now.UTC())
 	if err != nil {
 		return err
 	}

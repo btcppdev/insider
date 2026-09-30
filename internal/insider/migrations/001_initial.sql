@@ -682,16 +682,20 @@ CREATE TABLE insider_transactional_email_outbox (
     'insider.subscription_confirmation','insider.editorial_test','insider.receipt','insider.receipt_adjustment'
   )),
   recipient_email citext NOT NULL,
-  subject text NOT NULL CHECK (length(subject) BETWEEN 1 AND 200),
-  text_body text NOT NULL CHECK (octet_length(text_body) BETWEEN 1 AND 1048576),
-  html_body text NOT NULL CHECK (octet_length(html_body) BETWEEN 1 AND 1048576),
-  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','processing','sent')),
+  subject text NOT NULL CHECK (length(subject) <= 200),
+  text_body text NOT NULL CHECK (octet_length(text_body) <= 1048576),
+  html_body text NOT NULL CHECK (octet_length(html_body) <= 1048576),
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','processing','sent','erased')),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   available_at timestamptz NOT NULL DEFAULT now(),
   lease_until timestamptz,
   leased_by text NOT NULL DEFAULT '',
   last_error text NOT NULL DEFAULT '',
   accepted_at timestamptz,
+  erased_at timestamptz,
+  CHECK ((erased_at IS NULL AND state<>'erased' AND recipient_email<>'' AND subject<>'' AND text_body<>'' AND html_body<>'') OR
+    (erased_at IS NOT NULL AND state='erased' AND recipient_email='' AND subject='' AND text_body='' AND html_body='' AND last_error='')),
+
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (
@@ -707,7 +711,17 @@ CREATE INDEX insider_transactional_email_claim_idx
 
 CREATE FUNCTION insider_guard_transactional_email_mutation() RETURNS trigger AS $$
 BEGIN
-  IF TG_OP = 'UPDATE' AND OLD.state <> 'sent' AND
+  IF TG_OP='UPDATE' AND OLD.erased_at IS NULL AND NEW.erased_at IS NOT NULL AND NEW.state='erased' AND
+    OLD.id=NEW.id AND OLD.idempotency_key=NEW.idempotency_key AND OLD.kind=NEW.kind AND
+    OLD.person_id=NEW.person_id AND OLD.subscriber_id=NEW.subscriber_id AND
+    OLD.created_at=NEW.created_at AND OLD.attempts=NEW.attempts AND
+    OLD.accepted_at IS NOT DISTINCT FROM NEW.accepted_at AND
+    NEW.recipient_email='' AND NEW.subject='' AND NEW.text_body='' AND NEW.html_body='' AND NEW.last_error='' AND
+    NEW.lease_until IS NULL AND NEW.leased_by='' AND EXISTS(
+      SELECT 1 FROM insider_account_deletions d WHERE d.person_id=OLD.person_id OR EXISTS(
+        SELECT 1 FROM insider_subscribers s WHERE s.id::text=OLD.subscriber_id AND s.person_id=d.person_id)
+    ) THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND OLD.erased_at IS NULL AND NEW.erased_at IS NULL AND OLD.state <> 'sent' AND
     OLD.id = NEW.id AND OLD.idempotency_key = NEW.idempotency_key AND OLD.kind = NEW.kind AND
     OLD.subscriber_id = NEW.subscriber_id AND OLD.person_id = NEW.person_id AND OLD.recipient_email = NEW.recipient_email AND OLD.subject = NEW.subject AND
     OLD.text_body = NEW.text_body AND OLD.html_body = NEW.html_body AND

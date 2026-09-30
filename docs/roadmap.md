@@ -189,6 +189,18 @@ the full suite was corrected before this passing run. Local contact/outbox erasu
 late-commerce handling and the authenticated deletion receiver/completion response
 remain unfinished. Local databases require the current unshipped initial schema.
 
+Local transactional outbox erasure checkpoint (September 30): account deletion
+now clears recipient, subject, text, HTML, lease and retry-error fields from owned
+transactional jobs while preserving deduplication/ownership and acceptance facts.
+A guarded one-way `erased` transition requires a matching deletion record. Pending
+and already accepted jobs are covered; stale workers and direct SQL resurrection
+are rejected. Full race tests with fresh PostgreSQL and the actual mailer pass;
+log `/private/tmp/insider-local-outbox-erasure-race-20260930.log`. This is logical
+active-table erasure, not filesystem/WAL or backup erasure. Local subscriber/contact
+records, frozen newsletter recipient/message snapshots, session payload removal,
+late-commerce handling and final receiver acknowledgement remain incomplete.
+The unshipped initial schema includes the erased outbox state.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |
