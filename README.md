@@ -195,7 +195,7 @@ using Insider's memory store and real HTTP adapters. It drops the first job and
 suppression acknowledgements, restarts the queue, replays the original message,
 and checks there is exactly one canceled queue row. It then begins account deletion,
 drops an erasure acknowledgement, restarts again and verifies that replay cannot
-restore the erased newsletter content. It also verifies campaign
+restore the erased newsletter or account-owned receipt content. It also verifies campaign
 status aggregation and the one-click unsubscribe route. It never starts provider
 delivery. PostgreSQL persistence has separate integration tests; real inbox
 arrival, provider feedback and DKIM/header coverage require a provider rehearsal.

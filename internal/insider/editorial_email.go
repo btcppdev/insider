@@ -40,7 +40,7 @@ func (server *Server) sendEmailTest(w http.ResponseWriter, r *http.Request) {
 		subject = publication.Title
 	}
 	requestBody := transactionalEmailRequest{
-		SchemaVersion: 1, Kind: "insider.editorial_test",
+		PersonID: user.PersonID, SchemaVersion: 1, Kind: "insider.editorial_test",
 		IdempotencyKey: "insider-editorial-test:" + publication.ID + ":" + strings.TrimSpace(r.FormValue("request_id")),
 		Subject:        "[TEST] " + subject,
 		Text: "TEST EMAIL — only you received this copy.\n\n" + WithoutEditorPreviewBreak(publication.Markdown) +

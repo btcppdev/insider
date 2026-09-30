@@ -229,6 +229,13 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	if _, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, person); err != nil {
 		t.Fatal(err)
 	}
+	receipt := testTransactionalMessage("connected-receipt:" + person)
+	receipt.PersonID = person
+	receipt.Recipient.Email = normalizeEmail(receipt.Recipient.Email)
+	if err := server.enqueueTransactionalEmail(ctx, receipt); err != nil {
+		t.Fatal(err)
+	}
+	server.processTransactionalEmails(ctx, 100)
 	if err := store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +249,9 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	upstream.Store(address)
 	defer stop()
 	store.mu.Lock()
-	store.mailerErasures[key].AvailableAt = time.Now().Add(-time.Second)
+	for _, job := range store.mailerErasures {
+		job.AvailableAt = time.Now().Add(-time.Second)
+	}
 	store.mu.Unlock()
 	server.processMailerErasures(ctx, 100)
 	erasePending, err = store.PendingMailerErasures(ctx, time.Now().Add(time.Hour), 100)
@@ -252,13 +261,16 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	if _, err = server.publisher.Mailer.sendJob(ctx, manifest.Jobs[0]); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = server.publisher.Mailer.Send(ctx, directMailerMessage{ID: receipt.IdempotencyKey, To: receipt.Recipient.Email, Subject: receipt.Subject, Text: receipt.Text, HTML: receipt.HTML}); err != nil {
+		t.Fatal(err)
+	}
 	raw, err = exec.Command(binary, "-db", sqlite, "-inspect").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines = strings.Split(strings.TrimSpace(string(raw)), "\n")
 	raw = []byte(lines[len(lines)-1])
-	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 1 || counts.Content != 0 || counts.Erased != 1 {
+	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 2 || counts.Content != 0 || counts.Erased != 2 {
 		t.Fatalf("deleted message content remained or replay restored it: %s %v", raw, err)
 	}
 

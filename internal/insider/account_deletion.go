@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var ErrAccountDeleted = errors.New("account is deleted")
+
 // BeginAccountDeletion retains a durable pending event and redacts public profile
 // presentation. It deliberately does not acknowledge completed account erasure.
 func validAccountDeletionIdentity(personID, eventID string) bool {
@@ -42,6 +44,17 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	if _, ok := store.accountDeletions[personID]; !ok {
 		store.accountDeletions[personID] = now.UTC()
 	}
+	for _, job := range store.transactionalEmails {
+		if job.Message.PersonID == personID {
+			key := "insider:" + job.Message.IdempotencyKey
+			if store.mailerErasures[key] == nil {
+				store.mailerErasures[key] = &MailerErasure{JobKey: key, AvailableAt: now}
+			}
+			if store.mailerSuppressions[key] == nil {
+				store.mailerSuppressions[key] = &MailerSuppression{JobKey: key, AvailableAt: now}
+			}
+		}
+	}
 	for _, subscriber := range store.subscribers {
 		if subscriber.PersonID == personID {
 			store.queueSubscriberSuppressionsLocked(subscriber.ID, now)
@@ -66,6 +79,9 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, personID); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO insider_account_deletions(person_id,event_id,requested_at) VALUES($1,$2,$3) ON CONFLICT(person_id) DO NOTHING`, personID, eventID, now.UTC())
 	if err != nil {
 		return err
@@ -105,6 +121,12 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 		if err = queueSubscriberSuppressionsTx(ctx, tx, id, now); err != nil {
 			return err
 		}
+	}
+	_, err = tx.Exec(ctx, `WITH marked AS (
+ INSERT INTO insider_mailer_erasures(job_key) SELECT 'insider:'||idempotency_key FROM insider_transactional_email_outbox WHERE person_id=$1 ON CONFLICT(job_key) DO NOTHING)
+ INSERT INTO insider_mailer_suppressions(job_key) SELECT 'insider:'||idempotency_key FROM insider_transactional_email_outbox WHERE person_id=$1 ON CONFLICT(job_key) DO NOTHING`, personID)
+	if err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

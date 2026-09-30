@@ -432,7 +432,7 @@ func (server *Server) saveAndSendReceipt(request *http.Request, payload openAcce
 		html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName), html.EscapeString(receipt.Description), html.EscapeString(FormatUSD(receipt.AmountCents)),
 		html.EscapeString(FormatUSD(receipt.TaxCents)), html.EscapeString(provider), html.EscapeString(receipt.PaidAt.Format("January 2, 2006")))
 	email := transactionalEmailRequest{
-		SchemaVersion: 1, Kind: "insider.receipt", IdempotencyKey: "insider-receipt:" + receipt.SourceReference,
+		PersonID: receipt.PersonID, SchemaVersion: 1, Kind: "insider.receipt", IdempotencyKey: "insider-receipt:" + receipt.SourceReference,
 		Subject: "Your Bitcoin++ Insider receipt · " + receipt.ReceiptNumber,
 		Text:    receiptText(receipt), HTML: htmlBody,
 	}
@@ -473,7 +473,7 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 		html.EscapeString(FormatUSD(adjustment.AmountCents)), bitcoinHTML, html.EscapeString(reason), html.EscapeString(adjustment.AdjustedAt.Format("January 2, 2006")),
 		html.EscapeString(FormatUSD(receipt.NetPaidCents())))
 	email := transactionalEmailRequest{
-		SchemaVersion: 1, Kind: "insider.receipt_adjustment", IdempotencyKey: "insider-receipt-adjustment:" + adjustment.SourceReference,
+		PersonID: receipt.PersonID, SchemaVersion: 1, Kind: "insider.receipt_adjustment", IdempotencyKey: "insider-receipt-adjustment:" + adjustment.SourceReference,
 		Subject: "Bitcoin++ Insider receipt adjustment · " + adjustment.AdjustmentNumber,
 		Text:    textBody, HTML: htmlBody,
 	}

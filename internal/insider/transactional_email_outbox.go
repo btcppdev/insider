@@ -58,7 +58,7 @@ func validTransactionalEmailKind(kind string) bool {
 
 func sameTransactionalEmail(left, right *TransactionalEmailJob) bool {
 	return left != nil && right != nil && left.Message.SchemaVersion == right.Message.SchemaVersion &&
-		left.Message.Kind == right.Message.Kind && left.Message.IdempotencyKey == right.Message.IdempotencyKey &&
+		left.Message.PersonID == right.Message.PersonID && left.Message.Kind == right.Message.Kind && left.Message.IdempotencyKey == right.Message.IdempotencyKey &&
 		left.Message.Recipient.Email == right.Message.Recipient.Email && left.Message.Subject == right.Message.Subject &&
 		left.Message.Text == right.Message.Text && left.Message.HTML == right.Message.HTML
 }
@@ -77,6 +77,9 @@ func (store *MemoryStore) EnqueueTransactionalEmail(_ context.Context, job *Tran
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if _, deleted := store.accountDeletions[job.Message.PersonID]; deleted {
+		return false, ErrAccountDeleted
+	}
 	if existing := store.transactionalEmails[job.Message.IdempotencyKey]; existing != nil {
 		if !sameTransactionalEmail(existing, job) {
 			return false, ErrOpenAccessConflict
@@ -101,6 +104,9 @@ func (store *MemoryStore) ClaimTransactionalEmails(_ context.Context, worker str
 	defer store.mu.Unlock()
 	candidates := make([]*TransactionalEmailJob, 0)
 	for _, job := range store.transactionalEmails {
+		if store.mailerErasures["insider:"+job.Message.IdempotencyKey] != nil {
+			continue
+		}
 		claimable := job.State == transactionalEmailPending || job.State == transactionalEmailProcessing && (job.LeaseUntil == nil || !job.LeaseUntil.After(now))
 		if claimable && !job.AvailableAt.After(now) {
 			candidates = append(candidates, job)
@@ -144,15 +150,32 @@ func (store *PostgresStore) EnqueueTransactionalEmail(ctx context.Context, job *
 	if err := job.Validate(); err != nil {
 		return false, err
 	}
-	command, err := store.pool.Exec(ctx, `INSERT INTO insider_transactional_email_outbox(
-		idempotency_key,kind,recipient_email,subject,text_body,html_body,state,available_at
-	) VALUES($1,$2,$3,$4,$5,$6,'pending',now()) ON CONFLICT(idempotency_key) DO NOTHING`,
-		job.Message.IdempotencyKey, job.Message.Kind, job.Message.Recipient.Email, job.Message.Subject, job.Message.Text, job.Message.HTML)
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if job.Message.PersonID != "" {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, job.Message.PersonID); err != nil {
+			return false, err
+		}
+		var deleted bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, job.Message.PersonID).Scan(&deleted); err != nil {
+			return false, err
+		}
+		if deleted {
+			return false, ErrAccountDeleted
+		}
+	}
+	command, err := tx.Exec(ctx, `INSERT INTO insider_transactional_email_outbox(
+		idempotency_key,kind,recipient_email,subject,text_body,html_body,state,available_at,person_id
+	) VALUES($1,$2,$3,$4,$5,$6,'pending',now(),$7) ON CONFLICT(idempotency_key) DO NOTHING`,
+		job.Message.IdempotencyKey, job.Message.Kind, job.Message.Recipient.Email, job.Message.Subject, job.Message.Text, job.Message.HTML, job.Message.PersonID)
 	if err != nil {
 		return false, err
 	}
 	created := command.RowsAffected() == 1
-	loaded, err := scanTransactionalEmail(store.pool.QueryRow(ctx, transactionalEmailSelect+` WHERE idempotency_key=$1`, job.Message.IdempotencyKey))
+	loaded, err := scanTransactionalEmail(tx.QueryRow(ctx, transactionalEmailSelect+` WHERE idempotency_key=$1`, job.Message.IdempotencyKey))
 	if err != nil {
 		return false, err
 	}
@@ -160,7 +183,7 @@ func (store *PostgresStore) EnqueueTransactionalEmail(ctx context.Context, job *
 		return false, ErrOpenAccessConflict
 	}
 	*job = *loaded
-	return created, nil
+	return created, tx.Commit(ctx)
 }
 
 func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker string, now time.Time, lease time.Duration, maximum int) ([]*TransactionalEmailJob, error) {
@@ -170,7 +193,7 @@ func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker
 	}
 	rows, err := store.pool.Query(ctx, `WITH candidates AS (
 		SELECT id FROM insider_transactional_email_outbox
-		WHERE available_at <= $1 AND (state='pending' OR (state='processing' AND (lease_until IS NULL OR lease_until <= $1)))
+		WHERE NOT EXISTS(SELECT 1 FROM insider_mailer_erasures e WHERE e.job_key='insider:'||insider_transactional_email_outbox.idempotency_key) AND available_at <= $1 AND (state='pending' OR (state='processing' AND (lease_until IS NULL OR lease_until <= $1)))
 		ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT $2
 	), claimed AS (
 		UPDATE insider_transactional_email_outbox job SET state='processing',attempts=attempts+1,
@@ -178,7 +201,7 @@ func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker
 		FROM candidates WHERE job.id=candidates.id
 		RETURNING job.id::text,job.idempotency_key,job.kind,job.recipient_email::text,job.subject,
 			job.text_body,job.html_body,job.state,job.attempts,job.available_at,job.lease_until,
-			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at
+			job.leased_by,job.last_error,job.accepted_at,job.created_at,job.updated_at,job.person_id
 	) SELECT * FROM claimed ORDER BY created_at,id`, now.UTC(), maximum, now.UTC().Add(lease), worker)
 	if err != nil {
 		return nil, err
@@ -214,7 +237,7 @@ func (store *PostgresStore) UpdateTransactionalEmail(ctx context.Context, update
 }
 
 const transactionalEmailSelect = `SELECT id::text,idempotency_key,kind,recipient_email::text,subject,
-	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at
+	text_body,html_body,state,attempts,available_at,lease_until,leased_by,last_error,accepted_at,created_at,updated_at,person_id
 	FROM insider_transactional_email_outbox`
 
 func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
@@ -222,7 +245,7 @@ func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
 	job.Message.SchemaVersion = 1
 	err := row.Scan(&job.ID, &job.Message.IdempotencyKey, &job.Message.Kind, &job.Message.Recipient.Email,
 		&job.Message.Subject, &job.Message.Text, &job.Message.HTML, &job.State, &job.Attempts,
-		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt)
+		&job.AvailableAt, &job.LeaseUntil, &job.LeasedBy, &job.LastError, &job.AcceptedAt, &job.CreatedAt, &job.UpdatedAt, &job.Message.PersonID)
 	return job, err
 }
 
@@ -276,7 +299,24 @@ func (server *Server) processTransactionalEmails(ctx context.Context, maximum in
 }
 
 func (server *Server) sendTransactionalEmail(ctx context.Context, message transactionalEmailRequest) error {
-	_, err := (DirectMailer{Endpoint: server.config.MailerEndpoint, Secret: server.config.MailerSecret,
+	if message.PersonID != "" {
+		deleted, err := server.store.AccountDeleted(ctx, message.PersonID)
+		if err != nil {
+			return err
+		}
+		if deleted {
+			return ErrAccountDeleted
+		}
+	}
+	allowed, err := server.store.MailerJobAllowed(ctx, "insider:"+message.IdempotencyKey)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrAccountDeleted
+	}
+
+	_, err = (DirectMailer{Endpoint: server.config.MailerEndpoint, Secret: server.config.MailerSecret,
 		From: server.config.MailerFrom, Domain: server.config.MailerDomain, HTTP: server.httpClient}).Send(ctx,
 		directMailerMessage{ID: message.IdempotencyKey, To: message.Recipient.Email, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
 	return err

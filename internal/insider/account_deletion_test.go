@@ -2,6 +2,7 @@ package insider
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -95,6 +96,11 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if allowed, err := store.MailerJobAllowed(ctx, queuedKey); err != nil || !allowed {
 		t.Fatalf("live account mail stopped %v %v", allowed, err)
 	}
+	transactional := &TransactionalEmailJob{Message: testTransactionalMessage("deletion-receipt:" + person)}
+	transactional.Message.PersonID = person
+	if _, err := store.EnqueueTransactionalEmail(ctx, transactional); err != nil {
+		t.Fatal(err)
+	}
 	stale := clonePublication(publication)
 	if err := store.BeginAccountDeletion(ctx, person, "wrong-event", now); err == nil {
 		t.Fatal("mismatched deletion event accepted")
@@ -168,6 +174,37 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	for _, job := range erasures {
 		if job.JobKey == queuedKey {
 			t.Fatal("late failure revived acknowledged erasure")
+		}
+	}
+	transactionalKey := "insider:" + transactional.Message.IdempotencyKey
+	erasures, err = store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptErasure := false
+	for _, job := range erasures {
+		if job.JobKey == transactionalKey {
+			receiptErasure = true
+		}
+	}
+	if !receiptErasure {
+		t.Fatal("transactional erasure missing")
+	}
+	lateMessage := &TransactionalEmailJob{Message: testTransactionalMessage("deletion-receipt-late:" + person)}
+	lateMessage.Message.PersonID = person
+	if _, err := store.EnqueueTransactionalEmail(ctx, lateMessage); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("late transactional mail accepted: %v", err)
+	}
+	if err := server.sendTransactionalEmail(ctx, transactional.Message); !errors.Is(err, ErrAccountDeleted) {
+		t.Fatalf("stale transactional worker not stopped: %v", err)
+	}
+	claimed, err := store.ClaimTransactionalEmails(ctx, "deleted-account-test", now.Add(time.Hour), time.Minute, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range claimed {
+		if job.Message.PersonID == person {
+			t.Fatal("deleted recipient mail was claimable")
 		}
 	}
 	for _, request := range requests {

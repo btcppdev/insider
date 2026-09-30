@@ -162,6 +162,20 @@ newsletter jobs, not provider mailboxes/logs/backups or local contact and receip
 content. Transactional-message erasure, local erasure and the authenticated
 account-event receiver/final acknowledgement remain unfinished.
 
+Account-owned transactional erasure checkpoint (September 30): receipts,
+refund adjustments, editorial tests and confirmations with a known account now
+persist immutable person ownership. Enqueue and deletion serialize per account;
+new mail for deleted accounts is rejected. Existing messages receive durable stop
+and erasure requests, are excluded from claims and are checked again before send.
+Full race tests with fresh PostgreSQL and the actual mailer pass; log
+`/private/tmp/insider-deleted-transactional-race-20260930.log`. The expanded connected
+rehearsal verifies both newsletter and receipt content stay erased after restart
+and stale replays (`/private/tmp/insider-deleted-transactional-connected-20260930.log`).
+Anonymous confirmations created before account linking still need subscriber
+ownership handling. Local contact/outbox erasure, late-commerce handling and the
+account-event receiver/final acknowledgement remain incomplete. The unshipped
+initial schema now includes transactional person ownership.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |
