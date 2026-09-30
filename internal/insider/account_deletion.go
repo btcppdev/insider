@@ -42,6 +42,11 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	if _, ok := store.accountDeletions[personID]; !ok {
 		store.accountDeletions[personID] = now.UTC()
 	}
+	for _, subscriber := range store.subscribers {
+		if subscriber.PersonID == personID {
+			store.queueSubscriberSuppressionsLocked(subscriber.ID, now)
+		}
+	}
 	for _, publication := range store.publications {
 		redactPublicationAttribution(publication, store.accountDeletions)
 	}
@@ -74,6 +79,32 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	_, err = tx.Exec(ctx, `UPDATE insider_open_access_campaigns SET named_contributors=insider_redact_deleted_attribution(named_contributors) WHERE named_contributors @> jsonb_build_array(jsonb_build_object('person_id',$1::text))`, personID)
 	if err != nil {
 		return err
+	}
+	// Lock each linked subscriber before scanning frozen audiences. A freeze
+	// that held this lock first becomes visible to the following statement;
+	// a later freeze sees the deletion and queues its own stop marker.
+	rows, err := tx.Query(ctx, `SELECT id::text FROM insider_subscribers WHERE person_id=$1 ORDER BY id FOR UPDATE`, personID)
+	if err != nil {
+		return err
+	}
+	var subscribers []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		subscribers = append(subscribers, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, id := range subscribers {
+		if err = queueSubscriberSuppressionsTx(ctx, tx, id, now); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

@@ -419,6 +419,9 @@ func (store *MemoryStore) EligibleSubscribers(_ context.Context, streams []strin
 	}
 	var subscribers []*Subscriber
 	for _, subscriber := range store.subscribers {
+		if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+			continue
+		}
 		if subscriber.PausedUntil != nil && subscriber.PausedUntil.After(now) {
 			continue
 		}

@@ -126,7 +126,12 @@ func campaignSubscriberEligible(subscriber *Subscriber, audience *CampaignAudien
 
 func (store *MemoryStore) queueSubscriberSuppressionsLocked(subscriberID string, now time.Time) {
 	for _, audience := range store.campaignAudiences {
-		if campaignSubscriberEligible(store.subscribers[subscriberID], audience, now) {
+		subscriber := store.subscribers[subscriberID]
+		deleted := false
+		if subscriber != nil {
+			_, deleted = store.accountDeletions[subscriber.PersonID]
+		}
+		if !deleted && campaignSubscriberEligible(subscriber, audience, now) {
 			continue
 		}
 		for _, recipient := range audience.Recipients {
@@ -146,7 +151,7 @@ func queueSubscriberSuppressionsTx(ctx context.Context, tx pgx.Tx, subscriberID 
  SELECT 'insider:campaign:'||a.delivery_id::text||':'||r.subscriber_id::text
  FROM insider_campaign_audiences a JOIN insider_campaign_audience_recipients r ON r.delivery_id=a.delivery_id
  JOIN insider_subscribers s ON s.id=r.subscriber_id
- WHERE r.subscriber_id=$1::uuid AND (s.paused_until>$2 OR NOT EXISTS (
+ WHERE r.subscriber_id=$1::uuid AND (EXISTS(SELECT 1 FROM insider_account_deletions d WHERE d.person_id=s.person_id) OR s.paused_until>$2 OR NOT EXISTS (
  SELECT 1 FROM insider_subscription_preferences p WHERE p.subscriber_id=s.id AND p.stream=ANY(a.streams) AND p.status='subscribed' AND p.delivery_mode=a.delivery_mode))
  ON CONFLICT(job_key) DO NOTHING`, subscriberID, now)
 	return err

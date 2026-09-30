@@ -295,7 +295,7 @@ func (store *PostgresStore) EligibleSubscribers(ctx context.Context, streams []s
 		SELECT DISTINCT subscriber.id::text
 		FROM insider_subscribers subscriber
 		JOIN insider_subscription_preferences preference ON preference.subscriber_id=subscriber.id
-		WHERE preference.stream=ANY($1::text[]) AND preference.status='subscribed'
+		WHERE NOT EXISTS(SELECT 1 FROM insider_account_deletions d WHERE d.person_id=subscriber.person_id) AND preference.stream=ANY($1::text[]) AND preference.status='subscribed'
 		  AND preference.delivery_mode=$2
 		  AND (subscriber.paused_until IS NULL OR subscriber.paused_until<=$3)
 		ORDER BY subscriber.id::text

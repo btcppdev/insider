@@ -139,6 +139,17 @@ session tests. This is functional access denial; comprehensive session/contact
 payload erasure, the account-event receiver and completed acknowledgement remain
 unfinished, as does remote queue erasure.
 
+Deleted-account newsletter checkpoint (September 30): beginning deletion now
+queues durable stop markers for linked subscribers in the same transaction as the
+deletion record. Recipient selection excludes deleted accounts, and freezing a
+stale selection after deletion also queues a marker. Subscriber locking makes a
+freeze that finishes before deletion visible to its subsequent suppression scan.
+Full race tests pass on fresh database `insider_deleted_newsletters_20260930`; log
+`/private/tmp/insider-deleted-newsletters-race-20260930.log`. This stops newsletter
+delivery; it does not erase stored contact/message content. Contact and remote
+queue erasure, late identity/commerce-event handling and the authenticated receiver
+with final completion acknowledgement remain unfinished.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

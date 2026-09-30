@@ -70,6 +70,31 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 			t.Fatal("live session rejected")
 		}
 	}
+	preferences := append([]SubscriptionPreference(nil), subscriber.Preferences...)
+	for i := range preferences {
+		if preferences[i].Stream == SeriesDeepDives.NewsletterStream() {
+			preferences[i].Status = SubscriptionSubscribed
+		}
+	}
+	if err := store.SaveSubscriberPreferences(ctx, subscriber.ID, preferences, nil, "test", now); err != nil {
+		t.Fatal(err)
+	}
+	freeze := func(publicationID string) string {
+		t.Helper()
+		delivery := &Delivery{ID: randomUUID(), PublicationID: publicationID, Destination: DestinationEmail, Status: DeliveryAccepted, IdempotencyKey: randomUUID(), AvailableAt: now}
+		if err := store.ReplaceDeliveries(ctx, publicationID, []*Delivery{delivery}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := store.FreezeCampaignAudience(ctx, &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publicationID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesDeepDives.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, FrozenAt: now, Recipients: []CampaignRecipient{{SubscriberID: subscriber.ID, Email: subscriber.Email}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return campaignJobKey(delivery.ID, subscriber.ID)
+	}
+	queuedKey := freeze(publication.ID)
+	if allowed, err := store.MailerJobAllowed(ctx, queuedKey); err != nil || !allowed {
+		t.Fatalf("live account mail stopped %v %v", allowed, err)
+	}
 	stale := clonePublication(publication)
 	if err := store.BeginAccountDeletion(ctx, person, "wrong-event", now); err == nil {
 		t.Fatal("mismatched deletion event accepted")
@@ -78,6 +103,43 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 		if err := store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, now.Add(time.Duration(i)*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if allowed, err := store.MailerJobAllowed(ctx, queuedKey); err != nil || allowed {
+		t.Fatalf("deleted account mail not stopped %v %v", allowed, err)
+	}
+	eligible, err := store.EligibleSubscribers(ctx, []string{SeriesDeepDives.NewsletterStream()}, DeliveryAsPublished, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range eligible {
+		if candidate.ID == subscriber.ID {
+			t.Fatal("deleted account selected for new campaign")
+		}
+	}
+	// A stale selection frozen after deletion also needs a remote stop marker.
+	later := clonePublication(publication)
+	later.ID = ""
+	later.Slug += "-later"
+	if err := store.Save(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		defer pg.pool.Exec(ctx, `DELETE FROM insider_publications WHERE id=$1::uuid`, later.ID)
+	}
+	lateKey := freeze(later.ID)
+	if allowed, err := store.MailerJobAllowed(ctx, lateKey); err != nil || allowed {
+		t.Fatalf("stale audience revived delivery %v %v", allowed, err)
+	}
+	pending, err := store.PendingMailerSuppressions(ctx, now.Add(24*time.Hour), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, job := range pending {
+		found[job.JobKey] = true
+	}
+	if !found[queuedKey] || !found[lateKey] {
+		t.Fatal("deletion stop markers not durable")
 	}
 	for _, request := range requests {
 		if current, _ := server.sessions.Current(request); current != nil {
