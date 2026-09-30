@@ -279,6 +279,11 @@ func (s *MemoryStore) ReplaceDeliveries(_ context.Context, publicationID string,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deliveries[publicationID] = cloneDeliveries(deliveries)
+	for _, delivery := range s.deliveries[publicationID] {
+		if delivery.Destination == DestinationEmail {
+			delivery.Payload = s.redactEmailPayloadLocked(delivery.ID, delivery.Payload)
+		}
+	}
 	return nil
 }
 
@@ -428,6 +433,9 @@ func (s *MemoryStore) UpdateDelivery(_ context.Context, update *Delivery) error 
 			stored := cloneDelivery(update)
 			if delivery.Destination == DestinationEmail && validEmailPayload(delivery.Payload) {
 				stored.Payload = append(json.RawMessage(nil), delivery.Payload...)
+			}
+			if stored.Destination == DestinationEmail {
+				stored.Payload = s.redactEmailPayloadLocked(stored.ID, stored.Payload)
 			}
 			stored.LeaseUntil = nil
 			stored.LeasedBy = ""

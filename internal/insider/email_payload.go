@@ -31,7 +31,7 @@ func (store *MemoryStore) FreezeEmailPayload(_ context.Context, claim *Delivery,
 			return nil, ErrNotFound
 		}
 		if !validEmailPayload(stored.Payload) {
-			stored.Payload = append(json.RawMessage(nil), payload...)
+			stored.Payload = store.redactEmailPayloadLocked(stored.ID, payload)
 			stored.UpdatedAt = time.Now().UTC()
 		}
 		return append(json.RawMessage(nil), stored.Payload...), nil
@@ -65,7 +65,7 @@ func (store *PostgresStore) FreezeEmailPayload(ctx context.Context, claim *Deliv
 	}
 	if !validEmailPayload(stored.Payload) {
 		stored.Payload = append(json.RawMessage(nil), payload...)
-		_, err = tx.Exec(ctx, `UPDATE insider_deliveries SET payload=$2::jsonb,updated_at=now() WHERE id=$1::uuid`, claim.ID, payload)
+		err = tx.QueryRow(ctx, `UPDATE insider_deliveries SET payload=$2::jsonb,updated_at=now() WHERE id=$1::uuid RETURNING payload`, claim.ID, payload).Scan(&stored.Payload)
 		if err != nil {
 			return nil, err
 		}
@@ -74,4 +74,43 @@ func (store *PostgresStore) FreezeEmailPayload(ctx context.Context, claim *Deliv
 		return nil, err
 	}
 	return stored.Payload, nil
+}
+
+// Preserve the exact remaining recipient objects while dropping all rendered
+// content and signed links belonging to jobs with durable erasure markers.
+func (store *MemoryStore) redactEmailPayloadLocked(deliveryID string, payload json.RawMessage) json.RawMessage {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(payload, &object) != nil || object == nil {
+		return append(json.RawMessage(nil), payload...)
+	}
+	changed := false
+	for _, field := range []string{"recipients", "jobs"} {
+		var entries []json.RawMessage
+		if json.Unmarshal(object[field], &entries) != nil {
+			continue
+		}
+		kept := make([]json.RawMessage, 0, len(entries))
+		for _, entry := range entries {
+			var identity struct {
+				SubscriberID string `json:"subscriber_id"`
+				JobKey       string `json:"job_key"`
+			}
+			_ = json.Unmarshal(entry, &identity)
+			key := identity.JobKey
+			if field == "recipients" {
+				key = campaignJobKey(deliveryID, identity.SubscriberID)
+			}
+			if store.mailerErasures[key] != nil {
+				changed = true
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		object[field], _ = json.Marshal(kept)
+	}
+	if !changed {
+		return append(json.RawMessage(nil), payload...)
+	}
+	redacted, _ := json.Marshal(object)
+	return redacted
 }

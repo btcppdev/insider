@@ -876,3 +876,33 @@ CREATE INDEX insider_mailer_erasures_pending_idx ON insider_mailer_erasures(avai
 CREATE INDEX insider_transactional_email_person_idx ON insider_transactional_email_outbox(person_id) WHERE person_id<>'';
 
 CREATE INDEX insider_transactional_email_subscriber_idx ON insider_transactional_email_outbox(subscriber_id) WHERE subscriber_id<>'';
+
+-- Durable erasure markers survive queue acknowledgement and sanitize stale
+-- worker writes as well as the deletion cleanup pass.
+CREATE FUNCTION insider_redact_email_payload(delivery_id uuid, value jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE AS $$
+DECLARE kept jsonb;
+BEGIN
+ IF jsonb_typeof(value->'recipients')='array' THEN
+  SELECT coalesce(jsonb_agg(item ORDER BY ordinal),'[]'::jsonb) INTO kept
+  FROM jsonb_array_elements(value->'recipients') WITH ORDINALITY AS entries(item,ordinal)
+  WHERE NOT EXISTS(SELECT 1 FROM insider_mailer_erasures e WHERE e.job_key='insider:campaign:'||delivery_id::text||':'||(item->>'subscriber_id'));
+  value=jsonb_set(value,'{recipients}',kept);
+ END IF;
+ IF jsonb_typeof(value->'jobs')='array' THEN
+  SELECT coalesce(jsonb_agg(item ORDER BY ordinal),'[]'::jsonb) INTO kept
+  FROM jsonb_array_elements(value->'jobs') WITH ORDINALITY AS entries(item,ordinal)
+  WHERE NOT EXISTS(SELECT 1 FROM insider_mailer_erasures e WHERE e.job_key=item->>'job_key');
+  value=jsonb_set(value,'{jobs}',kept);
+ END IF;
+ RETURN value;
+END;
+$$;
+CREATE FUNCTION insider_redact_delivery_payload() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.destination='email' THEN NEW.payload=insider_redact_email_payload(NEW.id,NEW.payload); END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_delivery_payload_erasure BEFORE INSERT OR UPDATE ON insider_deliveries
+FOR EACH ROW EXECUTE FUNCTION insider_redact_delivery_payload();

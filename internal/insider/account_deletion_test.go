@@ -1,7 +1,9 @@
 package insider
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -522,10 +524,74 @@ func testFrozenRecipientErasure(t *testing.T, store Store) {
 	if _, err := store.FreezeCampaignAudience(ctx, audience); err != nil {
 		t.Fatal(err)
 	}
-	for index, subscriber := range subscribers {
-		if err := store.BeginAccountDeletion(ctx, subscriber.PersonID, "account-deleted:"+subscriber.PersonID, now); err != nil {
+	payload := campaignRequest{PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey, Subject: "Unchanged article"}
+	for _, subscriber := range subscribers {
+		payload.Recipients = append(payload.Recipients, campaignRecipientRequest{SubscriberID: subscriber.ID, Email: subscriber.Email, PreferencesURL: "signed-preferences-" + subscriber.ID, ArticleURL: "signed-article-" + subscriber.ID})
+		payload.Jobs = append(payload.Jobs, directMailerJob{JobKey: campaignJobKey(delivery.ID, subscriber.ID), To: subscriber.Email, Subject: "Newsletter", Text: "Private links for " + subscriber.ID, HTML: "<p>" + subscriber.ID + "</p>", UnsubscribeURL: "signed-unsubscribe-" + subscriber.ID})
+	}
+	originalPayload, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery.Payload = originalPayload
+	if err := store.ReplaceDeliveries(ctx, publication.ID, []*Delivery{delivery}); err != nil {
+		t.Fatal(err)
+	}
+	assertPayload := func(deleted int) {
+		t.Helper()
+		deliveries, err := store.Deliveries(ctx, publication.ID)
+		if err != nil || len(deliveries) != 1 {
+			t.Fatalf("payload reload: %v", err)
+		}
+		var remaining campaignRequest
+		if err := json.Unmarshal(deliveries[0].Payload, &remaining); err != nil {
 			t.Fatal(err)
 		}
+		if len(remaining.Jobs) != 2-deleted || len(remaining.Recipients) != 2-deleted || remaining.Subject != payload.Subject {
+			t.Fatalf("incorrect payload erasure: %s", deliveries[0].Payload)
+		}
+		for _, subscriber := range subscribers[:deleted] {
+			if bytes.Contains(deliveries[0].Payload, []byte(subscriber.Email)) || bytes.Contains(deliveries[0].Payload, []byte(subscriber.ID)) {
+				t.Fatal("rendered recipient data retained")
+			}
+		}
+		if deleted == 1 {
+			if remaining.Jobs[0] != payload.Jobs[1] || remaining.Recipients[0] != payload.Recipients[1] {
+				t.Fatal("unrelated rendered message changed")
+			}
+		}
+	}
+	for index, subscriber := range subscribers {
+		if pg, ok := store.(*PostgresStore); ok && index == 0 {
+			testDeletionWithClaimedDelivery(t, pg, subscriber, delivery, originalPayload)
+		} else if err := store.BeginAccountDeletion(ctx, subscriber.PersonID, "account-deleted:"+subscriber.PersonID, now); err != nil {
+			t.Fatal(err)
+		}
+		assertPayload(index + 1)
+		// A stale upsert must not restore rendered messages or signed links.
+		delivery.Payload = originalPayload
+		if err := store.ReplaceDeliveries(ctx, publication.ID, []*Delivery{delivery}); err != nil {
+			t.Fatal(err)
+		}
+		assertPayload(index + 1)
+		// A first payload freeze after deletion must return sanitized data too.
+		delivery.Payload = nil
+		delivery.Status = DeliveryProcessing
+		delivery.LeasedBy = "erasure-test"
+		delivery.Attempts = 1
+		until := time.Now().Add(time.Minute)
+		delivery.LeaseUntil = &until
+		if err := store.ReplaceDeliveries(ctx, publication.ID, []*Delivery{delivery}); err != nil {
+			t.Fatal(err)
+		}
+		frozen, err := store.FreezeEmailPayload(ctx, delivery, originalPayload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(frozen, []byte(subscriber.ID)) {
+			t.Fatal("freeze returned erased data to worker")
+		}
+		assertPayload(index + 1)
 		current, err := store.CampaignAudience(ctx, delivery.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -563,5 +629,59 @@ func testFrozenRecipientErasure(t *testing.T, store Store) {
 				t.Fatal("recipient contact retained in memory")
 			}
 		}
+	}
+}
+
+// A worker may already hold the delivery lock when deletion starts. Its stale
+// write must be sanitized after deletion markers commit, without a lock cycle.
+func testDeletionWithClaimedDelivery(t *testing.T, store *PostgresStore, subscriber *Subscriber, delivery *Delivery, original json.RawMessage) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, `SELECT id FROM insider_deliveries WHERE id=$1::uuid FOR UPDATE`, delivery.ID); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() {
+		finished <- store.BeginAccountDeletion(ctx, subscriber.PersonID, "account-deleted:"+subscriber.PersonID, time.Now().UTC())
+	}()
+	for {
+		deleted, err := store.AccountDeleted(ctx, subscriber.PersonID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deleted {
+			break
+		}
+		select {
+		case err := <-finished:
+			t.Fatalf("deletion ended before markers committed: %v", err)
+		case <-ctx.Done():
+			t.Fatal("deletion could not commit while worker held delivery lock")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	var sanitized json.RawMessage
+	if err := tx.QueryRow(ctx, `UPDATE insider_deliveries SET payload=$2::jsonb WHERE id=$1::uuid RETURNING payload`, delivery.ID, original).Scan(&sanitized); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sanitized, []byte(subscriber.ID)) {
+		t.Fatal("concurrent worker restored deleted message")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("deletion did not finish after worker released delivery")
 	}
 }

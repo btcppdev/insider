@@ -93,6 +93,13 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 			subscriber.UpdatedAt = now.UTC()
 		}
 	}
+	for _, deliveries := range store.deliveries {
+		for _, delivery := range deliveries {
+			if delivery.Destination == DestinationEmail {
+				delivery.Payload = store.redactEmailPayloadLocked(delivery.ID, delivery.Payload)
+			}
+		}
+	}
 	for _, publication := range store.publications {
 		redactPublicationAttribution(publication, store.accountDeletions)
 	}
@@ -181,7 +188,15 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	// Do not acquire delivery locks while holding subscriber locks: audience
+	// freezing acquires those in the opposite order. The pending deletion and
+	// erasure markers are durable first; retries finish this second phase.
+	_, err = store.pool.Exec(ctx, `UPDATE insider_deliveries d SET payload=insider_redact_email_payload(d.id,d.payload)
+ WHERE d.destination='email' AND EXISTS(SELECT 1 FROM insider_campaign_audience_recipients r JOIN insider_subscribers s ON s.id=r.subscriber_id WHERE r.delivery_id=d.id AND s.person_id=$1)`, personID)
+	return err
 }
 
 func (store *MemoryStore) AccountDeleted(_ context.Context, personID string) (bool, error) {
