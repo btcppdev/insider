@@ -77,7 +77,7 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	address, stop := start("first-ready")
 	var upstream atomic.Value
 	upstream.Store(address)
-	var submits, suppressions atomic.Int32
+	var submits, suppressions, erasures atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request, err := http.NewRequestWithContext(r.Context(), r.Method, upstream.Load().(string)+r.URL.Path, r.Body)
 		if err != nil {
@@ -98,7 +98,7 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 			w.WriteHeader(500)
 			return
 		}
-		if (r.URL.Path == "/job" && submits.Add(1) == 1) || (r.URL.Path == "/suppression" && suppressions.Add(1) == 1) {
+		if (r.URL.Path == "/job" && submits.Add(1) == 1) || (r.URL.Path == "/suppression" && suppressions.Add(1) == 1) || (r.URL.Path == "/erasure" && erasures.Add(1) == 1) {
 			w.WriteHeader(503)
 			return
 		}
@@ -217,9 +217,49 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	raw = []byte(lines[len(lines)-1])
 	var counts struct {
-		Jobs int `json:"jobs"`
+		Content int `json:"jobs_with_content"`
+		Erased  int `json:"erased"`
+		Jobs    int `json:"jobs"`
 	}
 	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 1 {
 		t.Fatalf("retry created duplicate queue rows: %s %v", raw, err)
 	}
+	// Link this subscriber to an account, then delete it after unsubscribe.
+	person := randomUUID()
+	if _, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, person); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.BeginAccountDeletion(ctx, person, "account-deleted:"+person, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	server.processMailerErasures(ctx, 100)
+	erasePending, err := store.PendingMailerErasures(ctx, time.Now().Add(time.Hour), 100)
+	if err != nil || len(erasePending) != 1 {
+		t.Fatalf("ambiguous erasure was lost: %#v %v", erasePending, err)
+	}
+	stop()
+	address, stop = start("third-ready")
+	upstream.Store(address)
+	defer stop()
+	store.mu.Lock()
+	store.mailerErasures[key].AvailableAt = time.Now().Add(-time.Second)
+	store.mu.Unlock()
+	server.processMailerErasures(ctx, 100)
+	erasePending, err = store.PendingMailerErasures(ctx, time.Now().Add(time.Hour), 100)
+	if err != nil || len(erasePending) != 0 {
+		t.Fatalf("erasure retry not acknowledged: %#v %v", erasePending, err)
+	}
+	if _, err = server.publisher.Mailer.sendJob(ctx, manifest.Jobs[0]); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = exec.Command(binary, "-db", sqlite, "-inspect").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines = strings.Split(strings.TrimSpace(string(raw)), "\n")
+	raw = []byte(lines[len(lines)-1])
+	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 1 || counts.Content != 0 || counts.Erased != 1 {
+		t.Fatalf("deleted message content remained or replay restored it: %s %v", raw, err)
+	}
+
 }

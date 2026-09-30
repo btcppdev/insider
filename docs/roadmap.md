@@ -150,6 +150,18 @@ delivery; it does not erase stored contact/message content. Contact and remote
 queue erasure, late identity/commerce-event handling and the authenticated receiver
 with final completion acknowledgement remain unfinished.
 
+Remote newsletter erasure checkpoint (September 30): deletion now atomically
+queues independently acknowledged `/erasure` requests for frozen newsletter jobs,
+including stale audiences frozen after deletion. The worker retries ambiguous
+responses. Full race tests with fresh PostgreSQL and the actual mailer fixture
+pass; log `/private/tmp/insider-deleted-mail-erasure-race-20260930.log`. The connected
+test drops an erasure acknowledgement, restarts the mailer and replays the full
+original message, then verifies one retained deduplication row with no message
+content and one erasure marker. This proves active-queue logical erasure for
+newsletter jobs, not provider mailboxes/logs/backups or local contact and receipt
+content. Transactional-message erasure, local erasure and the authenticated
+account-event receiver/final acknowledgement remain unfinished.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

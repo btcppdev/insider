@@ -801,3 +801,14 @@ END;
 $$;
 CREATE TRIGGER insider_campaign_attribution_guard BEFORE INSERT OR UPDATE ON insider_open_access_campaigns
  FOR EACH ROW EXECUTE FUNCTION insider_redact_campaign_attribution();
+
+CREATE TABLE insider_mailer_erasures (
+ job_key text PRIMARY KEY CHECK(length(job_key) BETWEEN 1 AND 512),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ available_at timestamptz NOT NULL DEFAULT now(),
+ acknowledged_at timestamptz,
+ attempts integer NOT NULL DEFAULT 0,
+ last_error text NOT NULL DEFAULT ''
+);
+CREATE INDEX insider_mailer_erasures_pending_idx ON insider_mailer_erasures(available_at)
+ WHERE acknowledged_at IS NULL;

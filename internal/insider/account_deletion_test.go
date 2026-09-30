@@ -141,6 +141,35 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if !found[queuedKey] || !found[lateKey] {
 		t.Fatal("deletion stop markers not durable")
 	}
+	erasures, err := store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eraseFound := map[string]bool{}
+	for _, job := range erasures {
+		eraseFound[job.JobKey] = true
+	}
+	if !eraseFound[queuedKey] || !eraseFound[lateKey] {
+		t.Fatal("remote erasure jobs missing")
+	}
+	if err := store.FinishMailerErasure(ctx, queuedKey, now, "unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishMailerErasure(ctx, queuedKey, now, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishMailerErasure(ctx, queuedKey, now, "late failure"); err != nil {
+		t.Fatal(err)
+	}
+	erasures, err = store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range erasures {
+		if job.JobKey == queuedKey {
+			t.Fatal("late failure revived acknowledged erasure")
+		}
+	}
 	for _, request := range requests {
 		if current, _ := server.sessions.Current(request); current != nil {
 			t.Fatal("deleted account session remained valid")

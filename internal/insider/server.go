@@ -232,6 +232,7 @@ func (server *Server) StartScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-server.transactionalWake:
+			server.processMailerErasures(ctx, 100)
 			server.processMailerSuppressions(ctx, 100)
 			server.processTransactionalEmails(ctx, 100)
 		case <-ticker.C:
@@ -258,6 +259,7 @@ func (server *Server) publishDue(ctx context.Context) {
 	if err := server.store.RequeueWaitingDeliveries(ctx, configured); err != nil {
 		server.logger.Printf("requeue configured destinations: %v", err)
 	}
+	server.processMailerErasures(ctx, 100)
 	server.processMailerSuppressions(ctx, 100)
 	server.processSubscriberProjections(ctx, 100)
 	server.processTransactionalEmails(ctx, 100)

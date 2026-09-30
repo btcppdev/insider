@@ -15,6 +15,8 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	PendingMailerErasures(context.Context, time.Time, int) ([]MailerErasure, error)
+	FinishMailerErasure(context.Context, string, time.Time, string) error
 	AccountDeleted(context.Context, string) (bool, error)
 	BeginAccountDeletion(context.Context, string, string, time.Time) error
 	UnsubscribeCampaign(context.Context, string, string, time.Time) error
@@ -76,6 +78,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	mailerErasures        map[string]*MailerErasure
 	accountDeletions      map[string]time.Time
 	mailerSuppressions    map[string]*MailerSuppression
 	mu                    sync.RWMutex
@@ -104,6 +107,7 @@ type MemoryStore struct {
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
+		mailerErasures:     make(map[string]*MailerErasure),
 		accountDeletions:   make(map[string]time.Time),
 		mailerSuppressions: make(map[string]*MailerSuppression),
 		publications:       make(map[string]*Publication), deliveries: make(map[string][]*Delivery),
