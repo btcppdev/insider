@@ -172,5 +172,28 @@ suppression is checked through `/recipient-status`; the old campaign and audienc
 relay settings are removed. Editor cancellation after queue acceptance uses a durable suppression outbox.
 Subscriber pauses and unsubscribe changes use the same durable propagation.
 One-click unsubscribe is implemented with a separate campaign-scoped signed
-POST link. A connected queue rehearsal and provider verification of DKIM-signed
-unsubscribe headers remain launch blockers.
+POST link. The connected queue rehearsal below passes; provider verification of DKIM-signed
+unsubscribe headers remains a launch blocker.
+
+### Connected mailer queue rehearsal
+
+Build the integration-only fixture from mailer branch `codex/alerts-mailer`
+(verified at `c3680d4`):
+
+```sh
+go build -tags=integration -o /private/tmp/insider-mailer-fixture ./cmd/queue-fixture
+```
+
+Then run in the Insider development environment:
+
+```sh
+INSIDER_MAILER_FIXTURE_BINARY=/private/tmp/insider-mailer-fixture go test -race ./internal/insider -run TestConnectedMailerCampaignRetryAndUnsubscribe -count=1 -v
+```
+
+This opt-in test starts the actual queue API on loopback with disposable SQLite,
+using Insider's memory store and real HTTP adapters. It drops the first job and
+suppression acknowledgements, restarts the queue, replays the original message,
+and checks there is exactly one canceled queue row. It also verifies campaign
+status aggregation and the one-click unsubscribe route. It never starts provider
+delivery. PostgreSQL persistence has separate integration tests; real inbox
+arrival, provider feedback and DKIM/header coverage require a provider rehearsal.

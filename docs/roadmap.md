@@ -105,6 +105,16 @@ verify DKIM coverage of both unsubscribe headers per
 [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058). Account-deletion propagation and
 a connected real-mailer rehearsal remain open.
 
+Connected queue checkpoint (September 30): `TestConnectedMailerCampaignRetryAndUnsubscribe`
+passes with race detection against the actual mailer fixture at `c3680d4`.
+It proves recipient-status lookup, campaign submission, queue deduplication after
+ambiguous acceptance, one-click suppression, retry after queue restart, suppression
+of stale message replays and truthful queue-status aggregation. Log:
+`/private/tmp/insider-connected-mailer-20260930.log`. The rehearsal uses Insider's
+memory store and disposable mailer SQLite; it does not prove Insider process
+restart or real provider/inbox delivery. See README for the reproducible command.
+Account-deletion propagation and deployed/provider rehearsals remain open.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |
@@ -119,7 +129,7 @@ Close the remaining provider callback and staging-rehearsal gaps, then stage the
 
 ### What to build next
 
-1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish account-deletion propagation and a connected real-queue rehearsal, including provider DKIM/header verification. Do not revive old parallel commerce or refund migrations.
+1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish account-deletion propagation and deployed/provider rehearsals, including DKIM/header verification; the local real-queue rehearsal now passes. Do not revive old parallel commerce or refund migrations.
 2. Exercise publish, test-email, campaign, retry, cancel, and process-restart behavior against staging services; wire provider delivered/bounced/complained callbacks.
 3. Merge and deploy the implemented P0.7 Bunker signing flow, then rehearse schedule, edit-and-resign, cancel, relay retry, and signer-unavailable behavior in staging.
 4. Rehearse the existing shared recurring Stripe and cancel-at-period-end flows from the website; complete verified manual Bitcoin payout recording and merchant/tax accounting for closure refunds.
