@@ -36,6 +36,18 @@ For migration, import posts with original slugs, publish times, canonical redire
 
 ## Current launch status and build order
 
+September 30 checkpoint: transactional receipts, refund adjustments, subscription
+confirmations and editorial test emails now submit directly to the shared mailer
+queue. `MAILER_ENDPOINT`, `MAILER_SECRET`, `MAILER_FROM` and `MAILER_DOMAIN` replace
+the old transactional relay configuration. The immutable local outbox preserves
+retry identity; success requires explicit queue acknowledgement. Full command and
+internal race tests pass against fresh PostgreSQL database
+`insider_direct_mailer_20260930` (log:
+`/private/tmp/insider-direct-mailer-fresh-race-20260930.log`). This proves local
+adapter/receipt behavior, not actual provider or inbox delivery. Newsletter
+campaign transport, suppression/cancellation and campaign-result reporting still
+need conversion from the removed central relay.
+
 Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
 
 | Area | Status | Remaining before production |

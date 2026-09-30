@@ -95,7 +95,7 @@ func (server *Server) requestSubscription(w http.ResponseWriter, r *http.Request
 		}
 	}
 	page := subscriptionRequestPage{Email: email, Stream: stream}
-	if server.config.DemoMode && strings.TrimSpace(server.config.TransactionalEndpoint) == "" {
+	if server.config.DemoMode && strings.TrimSpace(server.config.MailerEndpoint) == "" {
 		page.DemoConfirmURL = confirmationURL
 	}
 	server.renderSubscriptionRequest(w, r, page, http.StatusOK)

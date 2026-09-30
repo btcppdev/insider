@@ -102,8 +102,10 @@ BTCPP_CAMPAIGN_ENDPOINT=https://btcpp.dev/api/internal/insider/campaigns
 BTCPP_CAMPAIGN_TOKEN=...
 BTCPP_AUDIENCE_ENDPOINT=https://btcpp.dev/api/internal/insider/audiences/resolve
 BTCPP_AUDIENCE_TOKEN=...
-BTCPP_TRANSACTIONAL_ENDPOINT=https://btcpp.dev/api/internal/insider/transactional-emails
-BTCPP_TRANSACTIONAL_TOKEN=...
+MAILER_ENDPOINT=https://mailer.example.com
+MAILER_FROM="Bitcoin++ Insider <insider@example.com>"
+MAILER_DOMAIN=example.com
+MAILER_SECRET=...
 BTCPP_PROJECTION_ENDPOINT=https://btcpp.dev/api/internal/insider/subscriber-projections
 BTCPP_PROJECTION_TOKEN=...
 INSIDER_DATABASE_URL=postgres://...
@@ -163,3 +165,11 @@ go vet ./...
 ```
 
 The tests cover Markdown, member-preview redaction and entitlements, X-post, YouTube, embedded-media safety, authenticated asset uploads, author/editor permissions, opaque tracking tokens, protected NIP-23 payloads, podcast feed enclosures/GUIDs, recommendation ordering, and a complete browser-level HTTP create-draft flow.
+
+Transactional mail goes directly to the shared mailer queue using `MAILER_ENDPOINT`,
+`MAILER_SECRET`, `MAILER_FROM` and `MAILER_DOMAIN` (all four together). The endpoint
+is the HTTPS origin without an API path; HTTP is allowed only for loopback tests.
+Queue acknowledgement means accepted for delivery, not delivered to the inbox.
+The durable local outbox retries with the same message identity after an ambiguous
+response. The removed Bitcoin++ transactional relay is no longer supported.
+Campaign delivery still needs conversion from its older relay contract.

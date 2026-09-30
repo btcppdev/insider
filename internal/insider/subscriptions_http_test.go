@@ -13,25 +13,20 @@ import (
 )
 
 func TestSubscriptionHTTPRequiresConfirmationAndActivatesOnlyRequestedStream(t *testing.T) {
-	var emailRequest transactionalEmailRequest
+	var emailRequest directMailerJob
 	mailbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("Authorization"); got != "Bearer mail-secret" {
-			t.Errorf("authorization = %q", got)
-		}
-		if got := r.Header.Get("Idempotency-Key"); !strings.HasPrefix(got, "insider-subscription-confirmation:") {
-			t.Errorf("idempotency key = %q", got)
-		}
+		assertDirectMailerAuth(t, r, "mail-secret")
 		if err := json.NewDecoder(r.Body).Decode(&emailRequest); err != nil {
 			t.Errorf("decode mail request: %v", err)
 		}
-		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer mailbox.Close()
 
 	store := NewMemoryStore()
 	server := NewServer(ServerConfig{
 		BaseURL: "https://insider.example", BitcoinPlusPlus: "https://btcpp.example",
-		TransactionalEndpoint: mailbox.URL, TransactionalToken: "mail-secret",
+		MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerEndpoint: mailbox.URL, MailerSecret: "mail-secret",
 	}, store, log.New(io.Discard, "", 0))
 	form := url.Values{"email": {"Reader@Example.COM"}, "stream": {SeriesDeepDives.NewsletterStream()}}
 	request := httptest.NewRequest(http.MethodPost, "/subscribe", strings.NewReader(form.Encode()))
@@ -42,7 +37,7 @@ func TestSubscriptionHTTPRequiresConfirmationAndActivatesOnlyRequestedStream(t *
 		t.Fatalf("subscribe status = %d, body=%s", response.Code, response.Body.String())
 	}
 	server.processTransactionalEmails(context.Background(), 10)
-	if emailRequest.Kind != "insider.subscription_confirmation" || emailRequest.Recipient.Email != "reader@example.com" {
+	if !strings.HasPrefix(emailRequest.JobKey, "insider:insider-subscription-confirmation:") || emailRequest.To != "reader@example.com" {
 		t.Fatalf("transactional email = %#v", emailRequest)
 	}
 	if !strings.Contains(emailRequest.HTML, "Memberships and purchases never imply newsletter consent") {

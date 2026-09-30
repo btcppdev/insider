@@ -1,13 +1,9 @@
 package insider
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/mail"
 	"sort"
 	"strings"
@@ -231,7 +227,7 @@ func scanTransactionalEmail(row rowScanner) (*TransactionalEmailJob, error) {
 }
 
 func (server *Server) enqueueTransactionalEmail(ctx context.Context, message transactionalEmailRequest) error {
-	if strings.TrimSpace(server.config.TransactionalEndpoint) == "" {
+	if strings.TrimSpace(server.config.MailerEndpoint) == "" {
 		return fmt.Errorf("%w: transactional email endpoint", ErrDestinationNotConfigured)
 	}
 	job := &TransactionalEmailJob{Message: message}
@@ -246,7 +242,7 @@ func (server *Server) enqueueTransactionalEmail(ctx context.Context, message tra
 }
 
 func (server *Server) processTransactionalEmails(ctx context.Context, maximum int) {
-	if strings.TrimSpace(server.config.TransactionalEndpoint) == "" || maximum <= 0 {
+	if strings.TrimSpace(server.config.MailerEndpoint) == "" || maximum <= 0 {
 		return
 	}
 	processed := 0
@@ -280,28 +276,8 @@ func (server *Server) processTransactionalEmails(ctx context.Context, maximum in
 }
 
 func (server *Server) sendTransactionalEmail(ctx context.Context, message transactionalEmailRequest) error {
-	payload, err := json.Marshal(message)
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.config.TransactionalEndpoint, bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("Idempotency-Key", message.IdempotencyKey)
-	if token := strings.TrimSpace(server.config.TransactionalToken); token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
-	response, err := server.httpClient.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("transactional email endpoint returned %s", response.Status)
-	}
-	return nil
+	_, err := (DirectMailer{Endpoint: server.config.MailerEndpoint, Secret: server.config.MailerSecret,
+		From: server.config.MailerFrom, Domain: server.config.MailerDomain, HTTP: server.httpClient}).Send(ctx,
+		directMailerMessage{ID: message.IdempotencyKey, To: message.Recipient.Email, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
+	return err
 }

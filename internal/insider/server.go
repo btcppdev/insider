@@ -42,8 +42,10 @@ type ServerConfig struct {
 	CommerceCheckoutEndpoint string
 	CommerceToken            string
 	CommerceFulfillmentToken string
-	TransactionalEndpoint    string
-	TransactionalToken       string
+	MailerEndpoint           string
+	MailerSecret             string
+	MailerFrom               string
+	MailerDomain             string
 	ProjectionEndpoint       string
 	ProjectionToken          string
 	AssetStorage             AssetStorage

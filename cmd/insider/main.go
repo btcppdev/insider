@@ -39,12 +39,19 @@ func main() {
 		CommerceCheckoutEndpoint: os.Getenv("BTCPP_COMMERCE_CHECKOUT_ENDPOINT"),
 		CommerceToken:            os.Getenv("BTCPP_COMMERCE_TOKEN"),
 		CommerceFulfillmentToken: os.Getenv("INSIDER_COMMERCE_FULFILLMENT_TOKEN"),
-		TransactionalEndpoint:    os.Getenv("BTCPP_TRANSACTIONAL_ENDPOINT"),
-		TransactionalToken:       os.Getenv("BTCPP_TRANSACTIONAL_TOKEN"),
+		MailerEndpoint:           os.Getenv("MAILER_ENDPOINT"),
+		MailerSecret:             os.Getenv("MAILER_SECRET"),
+		MailerFrom:               os.Getenv("MAILER_FROM"),
+		MailerDomain:             os.Getenv("MAILER_DOMAIN"),
 		ProjectionEndpoint:       os.Getenv("BTCPP_PROJECTION_ENDPOINT"),
 		ProjectionToken:          env("BTCPP_PROJECTION_TOKEN", os.Getenv("BTCPP_CAMPAIGN_TOKEN")),
 		AssetStorage:             assetStorage,
 		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
+	}
+	if config.MailerEndpoint != "" || config.MailerSecret != "" || config.MailerFrom != "" || config.MailerDomain != "" {
+		if err := (insider.DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain}).Validate(); err != nil {
+			logger.Fatalf("direct mailer configuration: %v", err)
+		}
 	}
 	nostrValues := []string{os.Getenv("NOSTR_BUNKER_URI"), os.Getenv("NOSTR_CLIENT_SECRET"), os.Getenv("NOSTR_PUBLISHER_PUBKEY"), os.Getenv("NOSTR_RELAYS")}
 	nostrConfigured := 0

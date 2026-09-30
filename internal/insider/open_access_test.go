@@ -258,7 +258,7 @@ func TestOpenAccessFulfillmentRequiresServiceAuthAndOpensPublication(t *testing.
 	}
 	mailer := testReceiptMailer(t)
 	defer mailer.Close()
-	server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", TransactionalEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
+	server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerSecret: "mail-secret", MailerEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
 	payload := openAccessFulfillmentPayload{
 		EventID: "settlement-1", EventKind: OpenAccessSettled, ProductCode: openAccessReleaseProduct,
 		ResourceID: publication.ID, ContributionPublicationID: publication.ID, SourceReference: "order-item-1",
@@ -306,7 +306,7 @@ func TestArticleSettlementCreatesLocalReaderGrant(t *testing.T) {
 	defer mailer.Close()
 	server := NewServer(ServerConfig{
 		BaseURL: "https://insider.btcpp.dev", BitcoinPlusPlus: "https://btcpp.dev",
-		CommerceFulfillmentToken: "fulfillment-secret", TransactionalEndpoint: mailer.URL,
+		CommerceFulfillmentToken: "fulfillment-secret", MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerSecret: "mail-secret", MailerEndpoint: mailer.URL,
 	}, store, log.New(io.Discard, "", 0))
 	user := &User{Author: Author{PersonID: "reader-21", Name: "Reader"}}
 	cookieRecorder := httptest.NewRecorder()
@@ -359,17 +359,17 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 		for _, action := range []string{"retain", "revoke"} {
 			t.Run(provider+"/"+action, func(t *testing.T) {
 				store := NewMemoryStore()
-				sent := make(chan transactionalEmailRequest, 2)
+				sent := make(chan directMailerJob, 2)
 				mailer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					var message transactionalEmailRequest
+					var message directMailerJob
 					if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
 						t.Errorf("decode transactional email: %v", err)
 					}
 					sent <- message
-					w.WriteHeader(http.StatusAccepted)
+					_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 				}))
 				defer mailer.Close()
-				server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", TransactionalEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
+				server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerSecret: "mail-secret", MailerEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
 				now := time.Date(2026, time.September, 14, 19, 0, 0, 0, time.UTC)
 				settlement := openAccessFulfillmentPayload{
 					EventID: "stripe:settlement-one", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct,
@@ -422,7 +422,7 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 					t.Fatalf("adjusted membership receipt = %#v, %v", receipts, err)
 				}
 				first, second := <-sent, <-sent
-				if first.Kind != "insider.receipt" || second.Kind != "insider.receipt_adjustment" ||
+				if !strings.HasPrefix(first.JobKey, "insider:insider-receipt:") || !strings.HasPrefix(second.JobKey, "insider:insider-receipt-adjustment:") ||
 					!strings.Contains(second.Subject, receipts[0].Adjustments[0].AdjustmentNumber) || !strings.Contains(second.Text, "Remaining paid total: $14") {
 					t.Fatalf("transactional messages = %#v, %#v", first, second)
 				}
@@ -456,16 +456,16 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 func testReceiptMailer(t *testing.T) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request transactionalEmailRequest
+		var request directMailerJob
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode receipt email: %v", err)
 		}
-		if request.Kind != "insider.receipt" || !strings.HasPrefix(request.Subject, "Your Bitcoin++ Insider receipt") {
+		if !strings.HasPrefix(request.JobKey, "insider:insider-receipt:") || !strings.HasPrefix(request.Subject, "Your Bitcoin++ Insider receipt") {
 			t.Errorf("receipt request = %#v", request)
 		}
 		if strings.Contains(request.HTML, "/o/") || strings.Contains(request.HTML, "open.gif") {
 			t.Errorf("transactional receipt included an editorial open tracker")
 		}
-		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 }

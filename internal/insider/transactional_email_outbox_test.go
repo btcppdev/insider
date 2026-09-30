@@ -76,11 +76,11 @@ func TestTransactionalEmailWorkerRetriesWithoutBlockingEnqueue(t *testing.T) {
 			http.Error(w, "try later", http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer mailer.Close()
 	store := NewMemoryStore()
-	server := NewServer(ServerConfig{TransactionalEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
+	server := NewServer(ServerConfig{MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerSecret: "mail-secret", MailerEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
 	message := testTransactionalMessage("receipt:retry")
 	if err := server.enqueueTransactionalEmail(context.Background(), message); err != nil {
 		t.Fatal(err)

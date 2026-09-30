@@ -13,22 +13,20 @@ import (
 )
 
 func TestSendEmailTestUsesVerifiedWriterAddressWithoutOpenTracker(t *testing.T) {
-	var delivered transactionalEmailRequest
+	var delivered directMailerJob
 	mailer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer transactional-secret" || r.Header.Get("Idempotency-Key") == "" {
-			t.Errorf("mailer headers = %#v", r.Header)
-		}
+		assertDirectMailerAuth(t, r, "transactional-secret")
 		if err := json.NewDecoder(r.Body).Decode(&delivered); err != nil {
 			t.Errorf("decode mail: %v", err)
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"success":true,"code":200}`))
 	}))
 	defer mailer.Close()
 	publication := testPublication()
 	server := NewServer(ServerConfig{
-		BaseURL: "https://insider.example", TransactionalEndpoint: mailer.URL, TransactionalToken: "transactional-secret",
+		BaseURL: "https://insider.example", MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerEndpoint: mailer.URL, MailerSecret: "transactional-secret",
 	}, NewMemoryStore(publication), log.New(io.Discard, "", 0))
 	cookieWriter := httptest.NewRecorder()
 	server.sessions.Create(cookieWriter, &User{Author: Author{PersonID: "writer", Name: "Writer"}, Email: "writer@example.com", Roles: []string{"insider-writer"}})
@@ -46,7 +44,7 @@ func TestSendEmailTestUsesVerifiedWriterAddressWithoutOpenTracker(t *testing.T) 
 		t.Fatalf("send test = %d %q: %s", response.Code, response.Header().Get("Location"), response.Body.String())
 	}
 	server.processTransactionalEmails(context.Background(), 10)
-	if delivered.Kind != "insider.editorial_test" || delivered.Recipient.Email != "writer@example.com" || !strings.HasPrefix(delivered.Subject, "[TEST] ") {
+	if !strings.HasPrefix(delivered.JobKey, "insider:insider-editorial-test:") || delivered.To != "writer@example.com" || !strings.HasPrefix(delivered.Subject, "[TEST] ") {
 		t.Fatalf("delivered test = %#v", delivered)
 	}
 	if strings.Contains(delivered.HTML, "/o/.gif") || strings.Contains(delivered.HTML, "insider.email_open") {
