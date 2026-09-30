@@ -100,6 +100,9 @@ func (store *MemoryStore) SaveReceipt(_ context.Context, receipt *Receipt) (bool
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if _, deleted := store.accountDeletions[receipt.PersonID]; deleted {
+		receipt.BuyerEmail = ""
+	}
 	if existing := store.receipts[receipt.SourceReference]; existing != nil {
 		if !sameReceipt(existing, receipt) {
 			return false, ErrOpenAccessConflict
@@ -198,8 +201,23 @@ func (store *PostgresStore) SaveReceipt(ctx context.Context, receipt *Receipt) (
 	if err := receipt.Validate(); err != nil {
 		return false, err
 	}
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, receipt.PersonID); err != nil {
+		return false, err
+	}
+	var deleted bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, receipt.PersonID).Scan(&deleted); err != nil {
+		return false, err
+	}
+	if deleted {
+		receipt.BuyerEmail = ""
+	}
 	receipt.ReceiptNumber = receiptNumber(receipt.OrderPublicID)
-	command, err := store.pool.Exec(ctx, `INSERT INTO insider_receipts(
+	command, err := tx.Exec(ctx, `INSERT INTO insider_receipts(
 		receipt_number,source_reference,order_public_id,person_id,buyer_email,product_code,resource_id,
 		description,provider,provider_reference,merchant_name,amount_cents,tax_cents,settled_sats,currency,quoted_at,paid_at,access_ends_at
 	) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT(source_reference) DO NOTHING`,
@@ -210,12 +228,15 @@ func (store *PostgresStore) SaveReceipt(ctx context.Context, receipt *Receipt) (
 		return false, err
 	}
 	created := command.RowsAffected() == 1
-	loaded, err := store.receiptBySource(ctx, receipt.SourceReference)
+	loaded, err := scanReceipt(tx.QueryRow(ctx, receiptSelect+` WHERE source_reference=$1`, receipt.SourceReference))
 	if err != nil {
 		return false, err
 	}
 	if !sameReceipt(loaded, receipt) {
 		return false, ErrOpenAccessConflict
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, err
 	}
 	*receipt = *loaded
 	return created, nil
@@ -437,7 +458,7 @@ func (server *Server) saveAndSendReceipt(request *http.Request, payload openAcce
 		Text:    receiptText(receipt), HTML: htmlBody,
 	}
 	email.Recipient.Email = receipt.BuyerEmail
-	return server.enqueueTransactionalEmail(request.Context(), email)
+	return server.enqueueReceiptEmail(request.Context(), email)
 }
 
 func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payload openAccessFulfillmentPayload) error {
@@ -478,7 +499,7 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 		Text:    textBody, HTML: htmlBody,
 	}
 	email.Recipient.Email = receipt.BuyerEmail
-	return server.enqueueTransactionalEmail(request.Context(), email)
+	return server.enqueueReceiptEmail(request.Context(), email)
 }
 
 func sameOptionalTime(left, right *time.Time) bool {
@@ -486,4 +507,21 @@ func sameOptionalTime(left, right *time.Time) bool {
 		return left == nil && right == nil
 	}
 	return left.Equal(*right)
+}
+
+// Late settlements/refunds still reconcile their financial facts after deletion,
+// but must not send mail or make the central service retry a completed projection.
+func (server *Server) enqueueReceiptEmail(ctx context.Context, email transactionalEmailRequest) error {
+	deleted, err := server.store.AccountDeleted(ctx, email.PersonID)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		return nil
+	}
+	err = server.enqueueTransactionalEmail(ctx, email)
+	if errors.Is(err, ErrAccountDeleted) {
+		return nil
+	}
+	return err
 }

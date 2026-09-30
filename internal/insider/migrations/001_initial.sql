@@ -670,9 +670,6 @@ CREATE TABLE insider_receipts (
 
 CREATE INDEX insider_receipts_person_idx ON insider_receipts(person_id,paid_at DESC);
 
-CREATE TRIGGER insider_receipts_immutable
-BEFORE UPDATE OR DELETE ON insider_receipts
-FOR EACH ROW EXECUTE FUNCTION insider_reject_open_access_event_mutation();
 
 CREATE TABLE insider_receipt_adjustments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -928,3 +925,25 @@ END;
 $$;
 CREATE TRIGGER insider_delivery_payload_erasure BEFORE INSERT OR UPDATE ON insider_deliveries
 FOR EACH ROW EXECUTE FUNCTION insider_redact_delivery_payload();
+
+CREATE FUNCTION insider_guard_receipt_erasure() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  PERFORM pg_advisory_xact_lock(hashtextextended('insider-account:'||NEW.person_id,0));
+  IF EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=NEW.person_id) THEN
+   NEW.buyer_email='';
+  ELSIF NEW.buyer_email::text='' THEN
+   RAISE EXCEPTION 'receipt buyer email is required';
+  END IF;
+  RETURN NEW;
+ END IF;
+ IF TG_OP='UPDATE' AND NEW.buyer_email::text='' AND
+  (to_jsonb(NEW)-'buyer_email')=(to_jsonb(OLD)-'buyer_email') AND
+  EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=OLD.person_id) THEN
+  RETURN NEW;
+ END IF;
+ RAISE EXCEPTION 'receipt payment facts are immutable';
+END;
+$$;
+CREATE TRIGGER insider_receipts_immutable BEFORE INSERT OR UPDATE OR DELETE ON insider_receipts
+FOR EACH ROW EXECUTE FUNCTION insider_guard_receipt_erasure();

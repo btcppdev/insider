@@ -93,6 +93,11 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 			subscriber.UpdatedAt = now.UTC()
 		}
 	}
+	for _, receipt := range store.receipts {
+		if receipt.PersonID == personID {
+			receipt.BuyerEmail = ""
+		}
+	}
 	for _, deliveries := range store.deliveries {
 		for _, delivery := range deliveries {
 			if delivery.Destination == DestinationEmail {
@@ -174,6 +179,10 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE insider_campaign_audience_recipients SET email='',shared_contact_id='' WHERE subscriber_id IN (SELECT id FROM insider_subscribers WHERE person_id=$1)`, personID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE insider_receipts SET buyer_email='' WHERE person_id=$1`, personID)
 	if err != nil {
 		return err
 	}

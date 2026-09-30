@@ -421,9 +421,13 @@ local recovery/completion checks and the following audit gaps remain:
   audit fields. The guard rejects new imports for deleted identities, restoration
   and later resolution. The full fresh-PostgreSQL race suite and mailer fixture
   pass (`/private/tmp/insider-legacy-erasure-race-20260930.log`).
-- `insider_receipts.buyer_email` remains in the immutable presentation copy.
-  Shared commerce is the financial authority; local receipt projection redaction
-  must preserve payment/refund facts and idempotent replays.
+- Receipt buyer email erasure is implemented. Deletion clears only the local
+  contact field; late receipts are stored without email, identical financial
+  replays succeed, and conflicting payment facts remain rejected. Receipt/refund
+  email enqueue skips deleted accounts so late commerce projections can finish.
+  The full fresh-PostgreSQL race suite and real queue-only mailer fixture pass
+  (`/private/tmp/insider-receipt-erasure-race-20260930.log`). Shared commerce
+  remains the financial authority; no central financial records were changed.
 - Original `insider_open_access_contribution_events.public_credit` may retain
   profile links; public publication/campaign projections are already redacted.
 - Sessions deny deleted accounts on access, but inactive session objects can retain
