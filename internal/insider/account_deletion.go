@@ -72,6 +72,11 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 	for _, subscriber := range store.subscribers {
 		if subscriber.PersonID == personID {
 			store.queueSubscriberSuppressionsLocked(subscriber.ID, now)
+			delete(store.subscriberEmails, subscriber.Email)
+			subscriber.Email = ""
+			subscriber.SharedContactID = ""
+			subscriber.PausedUntil = nil
+			subscriber.UpdatedAt = now.UTC()
 		}
 	}
 	for _, publication := range store.publications {
@@ -144,6 +149,12 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 	}
 	_, err = tx.Exec(ctx, `UPDATE insider_transactional_email_outbox SET recipient_email='',subject='',text_body='',html_body='',state='erased',erased_at=$2,lease_until=NULL,leased_by='',last_error='',updated_at=$2
  WHERE erased_at IS NULL AND (person_id=$1 OR subscriber_id IN (SELECT id::text FROM insider_subscribers WHERE person_id=$1))`, personID, now.UTC())
+	if err != nil {
+		return err
+	}
+	// Preserve subscriber identity for suppression and stale-worker checks, but
+	// release the contact address so a future signup cannot inherit this account.
+	_, err = tx.Exec(ctx, `UPDATE insider_subscribers SET email='',shared_contact_id='',paused_until=NULL,updated_at=$2 WHERE person_id=$1`, personID, now.UTC())
 	if err != nil {
 		return err
 	}

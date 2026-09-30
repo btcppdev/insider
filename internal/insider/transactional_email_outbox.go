@@ -84,11 +84,13 @@ func (store *MemoryStore) EnqueueTransactionalEmail(_ context.Context, job *Tran
 	}
 	if job.Message.SubscriberID != "" {
 		subscriber := store.subscribers[job.Message.SubscriberID]
+		if subscriber != nil {
+			if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
+				return false, ErrAccountDeleted
+			}
+		}
 		if subscriber == nil || subscriber.Email != job.Message.Recipient.Email || (job.Message.PersonID != "" && subscriber.PersonID != job.Message.PersonID) {
 			return false, errors.New("transactional subscriber ownership mismatch")
-		}
-		if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
-			return false, ErrAccountDeleted
 		}
 	}
 	if existing := store.transactionalEmails[job.Message.IdempotencyKey]; existing != nil {
@@ -183,15 +185,15 @@ func (store *PostgresStore) EnqueueTransactionalEmail(ctx context.Context, job *
 		if err = tx.QueryRow(ctx, `SELECT person_id,email::text FROM insider_subscribers WHERE id=$1::uuid FOR UPDATE`, job.Message.SubscriberID).Scan(&personID, &email); err != nil {
 			return false, err
 		}
-		if normalizeEmail(email) != job.Message.Recipient.Email || (job.Message.PersonID != "" && job.Message.PersonID != personID) {
-			return false, errors.New("transactional subscriber ownership mismatch")
-		}
 		var deleted bool
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1)`, personID).Scan(&deleted); err != nil {
 			return false, err
 		}
 		if deleted {
 			return false, ErrAccountDeleted
+		}
+		if normalizeEmail(email) != job.Message.Recipient.Email || (job.Message.PersonID != "" && job.Message.PersonID != personID) {
+			return false, errors.New("transactional subscriber ownership mismatch")
 		}
 	}
 	command, err := tx.Exec(ctx, `INSERT INTO insider_transactional_email_outbox(

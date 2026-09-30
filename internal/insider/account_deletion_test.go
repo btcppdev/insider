@@ -91,19 +91,26 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if err := store.SaveSubscriberPreferences(ctx, subscriber.ID, preferences, nil, "test", now); err != nil {
 		t.Fatal(err)
 	}
-	freeze := func(publicationID string) string {
+	freeze := func(publicationID string, rejected bool) string {
 		t.Helper()
 		delivery := &Delivery{ID: randomUUID(), PublicationID: publicationID, Destination: DestinationEmail, Status: DeliveryAccepted, IdempotencyKey: randomUUID(), AvailableAt: now}
 		if err := store.ReplaceDeliveries(ctx, publicationID, []*Delivery{delivery}); err != nil {
 			t.Fatal(err)
 		}
 		_, err := store.FreezeCampaignAudience(ctx, &CampaignAudience{DeliveryID: delivery.ID, PublicationID: publicationID, IdempotencyKey: delivery.IdempotencyKey, Streams: []string{SeriesDeepDives.NewsletterStream()}, DeliveryMode: DeliveryAsPublished, FrozenAt: now, Recipients: []CampaignRecipient{{SubscriberID: subscriber.ID, Email: subscriber.Email}}})
-		if err != nil {
+		if rejected {
+			if err == nil {
+				t.Fatal("stale campaign restored erased contact")
+			}
+			if _, err := store.CampaignAudience(ctx, delivery.ID); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("rejected campaign persisted audience: %v", err)
+			}
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		return campaignJobKey(delivery.ID, subscriber.ID)
 	}
-	queuedKey := freeze(publication.ID)
+	queuedKey := freeze(publication.ID, false)
 	if allowed, err := store.MailerJobAllowed(ctx, queuedKey); err != nil || !allowed {
 		t.Fatalf("live account mail stopped %v %v", allowed, err)
 	}
@@ -152,7 +159,7 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 			t.Fatal("deleted account selected for new campaign")
 		}
 	}
-	// A stale selection frozen after deletion also needs a remote stop marker.
+	// A stale selection cannot freeze the erased email into a new audience.
 	later := clonePublication(publication)
 	later.ID = ""
 	later.Slug += "-later"
@@ -162,10 +169,7 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if pg, ok := store.(*PostgresStore); ok {
 		defer pg.pool.Exec(ctx, `DELETE FROM insider_publications WHERE id=$1::uuid`, later.ID)
 	}
-	lateKey := freeze(later.ID)
-	if allowed, err := store.MailerJobAllowed(ctx, lateKey); err != nil || allowed {
-		t.Fatalf("stale audience revived delivery %v %v", allowed, err)
-	}
+	freeze(later.ID, true)
 	pending, err := store.PendingMailerSuppressions(ctx, now.Add(24*time.Hour), 1000)
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +178,7 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	for _, job := range pending {
 		found[job.JobKey] = true
 	}
-	if !found[queuedKey] || !found[lateKey] {
+	if !found[queuedKey] {
 		t.Fatal("deletion stop markers not durable")
 	}
 	erasures, err := store.PendingMailerErasures(ctx, now.Add(24*time.Hour), 1000)
@@ -185,7 +189,7 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	for _, job := range erasures {
 		eraseFound[job.JobKey] = true
 	}
-	if !eraseFound[queuedKey] || !eraseFound[lateKey] {
+	if !eraseFound[queuedKey] {
 		t.Fatal("remote erasure jobs missing")
 	}
 	if err := store.FinishMailerErasure(ctx, queuedKey, now, "unavailable"); err != nil {
@@ -226,8 +230,24 @@ func testDeletionRetainsNamesWithoutProfileAttribution(t *testing.T, store Store
 	if err := server.sendTransactionalEmail(ctx, anonymousConfirmation.Message); !errors.Is(err, ErrAccountDeleted) {
 		t.Fatalf("pre-link stale confirmation not stopped: %v", err)
 	}
-	if _, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, ""); !errors.Is(err, ErrAccountDeleted) {
-		t.Fatalf("deleted subscriber relinked anonymously: %v", err)
+	erasedSubscriber, err := store.SubscriberByID(ctx, subscriber.ID)
+	if err != nil || erasedSubscriber.Email != "" || erasedSubscriber.SharedContactID != "" || erasedSubscriber.PausedUntil != nil || erasedSubscriber.PersonID != person || erasedSubscriber.Active(now) {
+		t.Fatalf("subscriber contact not erased: %+v %v", erasedSubscriber, err)
+	}
+	fresh, err := store.GetOrCreateSubscriber(ctx, subscriber.Email, "")
+	if err != nil || fresh.ID == subscriber.ID || fresh.PersonID != "" || fresh.Active(now) {
+		t.Fatalf("new signup inherited deleted subscriber: %+v %v", fresh, err)
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		for _, query := range []string{
+			`UPDATE insider_subscribers SET email='restored@example.com' WHERE id=$1::uuid`,
+			`UPDATE insider_subscribers SET shared_contact_id='restored' WHERE id=$1::uuid`,
+			`UPDATE insider_subscribers SET person_id='' WHERE id=$1::uuid`,
+		} {
+			if _, err := pg.pool.Exec(ctx, query, subscriber.ID); err == nil {
+				t.Fatal("deleted subscriber contact/identity restored")
+			}
+		}
 	}
 	if _, err := store.GetOrCreateSubscriber(ctx, "new-"+person+"@example.com", person); !errors.Is(err, ErrAccountDeleted) {
 		t.Fatalf("deleted person linked to new email: %v", err)

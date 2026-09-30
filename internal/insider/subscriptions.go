@@ -161,7 +161,7 @@ func (subscriber *Subscriber) Active(now time.Time) bool {
 }
 
 func (subscriber *Subscriber) ActiveForStreams(streams []string, now time.Time) bool {
-	if subscriber == nil || (subscriber.PausedUntil != nil && subscriber.PausedUntil.After(now)) {
+	if subscriber == nil || subscriber.Email == "" || (subscriber.PausedUntil != nil && subscriber.PausedUntil.After(now)) {
 		return false
 	}
 	selected := make(map[string]bool, len(streams))

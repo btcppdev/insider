@@ -155,13 +155,15 @@ COMMENT ON TABLE insider_nostr_signings IS
 CREATE TABLE insider_subscribers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   person_id text NOT NULL DEFAULT '',
-  email citext NOT NULL UNIQUE,
+  email citext NOT NULL,
   shared_contact_id text NOT NULL DEFAULT '',
   paused_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (email::text = lower(btrim(email::text)) AND position('@' IN email::text) > 1)
+  CHECK (email::text = '' OR (email::text = lower(btrim(email::text)) AND position('@' IN email::text) > 1))
 );
+
+CREATE UNIQUE INDEX insider_subscribers_email_idx ON insider_subscribers(email) WHERE email::text <> '';
 
 CREATE UNIQUE INDEX insider_subscribers_person_idx
   ON insider_subscribers(person_id) WHERE person_id <> '';
@@ -782,6 +784,28 @@ CREATE TABLE insider_account_deletions (
  requested_at timestamptz NOT NULL DEFAULT now(),
  completed_at timestamptz
 );
+
+-- Empty contact fields are reserved for an account-deletion tombstone.
+-- Keep its identity immutable so stale writes cannot detach it from deletion.
+CREATE FUNCTION insider_guard_subscriber_contact() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='UPDATE' AND EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=OLD.person_id) THEN
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.person_id IS DISTINCT FROM OLD.person_id THEN
+   RAISE EXCEPTION 'deleted subscriber identity is immutable';
+  END IF;
+ END IF;
+ IF EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=NEW.person_id) THEN
+  IF NEW.email::text <> '' OR NEW.shared_contact_id <> '' OR NEW.paused_until IS NOT NULL THEN
+   RAISE EXCEPTION 'deleted subscriber contact cannot be restored';
+  END IF;
+ ELSIF NEW.email::text = '' THEN
+  RAISE EXCEPTION 'subscriber email is required';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_subscriber_contact_guard BEFORE INSERT OR UPDATE ON insider_subscribers
+FOR EACH ROW EXECUTE FUNCTION insider_guard_subscriber_contact();
 
 CREATE FUNCTION insider_redact_deleted_attribution(value jsonb) RETURNS jsonb
 LANGUAGE plpgsql AS $$
