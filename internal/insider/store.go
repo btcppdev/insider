@@ -19,6 +19,7 @@ type Store interface {
 	FinishMailerErasure(context.Context, string, time.Time, string) error
 	AccountDeleted(context.Context, string) (bool, error)
 	BeginAccountDeletion(context.Context, string, string, time.Time) error
+	CompleteAccountDeletion(context.Context, string, string, time.Time) (bool, error)
 	PendingAccountDeletions(context.Context, time.Time, int) ([]AccountDeletionJob, error)
 	RetryAccountDeletion(context.Context, string, time.Time) error
 	UnsubscribeCampaign(context.Context, string, string, time.Time) error

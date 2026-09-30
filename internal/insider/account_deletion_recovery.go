@@ -13,6 +13,7 @@ type AccountDeletionJob struct {
 	AvailableAt  time.Time
 	Attempts     int
 	LocalCleaned bool
+	CompletedAt  *time.Time
 }
 
 func (store *MemoryStore) PendingAccountDeletions(_ context.Context, now time.Time, maximum int) ([]AccountDeletionJob, error) {

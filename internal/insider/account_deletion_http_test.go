@@ -70,6 +70,11 @@ func testAccountDeletionReceiver(t *testing.T, store Store) {
 			t.Fatalf("invalid request mutated deletion: %v %v", deleted, err)
 		}
 	}
+	message := &TransactionalEmailJob{Message: testTransactionalMessage("deletion-http:" + person)}
+	message.Message.PersonID = person
+	if _, err := store.EnqueueTransactionalEmail(context.Background(), message); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		response := send("POST", secret, "application/json; charset=utf-8", eventID, payload)
 		if response.Code != http.StatusAccepted || response.Body.String() != "{\"status\":\"pending\"}\n" || response.Header().Get("Retry-After") != "60" || response.Header().Get("Cache-Control") != "no-store" {
@@ -90,6 +95,58 @@ func testAccountDeletionReceiver(t *testing.T, store Store) {
 			t.Fatalf("premature completion: %v %v", completed, err)
 		}
 	}
+	key := "insider:" + message.Message.IdempotencyKey
+	// Suppression alone must not complete erasure.
+	if err := store.FinishMailerSuppression(context.Background(), key, time.Now().UTC(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if complete, err := store.CompleteAccountDeletion(context.Background(), person, eventID, time.Now().UTC()); err != nil || complete {
+		t.Fatalf("suppression acknowledged as erasure: %v %v", complete, err)
+	}
+	// Also verify a missing erasure obligation cannot disappear from the check.
+	if pg, ok := store.(*PostgresStore); ok {
+		if _, err := pg.pool.Exec(context.Background(), `DELETE FROM insider_mailer_erasures WHERE job_key=$1`, key); err != nil {
+			t.Fatal(err)
+		}
+	} else if memory, ok := store.(*MemoryStore); ok {
+		memory.mu.Lock()
+		delete(memory.mailerErasures, key)
+		memory.mu.Unlock()
+	}
+	if complete, err := store.CompleteAccountDeletion(context.Background(), person, eventID, time.Now().UTC()); err != nil || complete {
+		t.Fatalf("missing erasure marker acknowledged: %v %v", complete, err)
+	}
+	if response := send("POST", secret, "application/json", eventID, payload); response.Code != http.StatusAccepted {
+		t.Fatalf("missing marker recovery: %d", response.Code)
+	}
+	if err := store.FinishMailerErasure(context.Background(), key, time.Now().UTC(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		if _, err := pg.pool.Exec(context.Background(), `UPDATE insider_account_deletions SET local_cleaned_at=NULL WHERE person_id=$1`, person); err != nil {
+			t.Fatal(err)
+		}
+	} else if memory, ok := store.(*MemoryStore); ok {
+		memory.mu.Lock()
+		memory.accountDeletionJobs[person].LocalCleaned = false
+		memory.mu.Unlock()
+	}
+	if complete, err := store.CompleteAccountDeletion(context.Background(), person, eventID, time.Now().UTC()); err != nil || complete {
+		t.Fatalf("incomplete local cleanup acknowledged: %v %v", complete, err)
+	}
+	for i := 0; i < 2; i++ {
+		response := send("POST", secret, "application/json", eventID, payload)
+		if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+			t.Fatalf("completed deletion replay: %d %s", response.Code, response.Body.String())
+		}
+	}
+	if pg, ok := store.(*PostgresStore); ok {
+		var completed *time.Time
+		if err := pg.pool.QueryRow(context.Background(), `SELECT completed_at FROM insider_account_deletions WHERE person_id=$1`, person).Scan(&completed); err != nil || completed == nil {
+			t.Fatalf("completion not persisted: %v %v", completed, err)
+		}
+	}
+
 }
 
 type failingDeletionStore struct{ Store }

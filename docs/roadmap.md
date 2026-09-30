@@ -411,10 +411,12 @@ version 1, `event_id=account-deleted:{person_id}`, and the matching Idempotency-
 Malformed/unauthenticated requests cannot create deletion records. Valid requests
 run the replayable local cleanup and wake remote mailer erasure processing.
 
-The response is deliberately **202 pending**, never 204. Bitcoin++ requires 204
-for completion and retains/retries its event on any other status. Local cleanup
-failure returns 503. This endpoint is not a shipped completion flow yet: durable
-local recovery/completion checks and the following audit gaps remain:
+The response is **202 pending** until local cleanup and all owned-message erasure
+acknowledgements are complete, then **204**. Bitcoin++ retains/retries its event on
+any other status. Local cleanup failure returns 503. The receiving process also
+sweeps its sessions before completion; other processes enforce deleted-account
+access denial and run their independent session sweeps. The following audit
+checkpoints describe coverage and remaining operational verification:
 
 - Legacy import email erasure is now implemented: deletion clears the address
   for linked pending/resolved/expired imports while preserving the remaining
@@ -472,3 +474,18 @@ interrupts the post-commit payload pass; the test verifies pending intent, retry
 backoff, recovery through a newly opened store/server, and retained remote erasure
 obligations. Final acknowledgement still needs complete local/remote and deployed
 replica evidence; the receiver continues returning 202 pending.
+
+Deletion completion checkpoint (September 30): the receiver now persists completion
+and returns 204 only after local cleanup and all required remote erasures are
+acknowledged. Required jobs are derived from newsletter/transactional ownership:
+missing markers and suppression-only acknowledgement block completion. Replay is
+idempotent and retains the original completion timestamp. No-message accounts can
+complete after local cleanup and the receiving process's session sweep.
+
+The full race suite passes on fresh PostgreSQL with the real queue-only mailer
+fixture (`/private/tmp/insider-deletion-completion-verified-race-20260930.log`). Tests
+cover pending/204 replays, missing markers, unfinished local cleanup, and the real
+mailer's lost erasure acknowledgement followed by restart/retry and safe stale
+message replay. This verifies local active-store/queue completion; deployed
+Bitcoin++ handoff, replica scheduling, provider logs/mailboxes and backup policy
+remain separate operational gates.

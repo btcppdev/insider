@@ -59,6 +59,15 @@ func (server *Server) accountEvent(w http.ResponseWriter, r *http.Request) {
 	case server.transactionalWake <- struct{}{}:
 	default:
 	}
+	complete, err := server.store.CompleteAccountDeletion(r.Context(), event.PersonID, event.EventID, time.Now().UTC())
+	if err != nil {
+		http.Error(w, "account deletion completion requires retry", http.StatusServiceUnavailable)
+		return
+	}
+	if complete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Retry-After", "60")
 	w.WriteHeader(http.StatusAccepted)

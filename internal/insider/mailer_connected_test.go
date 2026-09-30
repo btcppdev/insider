@@ -252,6 +252,9 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	if err != nil || len(erasePending) != 1 {
 		t.Fatalf("ambiguous erasure was lost: %#v %v", erasePending, err)
 	}
+	if complete, err := store.CompleteAccountDeletion(ctx, person, "account-deleted:"+person, time.Now().UTC()); err != nil || complete {
+		t.Fatalf("ambiguous remote erasure completed deletion: %v %v", complete, err)
+	}
 	stop()
 	address, stop = start("third-ready")
 	upstream.Store(address)
@@ -265,6 +268,9 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	erasePending, err = store.PendingMailerErasures(ctx, time.Now().Add(time.Hour), 100)
 	if err != nil || len(erasePending) != 0 {
 		t.Fatalf("erasure retry not acknowledged: %#v %v", erasePending, err)
+	}
+	if complete, err := store.CompleteAccountDeletion(ctx, person, "account-deleted:"+person, time.Now().UTC()); err != nil || !complete {
+		t.Fatalf("verified remote erasure did not complete deletion: %v %v", complete, err)
 	}
 	if _, err = server.publisher.Mailer.sendJob(ctx, manifest.Jobs[0]); err != nil {
 		t.Fatal(err)
