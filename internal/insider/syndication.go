@@ -102,6 +102,7 @@ type campaignRecipientRequest struct {
 	ArticleURL      string `json:"article_url"`
 	PreferencesURL  string `json:"preferences_url"`
 	OpenTrackingURL string `json:"open_tracking_url"`
+	UnsubscribeURL  string `json:"unsubscribe_url"`
 }
 
 type CampaignStats struct {
@@ -230,6 +231,7 @@ func (publisher *Publisher) campaignPayload(publication *Publication, delivery *
 			SubscriberID: recipient.SubscriberID, Email: recipient.Email, SharedContactID: recipient.SharedContactID,
 			ArticleURL:      articleURL,
 			PreferencesURL:  strings.TrimRight(publisher.BaseURL, "/") + "/preferences/" + url.PathEscape(preferenceToken),
+			UnsubscribeURL:  strings.TrimRight(publisher.BaseURL, "/") + "/unsubscribe/" + url.PathEscape(signedSubscriberLink(secret, subscriberLinkUnsubscribe, recipient.SubscriberID, delivery.ID, preferenceLinkExpiry)),
 			OpenTrackingURL: strings.TrimRight(publisher.BaseURL, "/") + "/o/" + OpenTrackingToken(secret, publication.ID, recipient.SubscriberID) + ".gif",
 		})
 	}
@@ -240,7 +242,7 @@ func (publisher *Publisher) campaignPayload(publication *Publication, delivery *
 				body := strings.ReplaceAll(payload.BodyMarkdown, payload.CanonicalURL, recipient.ArticleURL)
 				text := payload.Subject + "\n\n" + body + "\n\nManage your subscription: " + recipient.PreferencesURL
 				rendered := "<!doctype html><html><body><div style=\"display:none;max-height:0;overflow:hidden\">" + html.EscapeString(payload.PreviewText) + "</div><h1>" + html.EscapeString(payload.Subject) + "</h1>" + string(RenderMarkdown(body)) + "<p><a href=\"" + html.EscapeString(recipient.ArticleURL) + "\">Read on Bitcoin++ Insider</a></p><p>You received this from Bitcoin++ Insider. <a href=\"" + html.EscapeString(recipient.PreferencesURL) + "\">Manage subscription</a>.</p><img alt=\"\" width=\"1\" height=\"1\" src=\"" + html.EscapeString(recipient.OpenTrackingURL) + "\"></body></html>"
-				payload.Jobs = append(payload.Jobs, directMailerJob{JobKey: campaignJobKey(delivery.ID, recipient.SubscriberID), To: recipient.Email, From: from.Address, FromName: from.Name, Domain: publisher.Mailer.Domain, Subject: payload.Subject, Text: text, HTML: rendered, SendAt: payload.SendAt.Unix()})
+				payload.Jobs = append(payload.Jobs, directMailerJob{JobKey: campaignJobKey(delivery.ID, recipient.SubscriberID), To: recipient.Email, From: from.Address, FromName: from.Name, Domain: publisher.Mailer.Domain, Subject: payload.Subject, Text: text, HTML: rendered, SendAt: payload.SendAt.Unix(), UnsubscribeURL: recipient.UnsubscribeURL})
 			}
 		}
 	}

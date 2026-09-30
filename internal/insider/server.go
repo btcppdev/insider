@@ -190,6 +190,12 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /demo/subscribe", server.demoSubscribe)
 	mux.HandleFunc("POST /subscribe", server.requestSubscription)
 	mux.HandleFunc("GET /subscriptions/confirm", server.confirmSubscription)
+	mux.HandleFunc("POST /unsubscribe/{token}", server.oneClickUnsubscribe)
+	mux.HandleFunc("GET /unsubscribe/{token}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "Unsubscribe requires an explicit POST request.", http.StatusMethodNotAllowed)
+	})
 	mux.HandleFunc("GET /preferences/{token}", server.subscriberPreferences)
 	mux.HandleFunc("POST /preferences/{token}", server.updateSubscriberPreferences)
 	mux.HandleFunc("GET /studio", server.studio)

@@ -21,6 +21,7 @@ type subscriberLinkPurpose string
 const (
 	subscriberLinkPreferences subscriberLinkPurpose = "preferences"
 	subscriberLinkArticle     subscriberLinkPurpose = "article"
+	subscriberLinkUnsubscribe subscriberLinkPurpose = "unsubscribe"
 )
 
 func signedSubscriberLink(secret []byte, purpose subscriberLinkPurpose, subscriberID, publicationID string, expiresAt time.Time) string {
@@ -56,7 +57,7 @@ func parseSignedSubscriberLink(secret []byte, raw string, purpose subscriberLink
 	if err != nil || !time.Unix(expiry, 0).After(now) {
 		return "", "", false
 	}
-	if purpose == subscriberLinkArticle && fields[2] == "" {
+	if (purpose == subscriberLinkArticle || purpose == subscriberLinkUnsubscribe) && fields[2] == "" {
 		return "", "", false
 	}
 	if purpose == subscriberLinkPreferences && fields[2] != "" {

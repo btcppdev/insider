@@ -171,4 +171,6 @@ Campaigns also use direct mailer jobs and `/job-status` reporting. Recipient
 suppression is checked through `/recipient-status`; the old campaign and audience
 relay settings are removed. Editor cancellation after queue acceptance uses a durable suppression outbox.
 Subscriber pauses and unsubscribe changes use the same durable propagation.
-One-click unsubscribe and a connected queue rehearsal remain launch blockers.
+One-click unsubscribe is implemented with a separate campaign-scoped signed
+POST link. A connected queue rehearsal and provider verification of DKIM-signed
+unsubscribe headers remain launch blockers.
