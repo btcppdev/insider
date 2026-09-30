@@ -227,6 +227,7 @@ func (server *Server) Routes() http.Handler {
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
+	go server.runSessionCleanup(ctx)
 	server.publishDue(ctx)
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
@@ -627,7 +628,10 @@ func (server *Server) subscriberAccess(w http.ResponseWriter, r *http.Request) {
 			copy.SubscriberID = subscriber.ID
 			user = &copy
 		}
-		server.sessions.Create(w, user)
+		if err := server.sessions.CreateContext(r.Context(), w, user); err != nil {
+			http.Error(w, "This subscription is unavailable.", http.StatusGone)
+			return
+		}
 	}
 	http.Redirect(w, r, "/p/"+url.PathEscape(publication.Slug), http.StatusSeeOther)
 }

@@ -434,8 +434,16 @@ local recovery/completion checks and the following audit gaps remain:
   with deletion, using consistent campaign/publication lock order. The full
   fresh-PostgreSQL race suite with the queue-only mailer fixture passes
   (`/private/tmp/insider-contributor-erasure-race-20260930.log`).
-- Sessions deny deleted accounts on access, but inactive session objects can retain
-  profile/email/token data until removed. Replica-wide cleanup needs coverage.
+- Session cleanup now checks each replica's inactive sessions on an independent
+  30-second timer, and the deletion receiver immediately sweeps its own replica.
+  It removes deleted/expired profiles and tokens without requiring a browser
+  request; database failures retain live sessions while access remains denied.
+  Session creation checks deletion before and after insertion, and confirmation
+  sessions now retain subscriber ownership. Full race tests with fresh PostgreSQL
+  and the mailer fixture pass, including two-replica cleanup and login/deletion
+  crossing (`/private/tmp/insider-session-erasure-verified-race-20260930.log`).
+  This is eventual per-replica cleanup, not proof that every deployed replica has
+  already swept; completion/operational verification still needs that distinction.
 - Signed newsletter links now honor deletion: preferences and one-click
   unsubscribe return gone; article links cannot create sessions. Open events carry
   the existing opaque recipient hash. Deletion removes matching activity and

@@ -1,6 +1,7 @@
 package insider
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"mime"
@@ -50,6 +51,10 @@ func (server *Server) accountEvent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "account deletion requires retry", http.StatusServiceUnavailable)
 		return
 	}
+	if err := server.sessions.PruneUnavailable(r.Context()); err != nil {
+		http.Error(w, "session cleanup requires retry", http.StatusServiceUnavailable)
+		return
+	}
 	select {
 	case server.transactionalWake <- struct{}{}:
 	default:
@@ -58,4 +63,25 @@ func (server *Server) accountEvent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Retry-After", "60")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = io.WriteString(w, "{\"status\":\"pending\"}\n")
+}
+
+func (server *Server) pruneSessions(ctx context.Context) {
+	sweepCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := server.sessions.PruneUnavailable(sweepCtx); err != nil {
+		server.logger.Printf("session cleanup requires retry")
+	}
+}
+
+func (server *Server) runSessionCleanup(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		server.pruneSessions(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

@@ -150,13 +150,18 @@ func (server *Server) confirmSubscription(w http.ResponseWriter, r *http.Request
 		server.internalError(w, err)
 		return
 	}
-	if user, _ := server.sessions.Current(r); user != nil {
-		user.Subscriber = subscriber.Active(time.Now().UTC())
-		if user.Email == "" {
-			user.Email = subscriber.Email
-		}
-	} else {
-		server.sessions.Create(w, &User{Email: subscriber.Email, Subscriber: true, Membership: MemberNone})
+	user, _ := server.sessions.Current(r)
+	if user == nil {
+		user = &User{Membership: MemberNone}
+	}
+	user.Subscriber = subscriber.Active(time.Now().UTC())
+	user.SubscriberID = subscriber.ID
+	if user.Email == "" {
+		user.Email = subscriber.Email
+	}
+	if err := server.sessions.CreateContext(r.Context(), w, user); err != nil {
+		http.Error(w, "This subscription is unavailable.", http.StatusGone)
+		return
 	}
 	destination := "/preferences/" + url.PathEscape(raw) + "?notice=" + url.QueryEscape("Subscription confirmed. Choose anything else you want to receive.")
 	http.Redirect(w, r, destination, http.StatusSeeOther)

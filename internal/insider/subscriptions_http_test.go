@@ -67,6 +67,14 @@ func TestSubscriptionHTTPRequiresConfirmationAndActivatesOnlyRequestedStream(t *
 	if confirmed.Code != http.StatusSeeOther {
 		t.Fatalf("confirm status = %d, body=%s", confirmed.Code, confirmed.Body.String())
 	}
+	sessionRequest := httptest.NewRequest(http.MethodGet, "/account", nil)
+	for _, cookie := range confirmed.Result().Cookies() {
+		sessionRequest.AddCookie(cookie)
+	}
+	confirmedUser, _ := server.sessions.Current(sessionRequest)
+	if confirmedUser == nil || confirmedUser.SubscriberID != subscriber.ID {
+		t.Fatal("confirmation session is not linked to its subscriber")
+	}
 	preferenceLocation := confirmed.Header().Get("Location")
 	if !strings.HasPrefix(preferenceLocation, "/preferences/") {
 		t.Fatalf("preference redirect = %q", preferenceLocation)

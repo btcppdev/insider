@@ -125,7 +125,9 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	user.AccessToken = token.AccessToken
-	manager.Create(w, user)
+	if err := manager.CreateContext(r.Context(), w, user); err != nil {
+		return nil, "", err
+	}
 	return user, attempt.ReturnTo, nil
 }
 
@@ -184,12 +186,82 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 }
 
 func (manager *SessionManager) Create(w http.ResponseWriter, user *User) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = manager.CreateContext(ctx, w, user)
+}
+
+func cloneSessionUser(user *User) *User {
+	if user == nil {
+		return nil
+	}
+	copy := *user
+	copy.Roles = append([]string(nil), user.Roles...)
+	return &copy
+}
+
+func (manager *SessionManager) CreateContext(ctx context.Context, w http.ResponseWriter, user *User) error {
+	if user == nil {
+		return errors.New("session user is required")
+	}
+	user = cloneSessionUser(user)
+	check := func() error {
+		if manager.UserAllowed != nil {
+			allowed, err := manager.UserAllowed(ctx, user)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrAccountDeleted
+			}
+		}
+		return nil
+	}
+	if err := check(); err != nil {
+		return err
+	}
 	id := secureRandom(32)
 	manager.mu.Lock()
 	manager.sessions[id] = session{User: user, CSRF: secureRandom(32), ExpiresAt: manager.now().Add(time.Hour)}
 	manager.pruneLocked()
 	manager.mu.Unlock()
+	// Close deletion between the first check and insertion, including a sweep
+	// whose snapshot was taken just before this session appeared.
+	if err := check(); err != nil {
+		manager.mu.Lock()
+		delete(manager.sessions, id)
+		manager.mu.Unlock()
+		return err
+	}
 	manager.setCookie(w, "insider_session", id, time.Hour)
+	return nil
+}
+
+// Every replica checks its own inactive sessions against durable account state.
+// A database outage denies requests elsewhere but does not erase live sessions.
+func (manager *SessionManager) PruneUnavailable(ctx context.Context) error {
+	manager.mu.Lock()
+	manager.pruneLocked()
+	snapshot := make(map[string]session, len(manager.sessions))
+	for id, item := range manager.sessions {
+		snapshot[id] = item
+	}
+	manager.mu.Unlock()
+	if manager.UserAllowed == nil {
+		return nil
+	}
+	for id, item := range snapshot {
+		allowed, err := manager.UserAllowed(ctx, item.User)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			manager.mu.Lock()
+			delete(manager.sessions, id)
+			manager.mu.Unlock()
+		}
+	}
+	return nil
 }
 
 func (manager *SessionManager) Current(r *http.Request) (*User, string) {
@@ -216,7 +288,7 @@ func (manager *SessionManager) Current(r *http.Request) (*User, string) {
 			return nil, ""
 		}
 	}
-	return current.User, current.CSRF
+	return cloneSessionUser(current.User), current.CSRF
 }
 
 func (manager *SessionManager) Logout(w http.ResponseWriter, r *http.Request) {
