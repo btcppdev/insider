@@ -3,12 +3,30 @@ package insider
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 var ErrClosureConflict = errors.New("verified Insider closure timing cannot be reversed")
+
+func closureEffective(status *ServiceClosure, now time.Time) bool {
+	return status != nil && status.ClosesAt != nil && !now.Before(*status.ClosesAt)
+}
+
+func (server *Server) rejectClosedPurchase(w http.ResponseWriter, r *http.Request) bool {
+	status, err := server.store.ServiceClosure(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return true
+	}
+	if closureEffective(status, time.Now()) {
+		http.Error(w, "Insider Edition has closed. New purchases are unavailable. Contact inbox@btcpp.dev for help with unused prepaid time.", http.StatusGone)
+		return true
+	}
+	return false
+}
 
 func validateClosure(status ServiceClosure, now time.Time) error {
 	if status.Service != "insider" || status.AsOf.IsZero() || status.AsOf.After(now.Add(30*time.Second)) || now.Sub(status.AsOf) > 5*time.Minute || (status.ClosesAt != nil && (status.ClosesAt.IsZero() || status.ClosesAt.Nanosecond() != 0)) {

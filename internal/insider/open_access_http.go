@@ -46,6 +46,9 @@ type openAccessCheckoutResponse struct {
 }
 
 func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	publication, err := server.store.GetBySlug(r.Context(), r.PathValue("slug"))
 	if err != nil || publication == nil || publication.Status != StatusPublished || publication.EffectiveAccess(time.Now().UTC()) != AccessMembers {
 		http.NotFound(w, r)
@@ -146,6 +149,9 @@ type openAccessFulfillmentPayload struct {
 }
 
 func (server *Server) createOpenAccessCheckout(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	publication, err := server.store.GetBySlug(r.Context(), r.PathValue("slug"))
 	if err != nil || publication == nil || publication.Status != StatusPublished {
 		http.NotFound(w, r)

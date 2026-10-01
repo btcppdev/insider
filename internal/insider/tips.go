@@ -51,6 +51,9 @@ type TipStatus struct {
 }
 
 func (server *Server) createTip(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	if !server.tipsEnabled() {
 		writeJSONError(w, "Lightning tips are not configured", http.StatusServiceUnavailable)
 		return

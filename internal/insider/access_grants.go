@@ -210,6 +210,9 @@ func (s *MemoryStore) HasPaidAccess(_ context.Context, personID, publicationID s
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if closureEffective(s.serviceClosure, now) {
+		return false, nil
+	}
 	if _, deleted := s.accountDeletions[personID]; deleted {
 		return false, nil
 	}
@@ -228,6 +231,9 @@ func (s *MemoryStore) HasMembershipAccess(_ context.Context, personID string, no
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if closureEffective(s.serviceClosure, now) {
+		return false, nil
+	}
 	if _, deleted := s.accountDeletions[personID]; deleted {
 		return false, nil
 	}
@@ -396,6 +402,7 @@ func (store *PostgresStore) HasPaidAccess(ctx context.Context, personID, publica
 		  SELECT 1 FROM insider_access_grants
 		  WHERE NOT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1) AND person_id=$1 AND revoked_at IS NULL AND starts_at <= $3
 		    AND (ends_at IS NULL OR ends_at > $3)
+ AND NOT EXISTS(SELECT 1 FROM insider_service_closure WHERE closes_at <= $3)
 		    AND (benefit='membership' OR (benefit='article' AND publication_id=$2::uuid))
 		)
 	`, personID, publicationID, now).Scan(&allowed)
@@ -412,6 +419,7 @@ func (store *PostgresStore) HasMembershipAccess(ctx context.Context, personID st
 		  SELECT 1 FROM insider_access_grants
 		  WHERE NOT EXISTS(SELECT 1 FROM insider_account_deletions WHERE person_id=$1) AND person_id=$1 AND benefit='membership' AND revoked_at IS NULL AND starts_at <= $2
 		    AND (ends_at IS NULL OR ends_at > $2)
+ AND NOT EXISTS(SELECT 1 FROM insider_service_closure WHERE closes_at <= $2)
 		)
 	`, personID, now).Scan(&allowed)
 	return allowed, err

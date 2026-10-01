@@ -36,6 +36,14 @@ func (server *Server) articleMarkdown(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	closure, err := server.store.ServiceClosure(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	if closureEffective(closure, now) && publication.EffectiveAccess(now) != AccessPublic {
+		canRead = false
+	}
 	if !canRead {
 		source = MemberPreviewText(publication.Markdown, MemberPreviewPercent)
 		if source != "" {

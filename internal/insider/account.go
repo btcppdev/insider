@@ -9,6 +9,9 @@ import (
 )
 
 func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	user, _ := server.sessions.Current(r)
 	if user == nil || strings.TrimSpace(user.PersonID) == "" {
 		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape("/account"), http.StatusSeeOther)

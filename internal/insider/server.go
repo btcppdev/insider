@@ -473,6 +473,15 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	closure, err := server.store.ServiceClosure(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	if closureEffective(closure, now) && publication.EffectiveAccess(now) != AccessPublic {
+		canRead = false
+		viewerIsMember = false
+	}
 	if !canRead {
 		clone := clonePublication(publication)
 		clone.HTML = string(RenderMemberPreview(publication.Markdown, MemberPreviewPercent))
