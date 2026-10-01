@@ -57,7 +57,7 @@
   </div>
   {{end}}
   {{else}}
-  <div class="front-page__empty"><p class="eyebrow">Edition forming</p><h2>The first dispatch is on its way.</h2></div>
+  <div class="front-page__empty">{{if .ServiceClosed}}<p class="eyebrow">Archive</p><h2>No published stories are available.</h2>{{else}}<p class="eyebrow">Edition forming</p><h2>The first dispatch is on its way.</h2>{{end}}</div>
   {{end}}
   {{if not .ServiceClosed}}<div class="front-subscribe">
     <div><p class="eyebrow">The briefing, on your terms</p><h2>Choose what reaches your inbox.</h2></div>
