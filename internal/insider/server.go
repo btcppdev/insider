@@ -297,6 +297,17 @@ func (server *Server) processDeliveries(ctx context.Context, maximum int) {
 }
 
 func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
+	closure, closureErr := server.store.ServiceClosure(ctx)
+	if closureErr != nil {
+		server.logger.Printf("check closure before delivery: %v", closureErr)
+		return
+	}
+	if closureEffective(closure, time.Now()) {
+		if err := server.store.ReconcileClosureDeliveries(ctx, time.Now()); err != nil {
+			server.logger.Printf("cancel closed deliveries: %v", err)
+		}
+		return
+	}
 	publication, err := server.store.GetByID(ctx, delivery.PublicationID)
 	result := DeliveryResult{}
 	if err == nil {

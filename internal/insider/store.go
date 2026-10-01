@@ -15,6 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	ReconcileClosureDeliveries(context.Context, time.Time) error
 	SaveServiceClosure(context.Context, ServiceClosure, time.Time) error
 	ServiceClosure(context.Context) (*ServiceClosure, error)
 	PendingMailerErasures(context.Context, time.Time, int) ([]MailerErasure, error)
@@ -391,6 +392,9 @@ func (s *MemoryStore) PublishDue(_ context.Context, now time.Time, limit int) ([
 func (s *MemoryStore) ClaimDeliveries(_ context.Context, worker string, now time.Time, lease time.Duration, limit int) ([]*Delivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if closureEffective(s.serviceClosure, now) {
+		return nil, nil
+	}
 	if limit <= 0 {
 		limit = 10
 	}

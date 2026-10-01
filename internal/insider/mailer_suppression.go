@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/jackc/pgx/v5"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -85,6 +86,10 @@ func (store *PostgresStore) FinishMailerSuppression(ctx context.Context, key str
 	return err
 }
 func (server *Server) processMailerSuppressions(ctx context.Context, maximum int) {
+	if err := server.store.ReconcileClosureDeliveries(ctx, time.Now().UTC()); err != nil {
+		server.logger.Printf("reconcile service closure: %v", err)
+		return
+	}
 	mailer := server.publisher.Mailer
 	if mailer == nil || mailer.Validate() != nil || maximum <= 0 {
 		return
@@ -172,10 +177,13 @@ func queueSubscriberSuppressionsTx(ctx context.Context, tx pgx.Tx, subscriberID 
 func (store *MemoryStore) MailerJobAllowed(_ context.Context, key string) (bool, error) {
 	store.mu.RLock()
 	defer store.mu.RUnlock()
+	if strings.HasPrefix(key, "insider:campaign:") && closureEffective(store.serviceClosure, time.Now()) {
+		return false, nil
+	}
 	return store.mailerSuppressions[key] == nil, nil
 }
 func (store *PostgresStore) MailerJobAllowed(ctx context.Context, key string) (bool, error) {
 	var allowed bool
-	err := store.pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM insider_mailer_suppressions WHERE job_key=$1)`, key).Scan(&allowed)
+	err := store.pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM insider_mailer_suppressions WHERE job_key=$1) AND NOT ($1 LIKE 'insider:campaign:%' AND EXISTS(SELECT 1 FROM insider_service_closure WHERE closes_at<=now()))`, key).Scan(&allowed)
 	return allowed, err
 }

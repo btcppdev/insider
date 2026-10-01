@@ -436,6 +436,7 @@ func (store *PostgresStore) ClaimDeliveries(ctx context.Context, worker string, 
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, deliverySelect+`
 		WHERE destination NOT IN ('web','podcast_rss')
+		  AND NOT EXISTS(SELECT 1 FROM insider_service_closure WHERE closes_at<=$1)
 		  AND available_at <= $1
 		  AND attempts < max_attempts
 		  AND (status IN ('pending','failed') OR (status='processing' AND lease_until <= $1))
