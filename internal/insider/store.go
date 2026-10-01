@@ -15,6 +15,8 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	SaveServiceClosure(context.Context, ServiceClosure, time.Time) error
+	ServiceClosure(context.Context) (*ServiceClosure, error)
 	PendingMailerErasures(context.Context, time.Time, int) ([]MailerErasure, error)
 	FinishMailerErasure(context.Context, string, time.Time, string) error
 	AccountDeleted(context.Context, string) (bool, error)
@@ -81,6 +83,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	serviceClosure            *ServiceClosure
 	mailerErasures            map[string]*MailerErasure
 	accountDeletions          map[string]time.Time
 	mailerSuppressions        map[string]*MailerSuppression

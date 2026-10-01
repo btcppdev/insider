@@ -227,6 +227,9 @@ func (server *Server) Routes() http.Handler {
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
+	if !server.config.DemoMode {
+		go server.runServiceClosure(ctx)
+	}
 	go server.runSessionCleanup(ctx)
 	go server.runAccountDeletionRecovery(ctx)
 	server.publishDue(ctx)

@@ -972,3 +972,21 @@ END;
 $$;
 CREATE TRIGGER insider_open_access_events_immutable BEFORE INSERT OR UPDATE OR DELETE ON insider_open_access_contribution_events
 FOR EACH ROW EXECUTE FUNCTION insider_guard_contribution_attribution();
+
+-- Verified service timing is independent of individual purchased periods.
+CREATE TABLE insider_service_closure (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ as_of timestamptz NOT NULL,
+ closes_at timestamptz CHECK(closes_at=date_trunc('second',closes_at))
+);
+CREATE FUNCTION insider_preserve_service_closure() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'verified closure timing cannot be deleted'; END IF;
+ IF NEW.as_of<OLD.as_of OR (OLD.closes_at IS NOT NULL AND NEW.closes_at IS DISTINCT FROM OLD.closes_at) THEN
+  RAISE EXCEPTION 'verified closure timing cannot be reversed';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER insider_service_closure_preserved BEFORE UPDATE OR DELETE ON insider_service_closure
+FOR EACH ROW EXECUTE FUNCTION insider_preserve_service_closure();
