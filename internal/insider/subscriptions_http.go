@@ -53,6 +53,9 @@ type transactionalEmailRequest struct {
 }
 
 func (server *Server) requestSubscription(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		server.renderSubscriptionRequest(w, r, subscriptionRequestPage{Error: "That signup request was invalid."}, http.StatusBadRequest)
@@ -127,6 +130,9 @@ func (server *Server) renderSubscriptionRequest(w http.ResponseWriter, r *http.R
 }
 
 func (server *Server) confirmSubscription(w http.ResponseWriter, r *http.Request) {
+	if server.rejectClosedPurchase(w, r) {
+		return
+	}
 	digest, ok := subscriberTokenDigest(r.URL.Query().Get("token"))
 	if !ok {
 		http.Error(w, "That confirmation link is invalid or expired.", http.StatusGone)

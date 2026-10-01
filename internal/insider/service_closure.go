@@ -10,6 +10,18 @@ import (
 )
 
 var ErrClosureConflict = errors.New("verified Insider closure timing cannot be reversed")
+var ErrServiceClosed = errors.New("Insider Edition has closed; new subscriptions and publishing are unavailable")
+
+func requireOpenServiceTx(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	var closed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_service_closure WHERE closes_at<=$1)`, now).Scan(&closed); err != nil {
+		return err
+	}
+	if closed {
+		return ErrServiceClosed
+	}
+	return nil
+}
 
 func closureEffective(status *ServiceClosure, now time.Time) bool {
 	return status != nil && status.ClosesAt != nil && !now.Before(*status.ClosesAt)
@@ -22,7 +34,7 @@ func (server *Server) rejectClosedPurchase(w http.ResponseWriter, r *http.Reques
 		return true
 	}
 	if closureEffective(status, time.Now()) {
-		http.Error(w, "Insider Edition has closed. New purchases are unavailable. Contact inbox@btcpp.dev for help with unused prepaid time.", http.StatusGone)
+		http.Error(w, "Insider Edition has closed. New purchases and subscriptions are unavailable. Contact inbox@btcpp.dev for help with unused prepaid time.", http.StatusGone)
 		return true
 	}
 	return false

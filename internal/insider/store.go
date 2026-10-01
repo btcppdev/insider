@@ -344,6 +344,9 @@ func (s *MemoryStore) PublishNow(_ context.Context, publication *Publication) er
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if closureEffective(s.serviceClosure, now) {
+		return ErrServiceClosed
+	}
 	s.saveLocked(publication)
 	s.deliveries[publication.ID] = plannedDeliveries(publication, now)
 	return nil
@@ -352,6 +355,9 @@ func (s *MemoryStore) PublishNow(_ context.Context, publication *Publication) er
 func (s *MemoryStore) PublishDue(_ context.Context, now time.Time, limit int) ([]*Publication, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if closureEffective(s.serviceClosure, now) {
+		return nil, nil
+	}
 	if limit <= 0 {
 		limit = 20
 	}

@@ -361,6 +361,9 @@ func (store *PostgresStore) PublishNow(ctx context.Context, publication *Publica
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := requireOpenServiceTx(ctx, tx, now); err != nil {
+		return err
+	}
 	if err := savePublication(ctx, tx, publication); err != nil {
 		return err
 	}
@@ -379,6 +382,12 @@ func (store *PostgresStore) PublishDue(ctx context.Context, now time.Time, limit
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := requireOpenServiceTx(ctx, tx, now); err != nil {
+		if errors.Is(err, ErrServiceClosed) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, publicationSelect+`
 		WHERE (status='scheduled' AND publish_at <= $1)
 		   OR (status='published' AND (

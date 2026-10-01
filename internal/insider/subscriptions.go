@@ -320,6 +320,9 @@ func (store *MemoryStore) SaveSubscriberToken(_ context.Context, token *Subscrib
 func (store *MemoryStore) ConfirmSubscription(_ context.Context, tokenHash []byte, now time.Time) (*Subscriber, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	if closureEffective(store.serviceClosure, now) {
+		return nil, ErrServiceClosed
+	}
 	token := store.subscriberTokens[hex.EncodeToString(tokenHash)]
 	if token == nil || token.Purpose != SubscriberTokenConfirmation || token.ConsumedAt != nil || !token.ExpiresAt.After(now) {
 		return nil, ErrNotFound
@@ -378,6 +381,14 @@ func (store *MemoryStore) SaveSubscriberPreferences(_ context.Context, subscribe
 	}
 	if err := validatePreferenceSet(preferences); err != nil {
 		return err
+	}
+	if closureEffective(store.serviceClosure, now) {
+		for _, updated := range preferences {
+			index := subscriberPreferenceIndex(subscriber, updated.Stream)
+			if updated.Status == SubscriptionSubscribed && subscriber.Preferences[index].Status != SubscriptionSubscribed {
+				return ErrServiceClosed
+			}
+		}
 	}
 	now = now.UTC()
 	for _, updated := range preferences {

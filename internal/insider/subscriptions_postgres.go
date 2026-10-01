@@ -198,6 +198,9 @@ func (store *PostgresStore) ConfirmSubscription(ctx context.Context, tokenHash [
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := requireOpenServiceTx(ctx, tx, now); err != nil {
+		return nil, err
+	}
 	var subscriberID, stream, source string
 	if err = tx.QueryRow(ctx, `SELECT subscriber_id::text FROM insider_subscriber_tokens WHERE token_hash=$1`, tokenHash).Scan(&subscriberID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -290,6 +293,10 @@ func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subsc
 	if err := lockLiveSubscriberTx(ctx, tx, subscriberID); err != nil {
 		return err
 	}
+	closureErr := requireOpenServiceTx(ctx, tx, now)
+	if closureErr != nil && !errors.Is(closureErr, ErrServiceClosed) {
+		return closureErr
+	}
 	now = now.UTC()
 	for _, updated := range preferences {
 		var previous SubscriptionStatus
@@ -300,6 +307,9 @@ func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subsc
 			WHERE subscriber_id=$1::uuid AND stream=$2 FOR UPDATE
 		`, subscriberID, updated.Stream).Scan(&previous, &previousMode, &consentedAt); err != nil {
 			return err
+		}
+		if closureErr != nil && updated.Status == SubscriptionSubscribed && previous != SubscriptionSubscribed {
+			return ErrServiceClosed
 		}
 		var nextConsentedAt, nextUnsubscribedAt *time.Time
 		switch updated.Status {

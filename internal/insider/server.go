@@ -1361,6 +1361,10 @@ func (server *Server) validCSRF(r *http.Request) bool {
 	return expected != "" && len(expected) == len(provided) && subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1
 }
 func (server *Server) internalError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrServiceClosed) {
+		http.Error(w, err.Error(), http.StatusGone)
+		return
+	}
 	server.logger.Printf("request failed: %v", err)
 	http.Error(w, "Something went wrong.", http.StatusInternalServerError)
 }

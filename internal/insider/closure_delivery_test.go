@@ -2,6 +2,7 @@ package insider
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -106,6 +107,48 @@ func TestClosureCancelsAcceptedCampaignAndPreservesReceiptDelivery(t *testing.T)
 			claimed, err := store.ClaimDeliveries(ctx, "closure-test", now, time.Minute, 10)
 			if err != nil || len(claimed) != 0 {
 				t.Fatal("claimed closed work", claimed, err)
+			}
+			// Closure must not publish new web/RSS work or consume confirmations.
+			scheduled := testPublication()
+			scheduled.ID = ""
+			scheduled.Slug = "closed-scheduled-" + randomID()
+			scheduled.Status = StatusScheduled
+			scheduled.PublishAt = &now
+			scheduled.PublishedAt = nil
+			if err := store.Save(ctx, scheduled); err != nil {
+				t.Fatal(err)
+			}
+			if due, err := store.PublishDue(ctx, now, 100); err != nil || len(due) != 0 {
+				t.Fatal("published after closure", due, err)
+			}
+			if err := store.PublishNow(ctx, scheduled); !errors.Is(err, ErrServiceClosed) {
+				t.Fatal("manual publish after closure", err)
+			}
+			saved, err := store.GetByID(ctx, scheduled.ID)
+			if err != nil || saved.Status != StatusScheduled {
+				t.Fatal("changed scheduled article", saved, err)
+			}
+			_, token, err := NewSubscriberToken(subscriber.ID, SubscriberTokenConfirmation, SeriesDeepDives.NewsletterStream(), "closure-test", now, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SaveSubscriberToken(ctx, token); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.ConfirmSubscription(ctx, token.TokenHash, now); !errors.Is(err, ErrServiceClosed) {
+				t.Fatal("confirmed after closure", err)
+			}
+			for i := range prefs {
+				prefs[i].Status = SubscriptionSubscribed
+			}
+			if err := store.SaveSubscriberPreferences(ctx, subscriber.ID, prefs, nil, "closed-preferences", now); !errors.Is(err, ErrServiceClosed) {
+				t.Fatal("activated via preferences", err)
+			}
+			for i := range prefs {
+				prefs[i].Status = SubscriptionUnsubscribed
+			}
+			if err := store.SaveSubscriberPreferences(ctx, subscriber.ID, prefs, nil, "closed-unsubscribe", now); err != nil {
+				t.Fatal("unsubscribe blocked", err)
 			}
 		})
 	}
