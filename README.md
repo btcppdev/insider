@@ -187,7 +187,7 @@ go build -tags=integration -o /private/tmp/insider-mailer-fixture ./cmd/queue-fi
 Then run in the Insider development environment:
 
 ```sh
-INSIDER_MAILER_FIXTURE_BINARY=/private/tmp/insider-mailer-fixture go test -race ./internal/insider -run TestConnectedMailerCampaignRetryAndUnsubscribe -count=1 -v
+INSIDER_MAILER_FIXTURE_BINARY=/private/tmp/insider-mailer-fixture go test -race ./internal/insider -run 'TestConnectedMailerCampaign(Closure|RetryAndUnsubscribe)' -count=1 -v
 ```
 
 This opt-in test starts the actual queue API on loopback with disposable SQLite,

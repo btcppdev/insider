@@ -19,6 +19,14 @@ import (
 
 // The fixture runs the actual mailer API and SQLite queue, never a provider.
 func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
+	testConnectedMailerCancellation(t, false)
+}
+
+func TestConnectedMailerCampaignClosure(t *testing.T) {
+	testConnectedMailerCancellation(t, true)
+}
+
+func testConnectedMailerCancellation(t *testing.T, closed bool) {
 	binary := os.Getenv("INSIDER_MAILER_FIXTURE_BINARY")
 	if binary == "" {
 		t.Skip("INSIDER_MAILER_FIXTURE_BINARY required")
@@ -171,16 +179,27 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	if err != nil || stats.RecipientCount != 1 || stats.ScheduledCount != 1 || stats.SentCount != 0 || stats.DeliveredCount != 0 {
 		t.Fatalf("queued campaign stats %#v %v", stats, err)
 	}
-	unsubscribe, err := url.Parse(manifest.Jobs[0].UnsubscribeURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, unsubscribe.RequestURI(), strings.NewReader("List-Unsubscribe=One-Click"))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response := httptest.NewRecorder()
-	server.Routes().ServeHTTP(response, request)
-	if response.Code != 200 {
-		t.Fatalf("unsubscribe %d %s", response.Code, response.Body.String())
+	if closed {
+		cutoff := time.Now().UTC().Truncate(time.Second)
+		if err := store.SaveServiceClosure(ctx, ServiceClosure{Service: "insider", AsOf: cutoff, ClosesAt: &cutoff}, cutoff); err != nil {
+			t.Fatal(err)
+		}
+		// The consent remains active: service closure itself must cancel delivery.
+		if allowed, err := store.MailerJobAllowed(ctx, key); err != nil || allowed {
+			t.Fatal("closure allowed campaign", allowed, err)
+		}
+	} else {
+		unsubscribe, err := url.Parse(manifest.Jobs[0].UnsubscribeURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, unsubscribe.RequestURI(), strings.NewReader("List-Unsubscribe=One-Click"))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		server.Routes().ServeHTTP(response, request)
+		if response.Code != 200 {
+			t.Fatalf("unsubscribe %d %s", response.Code, response.Body.String())
+		}
 	}
 	server.processMailerSuppressions(ctx, 100)
 	pending, err := store.PendingMailerSuppressions(ctx, time.Now().Add(time.Hour), 100)
@@ -223,6 +242,9 @@ func TestConnectedMailerCampaignRetryAndUnsubscribe(t *testing.T) {
 	}
 	if err = json.Unmarshal(raw, &counts); err != nil || counts.Jobs != 1 {
 		t.Fatalf("retry created duplicate queue rows: %s %v", raw, err)
+	}
+	if closed {
+		return
 	}
 	// Link this subscriber to an account, then delete it after unsubscribe.
 	confirmation := testTransactionalMessage("connected-confirmation:" + subscriber.ID)
