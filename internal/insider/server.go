@@ -71,6 +71,8 @@ type Server struct {
 }
 
 type pageData struct {
+	ServiceClosesAt     *time.Time
+	ServiceClosed       bool
 	Title               string
 	Description         string
 	CanonicalURL        string
@@ -1217,6 +1219,16 @@ func (server *Server) parseEditorialTime(value string) (time.Time, error) {
 }
 
 func (server *Server) render(w http.ResponseWriter, r *http.Request, name string, data pageData) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	closure, err := server.store.ServiceClosure(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	if closure != nil {
+		data.ServiceClosesAt = closure.ClosesAt
+	}
+	data.ServiceClosed = closureEffective(closure, time.Now())
 	user, csrf := server.sessions.Current(r)
 	if data.User == nil {
 		data.User = user
@@ -1246,8 +1258,8 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.AssetUploads = server.assets != nil
 	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
 	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
-	data.TipsEnabled = server.tipsEnabled()
-	data.OpenAccessCheckout = server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != "")
+	data.TipsEnabled = !data.ServiceClosed && server.tipsEnabled()
+	data.OpenAccessCheckout = !data.ServiceClosed && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
 	funcs := template.FuncMap{

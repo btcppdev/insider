@@ -16,7 +16,7 @@
       <p class="eyebrow">Collective release</p><h2 id="open-access-title">Help open this reporting to everyone.</h2>
       <p>Reader purchases count toward a permanent public release. Ten annual memberships, 1,000 {{formatUSD .OpenAccessCampaign.ArticlePriceCents}} article unlocks, or production cost plus 25% opens the full article—whichever target is highest.</p>
       <div class="open-access-progress"><progress max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress><div><b>{{formatUSD .OpenAccessCampaign.FundedCents}} funded</b><span>{{formatUSD .OpenAccessCampaign.TargetCents}} target · {{formatUSD .OpenAccessCampaign.RemainingCents}} to go</span></div></div>
-      {{if .User}}
+      {{if .ServiceClosed}}<p class="open-access-campaign__status">Funding has ended because Insider Edition has closed.</p>{{else if .User}}
         {{if .OpenAccessCheckout}}<form class="open-access-actions" method="post" action="/p/{{.Publication.Slug}}/open-access/checkout">
           <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
           <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
@@ -44,7 +44,7 @@
         <div class="prose member-preview__body">{{safeHTML .Publication.HTML}}</div>
         <section class="paywall paywall--preview">
 	          <p class="eyebrow">Preview complete / {{.PreviewBoundary}}</p>
-	          {{if eq .ArticleAccess "subscribers"}}
+	          {{if .ServiceClosed}}<h2>This preview remains available.</h2><p>Insider Edition has closed. Paid and subscriber access has ended.</p>{{else if eq .ArticleAccess "subscribers"}}
 	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
 	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{seriesLabel .Publication}} →</button></form>
 	          <a class="paywall-signin" href="/auth/login">Already subscribed? Sign in</a>

@@ -31,7 +31,14 @@
       {{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
     </nav>
   </header>
-  <main>{{template "content" .}}</main>
+  <main>
+    {{if .ServiceClosesAt}}<section class="service-closure" role="status" aria-label="Service closure">
+      <h2>{{if .ServiceClosed}}Insider Edition has closed.{{else}}Insider Edition is closing.{{end}}</h2>
+      <p>{{if .ServiceClosed}}Publishing and newsletter delivery have stopped. New subscriptions and purchases are unavailable. Public stories remain readable.{{else}}Publishing, newsletter delivery and paid access will end on <time datetime="{{.ServiceClosesAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.ServiceClosesAt.UTC.Format "January 2, 2006 at 15:04 UTC"}}</time>.{{end}}</p>
+      <p>Unused prepaid time is refundable on permanent closure. Contact <a href="mailto:inbox@btcpp.dev">inbox@btcpp.dev</a> for help. You can still sign in to view receipts and manage newsletter preferences.</p>
+    </section>{{end}}
+    {{template "content" .}}
+  </main>
   <footer class="site-footer">
     <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
     <div class="footer-links"><a href="https://btcpp.dev">btcpp.dev ↗</a><a href="/feed">RSS</a><a href="/podcast/feed.xml">Podcast RSS</a><span>© {{.Year}} bitcoin++</span></div>

@@ -59,11 +59,11 @@
   {{else}}
   <div class="front-page__empty"><p class="eyebrow">Edition forming</p><h2>The first dispatch is on its way.</h2></div>
   {{end}}
-  <div class="front-subscribe">
+  {{if not .ServiceClosed}}<div class="front-subscribe">
     <div><p class="eyebrow">The briefing, on your terms</p><h2>Choose what reaches your inbox.</h2></div>
     <form class="subscribe subscribe--compact" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="front-newsletter-email">Email address</label><input id="front-newsletter-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Get Insider <span>→</span></button></form>
     <p>Starts with Last Week in Bitcoin. Every reader can tune streams, frequency, pauses, and unsubscribe settings.</p>
-  </div>
+  </div>{{end}}
 </section>
 {{if .Publications}}
 <section class="latest">
@@ -72,5 +72,5 @@
 </section>
 {{end}}
 <section class="network-field"><div class="network-field__intro"><p class="eyebrow">One source / open distribution</p><h2>Reporting built to travel.</h2><p>Insider publishes a durable canonical record, then carries the same work across the channels where Bitcoin’s conversations already happen.</p></div><ol class="route-list"><li><span>01</span><div><b>Web</b><small>Canonical archive</small></div></li><li><span>02</span><div><b>Email</b><small>Direct to readers</small></div></li><li><span>23</span><div><b>Nostr</b><small>Addressable event</small></div></li><li><span>∞</span><div><b>RSS</b><small>Open syndication</small></div></li></ol><p class="network-field__note">NO PLATFORM LOCK-IN <span>·</span> HUMAN-READABLE SOURCE <span>·</span> PORTABLE DISTRIBUTION</p></section>
-<section class="membership-band"><div class="membership-band__register" aria-hidden="true"><span>MEMBERSHIP / READER FUNDED</span><span>ACCESS / DEEP ARCHIVE</span></div><p class="eyebrow">Fund the signal</p><h2>Go beyond the weekly briefing.</h2><p>Member support pays writers and keeps deeply technical reporting open, durable, and independent.</p><a class="button button--light" href="{{.MembershipURL}}">Become an Insider →</a></section>
+{{if not .ServiceClosed}}<section class="membership-band"><div class="membership-band__register" aria-hidden="true"><span>MEMBERSHIP / READER FUNDED</span><span>ACCESS / DEEP ARCHIVE</span></div><p class="eyebrow">Fund the signal</p><h2>Go beyond the weekly briefing.</h2><p>Member support pays writers and keeps deeply technical reporting open, durable, and independent.</p><a class="button button--light" href="{{.MembershipURL}}">Become an Insider →</a></section>{{end}}
 {{end}}
