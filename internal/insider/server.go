@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/btcppdev/insider/internal/emaildirectory"
 	"html/template"
 	"io/fs"
 	"log"
@@ -23,6 +24,7 @@ import (
 var webFiles embed.FS
 
 type ServerConfig struct {
+	EmailDirectoryToken      string
 	BaseURL                  string
 	BitcoinPlusPlus          string
 	OAuth                    OAuthConfig
@@ -52,6 +54,7 @@ type ServerConfig struct {
 }
 
 type Server struct {
+	directory         *emaildirectory.Client
 	config            ServerConfig
 	store             Store
 	sessions          *SessionManager
@@ -157,7 +160,10 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	config.EditorialTimezone = timezone
 	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
 	server.sessions.UserAllowed = server.sessionUserAllowed
-	server.publisher = &Publisher{MailerJobAllowed: store.MailerJobAllowed, BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, Mailer: &DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain, HTTP: server.httpClient}, HTTPClient: server.httpClient}
+	if config.EmailDirectoryToken != "" {
+		server.directory = &emaildirectory.Client{BaseURL: config.BitcoinPlusPlus, Token: config.EmailDirectoryToken, Service: "insider"}
+	}
+	server.publisher = &Publisher{DirectoryAllowed: server.directoryAllowed, MailerJobAllowed: store.MailerJobAllowed, BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, Mailer: &DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain, HTTP: server.httpClient}, HTTPClient: server.httpClient}
 	return server
 }
 
@@ -242,6 +248,9 @@ func (server *Server) StartScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-server.transactionalWake:
+			if err := server.processEmailDirectory(ctx); err != nil {
+				server.logger.Printf("email directory sync failed: %v", err)
+			}
 			server.processMailerErasures(ctx, 100)
 			server.processMailerSuppressions(ctx, 100)
 			server.processTransactionalEmails(ctx, 100)
@@ -268,6 +277,9 @@ func (server *Server) publishDue(ctx context.Context) {
 	}
 	if err := server.store.RequeueWaitingDeliveries(ctx, configured); err != nil {
 		server.logger.Printf("requeue configured destinations: %v", err)
+	}
+	if err := server.processEmailDirectory(ctx); err != nil {
+		server.logger.Printf("email directory sync failed: %v", err)
 	}
 	server.processMailerErasures(ctx, 100)
 	server.processMailerSuppressions(ctx, 100)

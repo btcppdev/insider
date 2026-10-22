@@ -62,6 +62,7 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 
 type Publisher struct {
 	MailerJobAllowed func(context.Context, string) (bool, error)
+	DirectoryAllowed func(context.Context, string, []string) (bool, error)
 	BaseURL          string
 	WebhookURL       string
 	WebhookToken     string
@@ -177,6 +178,15 @@ func (publisher *Publisher) deliverCampaign(ctx context.Context, publication *Pu
 	}
 	accepted := 0
 	for _, job := range payload.Jobs {
+		if publisher.DirectoryAllowed != nil {
+			allowed, err := publisher.DirectoryAllowed(ctx, job.To, audience.Streams)
+			if err != nil {
+				return DeliveryResult{}, err
+			}
+			if !allowed {
+				continue
+			}
+		}
 		if publisher.MailerJobAllowed != nil {
 			allowed, err := publisher.MailerJobAllowed(ctx, job.JobKey)
 			if err != nil {

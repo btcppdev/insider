@@ -3,6 +3,7 @@
   <div class="subscriber-register" aria-hidden="true"><span>DELIVERY / READER CONTROLLED</span><span>CONSENT / EXPLICIT</span></div>
   <p class="eyebrow">Inbox controls</p>
   <h1>Choose your signal.</h1>
+  <p><a href="{{.BitcoinPlusPlusURL}}/email-preferences">Manage email subscriptions across bitcoin++</a></p>
   {{if .PreferencePage.Error}}
     <p class="subscriber-error" role="alert">{{.PreferencePage.Error}}</p>
     <p>Preference links expire to keep your account safe. Use any recent Insider email to return here, or subscribe again for a fresh link.</p>
@@ -14,6 +15,7 @@
       <div><strong>{{.PreferencePage.ActiveCount}}</strong><span>active streams</span></div>
     </div>
     <form class="preference-form" method="post" action="/preferences/{{.PreferencePage.Token}}">
+      <input type="hidden" name="snapshot" value="{{.PreferencePage.Snapshot}}">
       <fieldset class="stream-choices">
         <legend>Publications</legend>
         {{range .PreferencePage.Streams}}

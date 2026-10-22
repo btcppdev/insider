@@ -1,6 +1,8 @@
 package insider
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -22,6 +24,7 @@ type subscriberPreferenceView struct {
 }
 
 type subscriberPreferencePage struct {
+	Snapshot    string
 	Token       string
 	Email       string
 	Streams     []subscriberPreferenceView
@@ -116,7 +119,7 @@ func (server *Server) sendSubscriptionConfirmation(r *http.Request, subscriber *
 	}
 	requestBody.Recipient.Email = subscriber.Email
 	escapedURL, escapedName := html.EscapeString(confirmationURL), html.EscapeString(stream.Name)
-	requestBody.HTML = `<!doctype html><html><body style="margin:0;background:#080808;color:#f4f0e7;font-family:Arial,sans-serif"><div style="max-width:620px;margin:auto;padding:34px"><p style="color:#9bea38;font:700 12px monospace;letter-spacing:.12em">BITCOIN++ / INSIDER EDITION</p><h1 style="font-size:32px">Confirm ` + escapedName + `</h1><p style="line-height:1.6;color:#c8c3b8">One click confirms this free email stream. It does not start a paid membership or opt you into any other publication.</p><p><a style="display:inline-block;padding:14px 18px;background:#f4f0e7;color:#080808;font-weight:700;text-decoration:none" href="` + escapedURL + `">Confirm subscription →</a></p><p style="margin-top:34px;color:#8d897f;font-size:12px">Memberships and purchases never imply newsletter consent. This link expires in 48 hours.</p></div></body></html>`
+	requestBody.HTML = `<!doctype html><html><body style="margin:0;background:#080808;color:#f4f0e7;font-family:Arial,sans-serif"><div style="max-width:620px;margin:auto;padding:34px"><p style="color:#9bea38;font:700 12px monospace;letter-spacing:.12em">BITCOIN++ / INSIDER EDITION</p><h1 style="font-size:32px">Confirm ` + escapedName + `</h1><p style="line-height:1.6;color:#c8c3b8">Confirming creates or links your free bitcoin++ account and subscribes you to this email stream. It does not start a paid membership or select other newsletters.</p><p><a style="display:inline-block;padding:14px 18px;background:#f4f0e7;color:#080808;font-weight:700;text-decoration:none" href="` + escapedURL + `">Confirm subscription →</a></p><p style="margin-top:34px;color:#8d897f;font-size:12px">Memberships and purchases never imply newsletter consent. This link expires in 48 hours.</p></div></body></html>`
 	return server.enqueueTransactionalEmail(r.Context(), requestBody)
 }
 
@@ -147,6 +150,19 @@ func (server *Server) confirmSubscription(w http.ResponseWriter, r *http.Request
 		server.internalError(w, err)
 		return
 	}
+	if server.directory != nil {
+		if store, ok := server.store.(*PostgresStore); ok {
+			if err := server.syncDirectorySubscriber(r.Context(), store, subscriber.ID); err != nil {
+				http.Error(w, "Your email is confirmed. Account setup is pending and will retry automatically. Please return shortly to sign in.", http.StatusServiceUnavailable)
+				return
+			}
+			subscriber, err = store.SubscriberByID(r.Context(), subscriber.ID)
+			if err != nil {
+				server.internalError(w, err)
+				return
+			}
+		}
+	}
 	raw, token, err := NewSubscriberToken(subscriber.ID, SubscriberTokenPreferences, "", "confirmed-subscription", time.Now().UTC(), subscriberPreferenceLifetime)
 	if err != nil {
 		server.internalError(w, err)
@@ -157,11 +173,14 @@ func (server *Server) confirmSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 	user, _ := server.sessions.Current(r)
-	if user == nil {
+	if user == nil || (subscriber.PersonID != "" && user.PersonID != subscriber.PersonID) || normalizeEmail(user.Email) != normalizeEmail(subscriber.Email) {
 		user = &User{Membership: MemberNone}
 	}
 	user.Subscriber = subscriber.Active(time.Now().UTC())
 	user.SubscriberID = subscriber.ID
+	if subscriber.PersonID != "" {
+		user.PersonID = subscriber.PersonID
+	}
 	if user.Email == "" {
 		user.Email = subscriber.Email
 	}
@@ -187,6 +206,10 @@ func (server *Server) updateSubscriberPreferences(w http.ResponseWriter, r *http
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		server.renderSubscriberPreferences(w, r, raw, "That preference form was invalid.", http.StatusBadRequest)
+		return
+	}
+	if server.directory != nil && r.FormValue("snapshot") != preferenceSnapshot(subscriber) {
+		server.renderSubscriberPreferences(w, r, raw, "Your preferences changed. Review the current choices and save again.", http.StatusConflict)
 		return
 	}
 	selected := make(map[string]bool, len(r.Form["streams"]))
@@ -272,6 +295,7 @@ func (server *Server) renderSubscriberPreferences(w http.ResponseWriter, r *http
 	page := &subscriberPreferencePage{Token: raw, Notice: r.URL.Query().Get("notice"), Error: message}
 	if subscriber, err := server.subscriberForPreferenceLink(r, raw); err == nil {
 		page.Email, page.PausedUntil = subscriber.Email, subscriber.PausedUntil
+		page.Snapshot = preferenceSnapshot(subscriber)
 		current := make(map[string]SubscriptionPreference, len(subscriber.Preferences))
 		for _, preference := range subscriber.Preferences {
 			current[preference.Stream] = preference
@@ -314,4 +338,21 @@ func (server *Server) subscriberForPreferenceLink(r *http.Request, raw string) (
 		return nil, ErrNotFound
 	}
 	return subscriber, nil
+}
+
+func preferenceSnapshot(s *Subscriber) string {
+	type choice struct {
+		Stream string
+		Status SubscriptionStatus
+		Mode   DeliveryMode
+	}
+	values := []choice{}
+	for _, p := range s.Preferences {
+		values = append(values, choice{p.Stream, p.Status, p.DeliveryMode})
+	}
+	b, _ := json.Marshal(struct {
+		Choices []choice
+		Pause   *time.Time
+	}{values, s.PausedUntil})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }

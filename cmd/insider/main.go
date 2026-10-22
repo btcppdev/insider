@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/btcppdev/insider/internal/emaildirectory"
 	"github.com/btcppdev/insider/internal/insider"
 )
 
@@ -26,7 +27,8 @@ func main() {
 		}
 	}
 	config := insider.ServerConfig{
-		BaseURL: baseURL, BitcoinPlusPlus: btcppURL, TrackingSecret: []byte(sessionSecret),
+		EmailDirectoryToken: os.Getenv("EMAIL_DIRECTORY_TOKEN"),
+		BaseURL:             baseURL, BitcoinPlusPlus: btcppURL, TrackingSecret: []byte(sessionSecret),
 		DemoMode: demoMode, PodcastArtwork: strings.TrimRight(baseURL, "/") + "/static/podcast-artwork.svg",
 		PublishWebhook: os.Getenv("PUBLISH_WEBHOOK_URL"), PublishToken: os.Getenv("PUBLISH_WEBHOOK_TOKEN"),
 		EditorialTimezone: env("EDITORIAL_TIMEZONE", "America/Chicago"),
@@ -44,6 +46,11 @@ func main() {
 		ProjectionToken:          os.Getenv("BTCPP_PROJECTION_TOKEN"),
 		AssetStorage:             assetStorage,
 		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
+	}
+	if !demoMode || config.EmailDirectoryToken != "" {
+		if err := (&emaildirectory.Client{BaseURL: btcppURL, Token: config.EmailDirectoryToken, Service: "insider"}).Validate(); err != nil {
+			logger.Fatal("EMAIL_DIRECTORY_TOKEN and a valid BTCPP_BASE_URL are required")
+		}
 	}
 	if config.AccountEventsToken != "" && len(strings.TrimSpace(config.AccountEventsToken)) < 32 {
 		logger.Fatal("INSIDER_ACCOUNT_EVENTS_TOKEN must contain at least 32 characters")
