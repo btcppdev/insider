@@ -8,8 +8,8 @@ default avatar. Imports do not silently provision accounts from unverified addre
 Set `EMAIL_DIRECTORY_TOKEN` in the root `.env` to the separate 32+ character secret
 configured as `EMAIL_DIRECTORY_INSIDER_TOKEN` on bitcoin++. `BTCPP_BASE_URL` selects
 the central origin. Production startup requires this configuration. Apply bitcoin++
-migrations 129 and 130 and deploy its directory API before deploying Insider's
-migration 002 and worker changes.
+migrations 129 and 130 and deploy its directory API before deploying Insider. Directory tables and triggers are included in Insider's
+initial schema; there is no separate pre-launch upgrade migration.
 
 The worker maintains `shared_contact_id` and local stream projections. Preference
 changes and confirmed signup proofs have durable queues. Idempotency and expected
@@ -33,3 +33,7 @@ a message already being delivered cannot be recalled.
 Local PostgreSQL tests cover verified signup, linking, synchronization, outage retry,
 unsubscribe and account deletion. Real email delivery, production credentials and
 production deployment still require a launch rehearsal.
+
+Pre-launch schema changes are folded into the initial schema. Fresh databases
+include the directory queues and triggers directly. Old development databases
+are not automatically upgraded; use a fresh database for a clean rehearsal.
