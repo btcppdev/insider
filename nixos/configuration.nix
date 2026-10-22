@@ -59,6 +59,8 @@
   };
 
   services.nginx = {
+    # October 2026 security fixes; keep the stable branch explicitly selected.
+    package = pkgs.nginxStable;
     enable = true;
     recommendedProxySettings = true;
     recommendedTlsSettings = true;

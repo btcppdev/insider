@@ -26,7 +26,7 @@
     let
       insiderFor =
         pkgs:
-        pkgs.buildGoModule {
+        pkgs.buildGo127Module {
           pname = "btcpp-insider";
           version = "0.1.0";
           src = pkgs.lib.fileset.toSource {
@@ -74,7 +74,7 @@
         };
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [
-            go
+            go_1_27
             gopls
             gotools
             doctl

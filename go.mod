@@ -2,6 +2,8 @@ module github.com/btcppdev/insider
 
 go 1.25.0
 
+toolchain go1.27.3
+
 require github.com/gomarkdown/markdown v0.0.0-20250311123330-531bef5e742b
 
 require github.com/jackc/pgx/v5 v5.9.2
