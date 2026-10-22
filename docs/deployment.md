@@ -28,7 +28,7 @@ sockets. The DigitalOcean and NixOS firewalls expose only SSH, HTTP, and HTTPS.
 2. Copy `terraform/terraform.tfvars.example` to
    `terraform/terraform.tfvars`. Review the region and size, set the correct SSH
    key, and restrict `ssh_source_addresses` to trusted CIDRs if practical.
-3. Copy `.env.beta.example` to `.env.beta` and fill in its values. Generate the
+3. Copy `.env.beta.example` to `.env` and fill in its values. Generate the
    session secret with `nix develop -c make key`.
 4. Register a confidential Bitcoin++ OAuth client with the exact callback
    `https://beta.btcpp.dev/auth/callback`.

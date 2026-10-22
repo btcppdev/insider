@@ -10,7 +10,7 @@ NIXOS_ANYWHERE := nix run .\#nixos-anywhere --
 else
 NIXOS_ANYWHERE := $(NIXOS_ANYWHERE_BIN)
 endif
-BETA_ENV ?= .env.beta
+BETA_ENV ?= .env
 BETA_IP = $(shell $(TERRAFORM) -chdir=terraform output -raw ipv4 2>/dev/null)
 SSH_OPTS := -o StrictHostKeyChecking=accept-new
 
