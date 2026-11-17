@@ -11,7 +11,7 @@ import (
 )
 
 // MarkdownDigest identifies the exact UTF-8 bytes of the canonical Markdown
-// source. Rendered HTML is deliberately excluded so renderer upgrades do not
+// body. Front matter and rendered HTML are excluded so metadata/renderer updates do not
 // change the article's editorial record.
 func MarkdownDigest(markdown string) string {
 	digest := sha256.Sum256([]byte(markdown))
@@ -50,6 +50,9 @@ func (server *Server) articleMarkdown(w http.ResponseWriter, r *http.Request) {
 			source += "\n\n[Continue reading on Bitcoin++ Insider](" + strings.TrimRight(server.config.BaseURL, "/") + "/p/" + url.PathEscape(publication.Slug) + ")"
 		}
 	}
+	document := clonePublication(publication)
+	document.Markdown = source
+	source = publicationDocument(document, documentCanonicalURL(publication, server.config.BaseURL), false, !canRead)
 
 	servedDigest := sha256.Sum256([]byte(source))
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")

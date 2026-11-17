@@ -409,6 +409,7 @@ func (store *PostgresStore) PublishDue(ctx context.Context, now time.Time, limit
 			OR ('email'=ANY(destinations) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='email'))
 			OR ('nostr'=ANY(destinations) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='nostr'))
 			OR ('x'=ANY(destinations) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='x'))
+			OR ('youtube'=ANY(destinations) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='youtube'))
 			OR (kind='podcast' AND (access='public' OR public_at <= $1) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='podcast_rss'))
 		   ))
 		ORDER BY coalesce(publish_at, published_at, updated_at)
@@ -521,7 +522,7 @@ func (store *PostgresStore) UpdateDelivery(ctx context.Context, update *Delivery
 	if update == nil || update.ID == "" || update.PublicationID == "" || update.LeasedBy == "" {
 		return ErrNotFound
 	}
-	if update.Status != DeliveryAccepted && update.Status != DeliveryPublished && update.Status != DeliveryFailed && update.Status != DeliveryWaitingConfig {
+	if update.Status != DeliveryAccepted && update.Status != DeliveryPublished && update.Status != DeliveryFailed && update.Status != DeliveryWaitingConfig && update.Status != DeliveryNeedsReview && !(update.Status == DeliveryPending && update.Destination == DestinationYouTube) {
 		return fmt.Errorf("unsupported completed delivery status %q", update.Status)
 	}
 	tx, err := store.pool.Begin(ctx)
@@ -541,12 +542,18 @@ func (store *PostgresStore) UpdateDelivery(ctx context.Context, update *Delivery
 	if previous != DeliveryProcessing || leasedBy != update.LeasedBy {
 		return ErrNotFound
 	}
+	if update.Destination == DestinationYouTube {
+		if err := lockYouTubeLease(ctx, tx, update); err != nil {
+			return err
+		}
+	}
 	now := time.Now().UTC()
 	if update.Status == DeliveryPublished && update.CompletedAt == nil {
 		update.CompletedAt = &now
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE insider_deliveries SET status=$3,external_id=$4,last_error=$5,available_at=$6,
+		  attempts=CASE WHEN destination='youtube' AND $3='pending' THEN greatest(attempts-1,0) ELSE attempts END,
 		  lease_until=NULL,leased_by='',completed_at=$7,payload=CASE WHEN destination='email' AND payload<>'{}'::jsonb THEN payload ELSE $8::jsonb END,updated_at=$9
 		WHERE id=$1::uuid AND publication_id=$2::uuid
 	`, update.ID, update.PublicationID, update.Status, update.ExternalID, boundedError(update.LastError),
@@ -646,10 +653,8 @@ func (store *PostgresStore) UpdateCampaignStats(ctx context.Context, publication
 		) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		ON CONFLICT(publication_id) DO UPDATE SET
 		  recipient_count=excluded.recipient_count,scheduled_count=excluded.scheduled_count,
-		  sent_count=excluded.sent_count,delivered_count=excluded.delivered_count,
-		  bounced_count=excluded.bounced_count,complained_count=excluded.complained_count,
-		  estimated_unique_opens=excluded.estimated_unique_opens,
-		  estimated_total_opens=excluded.estimated_total_opens,
+		  sent_count=greatest(insider_publication_metrics.sent_count,excluded.sent_count),delivered_count=greatest(insider_publication_metrics.delivered_count,excluded.delivered_count),
+		  bounced_count=greatest(insider_publication_metrics.bounced_count,excluded.bounced_count),complained_count=greatest(insider_publication_metrics.complained_count,excluded.complained_count),
 		  campaign_status=excluded.campaign_status,campaign_last_error=excluded.campaign_last_error,
 		  updated_at=now()
 	`, publicationID, update.Recipients, update.Scheduled, update.Sent, update.Delivered,

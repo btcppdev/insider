@@ -27,7 +27,7 @@ func TestCampaignMailerStatsBatchAndDistinguishDelivery(t *testing.T) {
 		}
 		jobs := []map[string]any{}
 		for _, key := range request.Keys {
-			job := map[string]any{"job_key": key, "queue_state": "sent", "accepted_at": 1}
+			job := map[string]any{"job_key": key, "queue_state": "sent", "accepted_at": 1, "provider_domain": "example.test", "provider_message_id": key + "@example.test"}
 			if key != "job-100" {
 				job["delivered_at"] = 2
 			}

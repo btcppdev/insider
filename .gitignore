@@ -1,5 +1,6 @@
 .env
 .env.beta
+/subscriber-export-*.csv
 /*.png
 node_modules/
 target/

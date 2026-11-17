@@ -115,11 +115,11 @@ func (server *Server) sendSubscriptionConfirmation(r *http.Request, subscriber *
 		IdempotencyKey: "insider-subscription-confirmation:" + fmt.Sprintf("%x", token.TokenHash),
 		Subject:        "Confirm your " + stream.Name + " subscription",
 		Text: "Confirm your free Bitcoin++ Insider Edition email subscription:\n\n" + confirmationURL +
-			"\n\nThis confirms only " + stream.Name + ". Membership and purchases never opt you into email.",
+			"\n\nThis confirms only " + stream.Name + ".",
 	}
 	requestBody.Recipient.Email = subscriber.Email
 	escapedURL, escapedName := html.EscapeString(confirmationURL), html.EscapeString(stream.Name)
-	requestBody.HTML = `<!doctype html><html><body style="margin:0;background:#080808;color:#f4f0e7;font-family:Arial,sans-serif"><div style="max-width:620px;margin:auto;padding:34px"><p style="color:#9bea38;font:700 12px monospace;letter-spacing:.12em">BITCOIN++ / INSIDER EDITION</p><h1 style="font-size:32px">Confirm ` + escapedName + `</h1><p style="line-height:1.6;color:#c8c3b8">Confirming creates or links your free bitcoin++ account and subscribes you to this email stream. It does not start a paid membership or select other newsletters.</p><p><a style="display:inline-block;padding:14px 18px;background:#f4f0e7;color:#080808;font-weight:700;text-decoration:none" href="` + escapedURL + `">Confirm subscription →</a></p><p style="margin-top:34px;color:#8d897f;font-size:12px">Memberships and purchases never imply newsletter consent. This link expires in 48 hours.</p></div></body></html>`
+	requestBody.HTML = `<!doctype html><html><body style="margin:0;background:#080808;color:#f4f0e7;font-family:Arial,sans-serif"><div style="max-width:620px;margin:auto;padding:34px"><p style="color:#9bea38;font:700 12px monospace;letter-spacing:.12em">BITCOIN++ / INSIDER EDITION</p><h1 style="font-size:32px">Confirm ` + escapedName + `</h1><p style="line-height:1.6;color:#c8c3b8">Confirming creates or links your free bitcoin++ account and subscribes you to this email stream.</p><p><a style="display:inline-block;padding:14px 18px;background:#f4f0e7;color:#080808;font-weight:700;text-decoration:none" href="` + escapedURL + `">Confirm subscription →</a></p><p style="margin-top:34px;color:#8d897f;font-size:12px">This link expires in 48 hours.</p></div></body></html>`
 	return server.enqueueTransactionalEmail(r.Context(), requestBody)
 }
 

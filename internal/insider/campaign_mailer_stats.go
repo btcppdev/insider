@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 )
 
 // FetchCampaignStats reads only jobs from this campaign's immutable manifest.
@@ -19,6 +18,7 @@ func (publisher *Publisher) FetchCampaignStats(ctx context.Context, delivery *De
 	}
 	stats := CampaignStats{Status: "queued", RecipientCount: len(manifest.Jobs)}
 	unknown := false
+	seen := map[string]bool{}
 	for start := 0; start < len(manifest.Jobs); start += 100 {
 		end := start + 100
 		if end > len(manifest.Jobs) {
@@ -27,34 +27,24 @@ func (publisher *Publisher) FetchCampaignStats(ctx context.Context, delivery *De
 		keys := make([]string, 0, end-start)
 		expected := map[string]bool{}
 		for _, job := range manifest.Jobs[start:end] {
-			if expected[job.JobKey] {
+			if seen[job.JobKey] {
 				return CampaignStats{}, errors.New("duplicate campaign job")
 			}
 			keys = append(keys, job.JobKey)
 			expected[job.JobKey] = true
+			seen[job.JobKey] = true
 		}
-		body, _ := json.Marshal(struct {
-			JobKeys []string `json:"job_keys"`
-		}{keys})
-		raw, err := publisher.Mailer.request(ctx, http.MethodPost, "/job-status", body)
+		jobs, err := publisher.Mailer.Results(ctx, keys)
 		if err != nil {
 			return CampaignStats{}, err
 		}
-		var response struct {
-			Jobs []struct {
-				JobKey       string `json:"job_key"`
-				State        string `json:"queue_state"`
-				AcceptedAt   int64  `json:"accepted_at"`
-				DeliveredAt  int64  `json:"delivered_at"`
-				BouncedAt    int64  `json:"bounced_at"`
-				ComplainedAt int64  `json:"complained_at"`
-				FailedAt     int64  `json:"failed_at"`
-			} `json:"jobs"`
+		if publisher.MergeMailerResults != nil {
+			jobs, err = publisher.MergeMailerResults(ctx, jobs)
+			if err != nil {
+				return CampaignStats{}, err
+			}
 		}
-		if json.Unmarshal(raw, &response) != nil {
-			return CampaignStats{}, errors.New("invalid mailer job statuses")
-		}
-		for _, job := range response.Jobs {
+		for _, job := range jobs {
 			if !expected[job.JobKey] {
 				return CampaignStats{}, errors.New("unexpected or duplicate mailer job status")
 			}
@@ -71,7 +61,7 @@ func (publisher *Publisher) FetchCampaignStats(ctx context.Context, delivery *De
 			if job.ComplainedAt > 0 {
 				stats.ComplainedCount++
 			}
-			switch job.State {
+			switch job.QueueState {
 			case "unsent", "inprog", "sending":
 				stats.ScheduledCount++
 			case "sent", "cancelled":

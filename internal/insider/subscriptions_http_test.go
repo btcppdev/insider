@@ -40,9 +40,6 @@ func TestSubscriptionHTTPRequiresConfirmationAndActivatesOnlyRequestedStream(t *
 	if !strings.HasPrefix(emailRequest.JobKey, "insider:insider-subscription-confirmation:") || emailRequest.To != "reader@example.com" {
 		t.Fatalf("transactional email = %#v", emailRequest)
 	}
-	if !strings.Contains(emailRequest.HTML, "Memberships and purchases never imply newsletter consent") {
-		t.Fatal("confirmation email does not explain the consent boundary")
-	}
 	subscriber := store.subscribers[store.subscriberEmails["reader@example.com"]]
 	if subscriber == nil || subscriber.Active(server.sessions.now()) {
 		t.Fatalf("unconfirmed subscriber = %#v", subscriber)

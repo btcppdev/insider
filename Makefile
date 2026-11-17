@@ -15,7 +15,7 @@ BETA_IP = $(shell $(TERRAFORM) -chdir=terraform output -raw ipv4 2>/dev/null)
 SSH_OPTS := -o StrictHostKeyChecking=accept-new
 
 .PHONY: help build test vet fmt check run key nostr-client-key backup-key \
-	terraform-init infra-plan infra-apply infra-up infra-output check-beta-env \
+	terraform-init infra-plan infra-apply infra-up infra-output media-import check-beta-env \
 	check-deploy-tree wait-for-bootstrap check-install-target prepare-install-files \
 	install-nixos wait-for-nixos install-environment first-deploy deploy deploy-dry \
 	ssh status logs timers health db-backup backup-now backup-logs backup-status backup-verify
@@ -53,10 +53,12 @@ backup-key: ## Print a new, separate database-backup repository password.
 terraform-init: ## Install the pinned DigitalOcean provider locally.
 	$(TERRAFORM) -chdir=terraform init
 
-infra-plan: terraform-init ## Plan the beta Droplet, volume, firewall, and DNS record.
+infra-plan: terraform-init ## Plan beta infrastructure and Insider media bucket, CDN, TLS, and DNS.
 	set -a; [[ ! -f "$(BETA_ENV)" ]] || source "$(BETA_ENV)"; set +a; \
 	export DIGITALOCEAN_TOKEN="$${INSIDER_DIGITALOCEAN_TOKEN:-$${DIGITALOCEAN_TOKEN:-}}"; \
 	: "$${DIGITALOCEAN_TOKEN:?Set INSIDER_DIGITALOCEAN_TOKEN in $(BETA_ENV)}"; \
+	export SPACES_ACCESS_KEY_ID="$${INSIDER_SPACES_ACCESS_KEY_ID:?Set INSIDER_SPACES_ACCESS_KEY_ID for bucket administration}"; \
+	export SPACES_SECRET_ACCESS_KEY="$${INSIDER_SPACES_SECRET_ACCESS_KEY:?Set INSIDER_SPACES_SECRET_ACCESS_KEY for bucket administration}"; \
 	plan_file=terraform/btcpp-insider-beta.tfplan; \
 	rm -f "$$plan_file"; \
 	trap 'rm -f "$$plan_file"' ERR; \
@@ -68,7 +70,18 @@ infra-apply: ## Apply the reviewed beta infrastructure plan.
 	set -a; [[ ! -f "$(BETA_ENV)" ]] || source "$(BETA_ENV)"; set +a; \
 	export DIGITALOCEAN_TOKEN="$${INSIDER_DIGITALOCEAN_TOKEN:-$${DIGITALOCEAN_TOKEN:-}}"; \
 	: "$${DIGITALOCEAN_TOKEN:?Set INSIDER_DIGITALOCEAN_TOKEN in $(BETA_ENV)}"; \
+	export SPACES_ACCESS_KEY_ID="$${INSIDER_SPACES_ACCESS_KEY_ID:?Set INSIDER_SPACES_ACCESS_KEY_ID for bucket administration}"; \
+	export SPACES_SECRET_ACCESS_KEY="$${INSIDER_SPACES_SECRET_ACCESS_KEY:?Set INSIDER_SPACES_SECRET_ACCESS_KEY for bucket administration}"; \
 	$(TERRAFORM) -chdir=terraform apply btcpp-insider-beta.tfplan
+
+media-import: terraform-init ## Adopt an existing media Space: make media-import MEDIA_IMPORT_ID=nyc3,bucket-name.
+	@test -n "$(MEDIA_IMPORT_ID)" || { echo 'Set MEDIA_IMPORT_ID=region,bucket-name and matching media variables in terraform.tfvars.'; exit 1; }
+	@set -a; source "$(BETA_ENV)"; set +a; \
+	export DIGITALOCEAN_TOKEN="$${INSIDER_DIGITALOCEAN_TOKEN:-$${DIGITALOCEAN_TOKEN:-}}"; \
+	: "$${DIGITALOCEAN_TOKEN:?Set INSIDER_DIGITALOCEAN_TOKEN}"; \
+	export SPACES_ACCESS_KEY_ID="$${INSIDER_SPACES_ACCESS_KEY_ID:?Set INSIDER_SPACES_ACCESS_KEY_ID}"; \
+	export SPACES_SECRET_ACCESS_KEY="$${INSIDER_SPACES_SECRET_ACCESS_KEY:?Set INSIDER_SPACES_SECRET_ACCESS_KEY}"; \
+	$(TERRAFORM) -chdir=terraform import digitalocean_spaces_bucket.insider_media "$(MEDIA_IMPORT_ID)"
 
 infra-up: infra-plan infra-apply ## Provision the reviewed DigitalOcean beta infrastructure.
 
@@ -78,17 +91,24 @@ infra-output: ## Show the beta hostname, IP address, and data volume ID.
 check-beta-env: ## Validate the beta application environment without printing secrets.
 	@test -f "$(BETA_ENV)" || { echo '$(BETA_ENV) is missing; copy .env.beta.example first.'; exit 1; }
 	@set -a; source "$(BETA_ENV)"; set +a; \
-	required=(BTCPP_OAUTH_CLIENT_ID BTCPP_OAUTH_CLIENT_SECRET SESSION_SECRET SPACES_ENDPOINT SPACES_REGION SPACES_BUCKET SPACES_KEY SPACES_SECRET INSIDER_BACKUP_REPOSITORY INSIDER_BACKUP_REGION INSIDER_BACKUP_ACCESS_KEY INSIDER_BACKUP_SECRET_KEY INSIDER_BACKUP_PASSWORD); \
+	required=(BTCPP_OAUTH_CLIENT_ID BTCPP_OAUTH_CLIENT_SECRET SESSION_SECRET EMAIL_DIRECTORY_TOKEN SPACES_KEY SPACES_SECRET INSIDER_BACKUP_REPOSITORY INSIDER_BACKUP_REGION INSIDER_BACKUP_ACCESS_KEY INSIDER_BACKUP_SECRET_KEY INSIDER_BACKUP_PASSWORD); \
 	missing=(); \
 	for name in "$${required[@]}"; do [[ -n "$${!name:-}" ]] || missing+=("$$name"); done; \
 	if (($${#missing[@]})); then printf 'Missing required beta variables: %s\n' "$${missing[*]}"; exit 1; fi; \
 	(($${#SESSION_SECRET} >= 32)) || { echo 'SESSION_SECRET must be at least 32 characters'; exit 1; }; \
-	[[ "$$SPACES_ENDPOINT" == https://* ]] || { echo 'SPACES_ENDPOINT must use https://'; exit 1; }; \
+	(($${#EMAIL_DIRECTORY_TOKEN} >= 32)) || { echo 'EMAIL_DIRECTORY_TOKEN must be at least 32 characters'; exit 1; }; \
+	[[ -z "$${INSIDER_ACCOUNT_EVENTS_TOKEN:-}" ]] || (($${#INSIDER_ACCOUNT_EVENTS_TOKEN} >= 32)) || { echo 'INSIDER_ACCOUNT_EVENTS_TOKEN must be at least 32 characters'; exit 1; }; \
+	SPACES_BUCKET="$$( $(TERRAFORM) -chdir=terraform output -raw media_bucket )" || { echo 'Apply the media infrastructure plan before deploying.'; exit 1; }; \
+	[[ -n "$$SPACES_BUCKET" ]] || { echo 'Terraform media_bucket output is empty.'; exit 1; }; \
 	[[ "$$INSIDER_BACKUP_REPOSITORY" == s3:https://* ]] || { echo 'INSIDER_BACKUP_REPOSITORY must use s3:https://'; exit 1; }; \
 	[[ "$$INSIDER_BACKUP_REPOSITORY" != *"/$$SPACES_BUCKET/"* ]] || { echo 'Database backups must not use the public media Space.'; exit 1; }; \
 	nostr_names=(NOSTR_BUNKER_URI NOSTR_CLIENT_SECRET NOSTR_PUBLISHER_PUBKEY NOSTR_RELAYS); nostr_count=0; for name in "$${nostr_names[@]}"; do [[ -z "$${!name:-}" ]] || ((nostr_count+=1)); done; \
 	((nostr_count == 0 || nostr_count == 4)) || { echo 'NOSTR_BUNKER_URI, NOSTR_CLIENT_SECRET, NOSTR_PUBLISHER_PUBKEY, and NOSTR_RELAYS must be configured together.'; exit 1; }; \
 	((nostr_count == 0)) || [[ "$$NOSTR_BUNKER_URI" == bunker://* ]] || { echo 'NOSTR_BUNKER_URI must be a bunker:// connection URI.'; exit 1; }; \
+	youtube_count=0; for name in INSIDER_YOUTUBE_CLIENT_ID INSIDER_YOUTUBE_CLIENT_SECRET INSIDER_YOUTUBE_TOKEN_KEY; do [[ -z "$${!name:-}" ]] || ((youtube_count+=1)); done; \
+	((youtube_count == 0 || youtube_count == 3)) || { echo 'Configure the YouTube client ID, client secret, and token encryption key together.'; exit 1; }; \
+	[[ -z "$${INSIDER_YOUTUBE_CHANNEL_ID:-}" || "$${INSIDER_YOUTUBE_CHANNEL_ID:-}" =~ ^UC[A-Za-z0-9_-]{22}$$ ]] || { echo 'INSIDER_YOUTUBE_CHANNEL_ID must be a UC channel ID, not a handle.'; exit 1; }; \
+	((youtube_count == 0)) || { [[ "$${INSIDER_YOUTUBE_CHANNEL_ID:-}" =~ ^UC[A-Za-z0-9_-]{22}$$ ]] && (($${#INSIDER_YOUTUBE_TOKEN_KEY} >= 32)); } || { echo 'YouTube needs a channel ID and a token encryption key of at least 32 characters.'; exit 1; }; \
 	mailer_count=0; for name in MAILER_ENDPOINT MAILER_SECRET MAILER_FROM MAILER_DOMAIN; do [[ -z "$${!name:-}" ]] || ((mailer_count+=1)); done; \
 	((mailer_count == 0 || mailer_count == 4)) || { echo 'MAILER_ENDPOINT, MAILER_SECRET, MAILER_FROM, and MAILER_DOMAIN must be configured together.'; exit 1; }; \
 	for name in BTCPP_TIP_TOKEN MAILER_SECRET BTCPP_PROJECTION_TOKEN BTCPP_COMMERCE_TOKEN INSIDER_COMMERCE_FULFILLMENT_TOKEN INSIDER_ACCOUNT_EVENTS_TOKEN PUBLISH_WEBHOOK_URL; do [[ -n "$${!name:-}" ]] || echo "Warning: $$name is unset; that beta integration will remain unavailable."; done; \
@@ -128,10 +148,13 @@ wait-for-nixos: ## Wait for nixos-anywhere to install and reboot.
 
 install-environment: check-beta-env ## Install the allowlisted beta secrets as a root-only environment file.
 	@test -n "$(BETA_IP)" || { echo 'No Terraform IP yet; run make infra-up first.'; exit 1; }
-	awk '{ line=$$0; sub(/^[[:space:]]*export[[:space:]]+/, "", line); if (line ~ /^[[:space:]]*(#|$$)/ || line ~ /^(BTCPP_OAUTH_CLIENT_ID|BTCPP_OAUTH_CLIENT_SECRET|SESSION_SECRET|SPACES_ENDPOINT|SPACES_REGION|SPACES_BUCKET|SPACES_KEY|SPACES_SECRET|SPACES_PUBLIC_URL|BTCPP_TIP_TOKEN|MAILER_ENDPOINT|MAILER_FROM|MAILER_DOMAIN|MAILER_SECRET|BTCPP_PROJECTION_TOKEN|BTCPP_COMMERCE_TOKEN|INSIDER_COMMERCE_FULFILLMENT_TOKEN|INSIDER_ACCOUNT_EVENTS_TOKEN|PUBLISH_WEBHOOK_URL|PUBLISH_WEBHOOK_TOKEN|X_USER_ACCESS_TOKEN|NOSTR_BUNKER_URI|NOSTR_CLIENT_SECRET|NOSTR_PUBLISHER_PUBKEY|NOSTR_RELAYS)=/) print line }' "$(BETA_ENV)" | ssh $(SSH_OPTS) root@$(BETA_IP) 'install -d -o root -g root -m 0700 /var/lib/btcpp-insider-secrets && umask 077 && cat > /var/lib/btcpp-insider-secrets/environment && chown root:root /var/lib/btcpp-insider-secrets/environment && chmod 0400 /var/lib/btcpp-insider-secrets/environment'
+	awk '{ line=$$0; sub(/^[[:space:]]*export[[:space:]]+/, "", line); if (line ~ /^[[:space:]]*(#|$$)/ || line ~ /^(BTCPP_OAUTH_CLIENT_ID|BTCPP_OAUTH_CLIENT_SECRET|SESSION_SECRET|EMAIL_DIRECTORY_TOKEN|SPACES_KEY|SPACES_SECRET|BTCPP_TIP_TOKEN|MAILER_ENDPOINT|MAILER_FROM|MAILER_DOMAIN|MAILER_SECRET|BTCPP_PROJECTION_TOKEN|BTCPP_COMMERCE_TOKEN|INSIDER_RECURRING_MEMBERSHIP_ENABLED|INSIDER_LEGACY_CHECKOUT_DISABLED|INSIDER_COMMERCE_FULFILLMENT_TOKEN|INSIDER_ACCOUNT_EVENTS_TOKEN|PUBLISH_WEBHOOK_URL|PUBLISH_WEBHOOK_TOKEN|X_USER_ACCESS_TOKEN|INSIDER_YOUTUBE_CLIENT_ID|INSIDER_YOUTUBE_CLIENT_SECRET|INSIDER_YOUTUBE_CHANNEL_ID|INSIDER_YOUTUBE_TOKEN_KEY|NOSTR_BUNKER_URI|NOSTR_CLIENT_SECRET|NOSTR_PUBLISHER_PUBKEY|NOSTR_RELAYS)=/) print line }' "$(BETA_ENV)" | ssh $(SSH_OPTS) root@$(BETA_IP) 'install -d -o root -g root -m 0700 /var/lib/btcpp-insider-secrets && umask 077 && cat > /var/lib/btcpp-insider-secrets/environment && chown root:root /var/lib/btcpp-insider-secrets/environment && chmod 0400 /var/lib/btcpp-insider-secrets/environment'
 	awk '{ line=$$0; sub(/^[[:space:]]*export[[:space:]]+/, "", line); if (line ~ /^(INSIDER_BACKUP_REPOSITORY|INSIDER_BACKUP_REGION|INSIDER_BACKUP_ACCESS_KEY|INSIDER_BACKUP_SECRET_KEY|INSIDER_BACKUP_PASSWORD)=/) print line }' "$(BETA_ENV)" | ssh $(SSH_OPTS) root@$(BETA_IP) 'umask 077 && cat > /var/lib/btcpp-insider-secrets/backup-environment && chown root:root /var/lib/btcpp-insider-secrets/backup-environment && chmod 0400 /var/lib/btcpp-insider-secrets/backup-environment'
+	@media_environment="$$( $(TERRAFORM) -chdir=terraform output -raw media_environment )"; \
+	test -n "$$media_environment"; \
+	printf '%s\n' "$$media_environment" | ssh $(SSH_OPTS) root@$(BETA_IP) 'umask 077 && cat > /var/lib/btcpp-insider-secrets/media-environment.new && chmod 0400 /var/lib/btcpp-insider-secrets/media-environment.new && mv /var/lib/btcpp-insider-secrets/media-environment.new /var/lib/btcpp-insider-secrets/media-environment'
 
-first-deploy: check-deploy-tree ## Install NixOS, secrets, PostgreSQL, and Insider on a new host.
+first-deploy: check-beta-env check-deploy-tree ## Install NixOS, secrets, PostgreSQL, and Insider on a new host.
 	$(MAKE) wait-for-bootstrap
 	$(MAKE) install-nixos
 	$(MAKE) wait-for-nixos

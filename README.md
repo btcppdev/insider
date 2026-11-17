@@ -6,13 +6,16 @@ This repository is an executable first vertical slice, not a static mockup. It i
 
 - public home, article, member-gated article, archive search, and share surfaces, preserving Substack-style `/p/{slug}` article URLs;
 - a newsroom-style front page with a Bitcoin++ headline ticker and a muted autoplay player sourced only from public Video publications;
+- automatic 1200 × 630 JPEG link previews for articles, dispatches, videos, podcasts, and the homepage, with Open Graph/X metadata and a private saved-preview panel in the editor;
 - server-rendered 15% previews (or an explicit editor cut) for protected articles, with no hidden full-body or media payload;
 - editor-configured public-release campaigns where $2.10 article unlocks and attributed $210 annual memberships count toward a transparent, permanent open-access target;
 - a role-gated editorial studio: reporters edit all posts and schedule their own, contributors edit assigned posts with approval for changes to scheduled or published content, and editors manage all posts;
-- Bitcoin++ OAuth Authorization Code + PKCE sign-in and automatic profile bylines;
+- Bitcoin++ OAuth Authorization Code + PKCE sign-in, persistent Postgres sessions, and automatic profile bylines;
+- fixed-term membership and explicitly consented recurring Stripe checkout, billing status, and cancel-at-period-end management;
 - editor asset uploads with automatic Markdown insertion for images, video, audio, and documents;
 - explicit X-post embeds with canonical fallback links for email and script-blocked browsers;
 - responsive, lazy-loaded YouTube embeds using Privacy Enhanced Mode with email fallback links;
+- direct YouTube publishing to a separately authorized Insider channel, with resumable video uploads, processing status, and existing editorial permissions;
 - article-level Lightning tips with native WebLN/Alby payment and wallet-link/copy fallbacks;
 - HTML email rendering and privacy-preserving, first-party open tracking;
 - NIP-23 long-form payload generation and durable delivery state;
@@ -20,11 +23,13 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - related-story recommendations;
 - PostgreSQL persistence with weighted full-text and typo-tolerant search;
 - private, append-only author earnings preferences, including a prospective 100% OpenSats direction for the future revenue-share program;
-- a dedicated, idempotent shared-mailer handoff for email, a public-safe X webhook, and exact NIP-23 events approved through the Bitcoin++ managed Bunker before direct relay delivery.
+- a dedicated shared-mailer handoff with background provider-result reporting, native X announcements, and exact NIP-23 events approved through the Bitcoin++ managed Bunker with per-relay retries.
 
 The app runs with an in-memory fixture store by default. Set `INSIDER_DATABASE_URL` to enable Postgres and automatic migrations. Transactional confirmations, editorial test messages, payment receipts, and receipt adjustments are durably queued in Insider before the shared mail transport is contacted; the scheduler leases and retries those jobs with stable idempotency keys.
 
-The target product boundary keeps the entire reader relationship at `insider.btcpp.dev`: Insider owns content, effective membership, paid and policy access grants, one-time article access, campaigns and a synchronized email-preference projection. Bitcoin++ owns central email contacts and scoped newsletter preferences, and supplies identity and shared commerce. New Insider signups create or link a bitcoin++ account after email confirmation, with the existing default avatar. The central passwordless preference page is for management without signing in, not accountless signup. See [email directory integration](docs/email-directory.md). Its private account dashboard receives only a minimal projection with an explicit `none`/`free`/`paid` subscriber tier and coarse `subscribed`/`not_subscribed` newsletter status. Public `/whois` recognition uses separate badges issued by the Bitcoin++ Insider organization and independently accepted or added by the person; badges never authorize content. Current external membership, entitlement, subscriber-token, and campaign endpoints are transitional integration code that must be adapted before paid launch; see [the shared billing boundary](docs/billing.md).
+Link-preview images are rendered in Go with embedded fonts, so deployment needs no browser or external image service. Published stories expose `/p/{slug}/social.jpg`; the homepage uses `/social/site.jpg`. Metadata includes a version derived from public headline, summary, artwork URL, format, byline, and date. Pending revisions stay private, and unpublished posts return 404 even after an image was cached. Cover images support JPEG, PNG, WebP, and the first GIF frame; absent, unsupported, or unreachable artwork gets a branded fallback. Remote fetches have byte/pixel/time limits and reject private-network destinations. Changing the renderer requires bumping `socialCardDesign` to refresh sharing URLs.
+
+The target product boundary keeps the entire reader relationship at `insider.btcpp.dev`: Insider owns content, effective membership, paid and policy access grants, one-time article access, campaigns and a synchronized email-preference projection. Bitcoin++ owns central email contacts and scoped newsletter preferences, and supplies identity and shared commerce. New Insider signups create or link a bitcoin++ account after email confirmation, with the existing default avatar. The central passwordless preference page is for management without signing in, not accountless signup. See [email directory integration](docs/email-directory.md). Its private account dashboard receives only a minimal projection with an explicit `none`/`free`/`paid` subscriber tier and coarse `subscribed`/`not_subscribed` newsletter status. Public `/whois` recognition uses separate badges issued by the Bitcoin++ Insider organization and independently accepted or added by the person; badges never authorize content. See [the shared billing boundary](docs/billing.md) and [current integration setup and limits](docs/integrations.md).
 
 For protected stories, “Set preview end” inserts `<!--insider-preview-->` at the editor cursor. The server uses that boundary only when valid content exists on both sides; otherwise the publication cannot be saved. Stories without it use the safe 15% default. A breaking/security story cannot be scheduled or published as permanently member-only until an editor explicitly acknowledges that policy choice; setting a later public release removes the requirement.
 
@@ -95,6 +100,9 @@ BTCPP_TIP_ENDPOINT=https://btcpp.dev/api/internal/insider/tips
 BTCPP_TIP_TOKEN=...
 BTCPP_ARTICLE_PURCHASE_URL=https://btcpp.dev/insider/purchase
 BTCPP_COMMERCE_CHECKOUT_ENDPOINT=https://btcpp.dev/api/internal/insider/checkouts
+BTCPP_COMMERCE_MANAGEMENT_ENDPOINT=https://btcpp.dev/api/internal/insider/subscriptions
+# Enable after shared commerce and lifecycle delivery have been rehearsed.
+INSIDER_RECURRING_MEMBERSHIP_ENABLED=false
 BTCPP_COMMERCE_TOKEN=...
 # Separate inbound secret used by shared commerce when it reports verified settlement.
 INSIDER_COMMERCE_FULFILLMENT_TOKEN=...
@@ -118,8 +126,14 @@ NOSTR_CLIENT_SECRET=...
 # Hex pubkey of the intended Bitcoin++ Insider organization identity.
 NOSTR_PUBLISHER_PUBKEY=...
 NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol
+# Optional OAuth 2.0 user token with tweet.write, tweet.read and users.read.
+X_USER_ACCESS_TOKEN=...
 DEMO_MODE=false
 ```
+
+For beta, Terraform provisions dedicated media storage and `media.insider.btcpp.dev`
+with managed HTTPS; `make install-environment` installs its generated media
+settings. See [media deployment](docs/deployment.md#media-domain-and-storage).
 
 The editor uploads directly to Spaces with a short-lived signed URL, so credentials never reach the browser or the Insider database. Configure the Spaces bucket CORS policy to permit `PUT` requests from `https://insider.btcpp.dev` with `Content-Type`, `Cache-Control`, and `x-amz-acl` request headers. Uploaded objects use immutable, random URLs under `insider/YYYY/MM/`. In demo mode, the same editor flow stores files beneath `target/uploads` and serves them from `/media/`.
 
@@ -129,11 +143,19 @@ YouTube videos work the same way with a `"youtube-embed"` marker. Normal watch, 
 
 Fenced code blocks should carry their language after the opening backticks—for example, `diff` for a patch and `cpp` for C++. Insider displays that annotation in the code-block header and preserves it as a `language-*` class in web and email HTML. Diff fences additionally distinguish metadata, hunks, additions, and deletions visually.
 
+The writing canvas uses the full page width. **Settings & publishing** opens a separate dialog for metadata, audience, distribution, scheduling, contributors and delivery actions. The popup becomes a full-screen view on mobile; **Back to writing** or Escape returns to the same unsaved draft. Save works from either view, and validation opens the view containing the first invalid field. Without JavaScript, the settings remain available below the article.
+
+The editor’s **Markdown** tab copies or downloads a complete `.md` document, including unsaved edits. YAML front matter carries the title, subtitle, slug, type, series, authors, tags, cover and alt text, access policy, timestamps, media enclosure and podcast GUID. Studio exports also carry destinations, email settings, contributor names and pending-review status. Change the fields in the editor to update this read-only document; exporting does not save, schedule or publish it. All exported dates use UTC. Media remains linked, so moving the document does not copy the media files.
+
+Published articles’ `/p/{slug}/source.md` links use the same format with public metadata. Protected readers receive a marked preview without the full body or primary media URL; editorial settings, account IDs and pending revisions never enter public downloads. `body_sha256` identifies the exact exported body after the front matter; `X-Canonical-Markdown-SHA256` identifies the full saved body, and `Content-Digest` covers the complete HTTP document. These are portable exports; front-matter import is not implemented.
+
 The newest published, open-access Video publication supplies the front-page video desk. It may use either an uploaded video attached in Publication settings or a YouTube embed; uploaded Video and Podcast files automatically fill those primary-media fields. The player starts muted and inline where browser and reader preferences permit, retains controls, and falls back to click-to-play for reduced-motion or data-saving users. Subscriber/member video is deliberately ineligible so the homepage cannot leak protected media.
+
+For direct YouTube publishing, attach an original video to a **public Video** post and select **YouTube** in “Publish to.” An editor connects the separate Insider channel at `/studio/youtube`. Uploading begins when the story publishes; YouTube remains private until processing completes, then publishes through the same delivery queue. Studio retains the video link and resumable upload progress. See [YouTube setup](docs/integrations.md#youtube) for configuration. Audio-only podcast conversion and the [V2 Shorts editor](docs/roadmap.md#v2-shorts-editor) are separate work.
 
 When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles show a Lightning tip control. Compatible wallets such as Alby are detected through native WebLN, but permission and payment are requested only after a reader click. Invoice creation and verified settlement remain behind the authenticated Bitcoin++ endpoint; the browser receives no OpenNode or future Core Lightning credentials.
 
-`BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in Bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year choices at `/account`; they are currently fixed terms, not automatic renewals.
+`BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in Bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year fixed terms at `/account`. With `INSIDER_RECURRING_MEMBERSHIP_ENABLED=true`, readers can explicitly choose automatic card renewal and manage cancellation on Insider. See [integration configuration](docs/integrations.md) for shared lifecycle delivery and rollout requirements.
 
 Every accepted settlement stores canonical provider facts as a private Insider receipt, sends an Insider Edition-branded transactional email without an editorial open tracker, and exposes a printable receipt from `/account`. The merchant name is supplied by shared commerce configuration rather than invented by the editorial application. Lightning receipts retain the settled sat amount and USD quote time. Receipt delivery never changes newsletter consent.
 

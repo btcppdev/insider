@@ -26,7 +26,18 @@ const (
 	commerceQuoteMaxFuture = 50 * time.Minute
 )
 
+// The beta can enable tax-aware recurring billing without exposing the older
+// fixed-term, article, and public-access checkout adapters.
+func (server *Server) rejectLegacyCheckout(w http.ResponseWriter) bool {
+	if !server.config.LegacyCheckoutDisabled {
+		return false
+	}
+	http.Error(w, "This purchase option is currently unavailable.", http.StatusServiceUnavailable)
+	return true
+}
+
 type openAccessCheckoutRequest struct {
+	BillingMode               string              `json:"billing_mode,omitempty"`
 	RequestID                 string              `json:"request_id"`
 	ProductCode               string              `json:"product_code"`
 	ResourceID                string              `json:"resource_id,omitempty"`
@@ -46,6 +57,9 @@ type openAccessCheckoutResponse struct {
 }
 
 func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *http.Request) {
+	if server.rejectLegacyCheckout(w) {
+		return
+	}
 	if server.rejectClosedPurchase(w, r) {
 		return
 	}
@@ -149,6 +163,9 @@ type openAccessFulfillmentPayload struct {
 }
 
 func (server *Server) createOpenAccessCheckout(w http.ResponseWriter, r *http.Request) {
+	if server.rejectLegacyCheckout(w) {
+		return
+	}
 	if server.rejectClosedPurchase(w, r) {
 		return
 	}
@@ -298,7 +315,9 @@ func (server *Server) commerceAPI(r *http.Request, input openAccessCheckoutReque
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+server.config.CommerceToken)
 	request.Header.Set("Idempotency-Key", input.RequestID)
-	response, err := server.httpClient.Do(request)
+	client := *server.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
 	if err != nil {
 		return err
 	}
@@ -340,6 +359,10 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		writeJSONError(w, "unsupported fulfillment product or currency", http.StatusBadRequest)
 		return
 	}
+	if payload.AmountCents <= 0 || payload.TaxCents < 0 || payload.TaxCents >= payload.AmountCents {
+		writeJSONError(w, "settlement total or tax is invalid", http.StatusBadRequest)
+		return
+	}
 	if payload.EventKind == OpenAccessReversed {
 		if payload.ContributionPublicationID == "" && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
 			writeJSONError(w, "refund requires a reviewed access action", http.StatusBadRequest)
@@ -368,7 +391,7 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		err := server.store.ApplyMembershipEvent(r.Context(), MembershipCommerceEvent{
 			AccessAction: payload.AccessAction,
 			EventID:      payload.EventID, Kind: payload.EventKind, ProductCode: payload.ProductCode,
-			SourceReference: payload.SourceReference, PersonID: payload.PersonID, AmountCents: payload.AmountCents,
+			SourceReference: payload.SourceReference, PersonID: payload.PersonID, AmountCents: payload.AmountCents - payload.TaxCents,
 			ReversesEventID: payload.ReversesEventID, OccurredAt: payload.OccurredAt,
 			AccessStartsAt: payload.AccessStartsAt, AccessEndsAt: payload.AccessEndsAt,
 		})

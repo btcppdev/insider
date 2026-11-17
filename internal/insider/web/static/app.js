@@ -15,6 +15,75 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+// Settings stay in the same document and form, so opening/closing never saves,
+// navigates away from, or resets the draft. Without JS the section stays inline.
+(() => {
+  const section = document.getElementById('publication-options');
+  const form = document.getElementById('publication-editor');
+  const trigger = document.querySelector('[data-open-settings]');
+  if (!section || !form || !trigger || typeof HTMLDialogElement === 'undefined') return;
+  const dialog = document.createElement('dialog');
+  dialog.id = section.id;
+  dialog.className = section.className;
+  dialog.setAttribute('aria-labelledby', section.getAttribute('aria-labelledby'));
+  dialog.append(...section.childNodes);
+  section.replaceWith(dialog);
+  const heading = dialog.querySelector('#publication-options-title');
+  trigger.setAttribute('aria-haspopup', 'dialog');
+  trigger.setAttribute('aria-controls', dialog.id);
+  trigger.setAttribute('aria-expanded', 'false');
+  function openSettings(focusHeading = true) {
+    if (!dialog.open) dialog.showModal();
+    document.body.classList.add('editor-settings-open');
+    trigger.setAttribute('aria-expanded', 'true');
+    if (focusHeading) heading.focus();
+  }
+  trigger.addEventListener('click', event => {
+    event.preventDefault();
+    openSettings();
+  });
+  dialog.querySelectorAll('[data-close-settings]').forEach(button => {
+    button.hidden = false;
+    button.addEventListener('click', () => dialog.close());
+  });
+  dialog.addEventListener('close', () => {
+    document.body.classList.remove('editor-settings-open');
+    trigger.setAttribute('aria-expanded', 'false');
+  });
+  // Native validation must reveal the relevant view before focusing its field.
+  // Capture on document: settings controls belong to the form via form="…".
+  let revealingInvalidField = false;
+  document.addEventListener('invalid', event => {
+    if (event.target.form !== form) return;
+    // Native validation focuses the first invalid field after dispatching all
+    // invalid events. Later fields must not hide that first field again.
+    if (!revealingInvalidField) {
+      revealingInvalidField = true;
+      setTimeout(() => { revealingInvalidField = false; }, 0);
+      if (dialog.contains(event.target)) openSettings(false);
+      else if (dialog.open) dialog.close();
+    } else {
+      // Keep other hidden invalid controls from requesting focus. The browser
+      // still blocks submission and will report them after the first is fixed.
+      event.preventDefault();
+    }
+    for (let parent = event.target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+  }, true);
+})();
+
+document.querySelectorAll('[data-auto-grow]').forEach(input => {
+  function resize() {
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  }
+  input.addEventListener('input', resize);
+  window.addEventListener('resize', resize);
+  resize();
+  document.fonts?.ready.then(resize);
+});
+
 document.querySelectorAll("[data-schedule-time]").forEach((input) => {
   const output = input.parentElement.querySelector("[data-schedule-resolution]");
   if (!output) return;
@@ -478,31 +547,52 @@ async function tipResponseError(response, fallback) {
   }
 }
 
-// Preview the unsaved source with the same renderer used by published articles.
+// Preview or export the current draft without saving or changing its workflow.
 (() => {
  const editor=document.querySelector('[data-markdown-editor]');
  const tabs=document.querySelector('[data-composer-tabs]');
  if (!editor || !tabs) return;
  const write=tabs.querySelector('[data-composer-write]');
  const preview=tabs.querySelector('[data-composer-preview]');
+ const documentTab=tabs.querySelector('[data-composer-document]');
+ const tabButtons=[write,preview,documentTab];
  const panel=document.getElementById('composer-preview');
  const writePanel=document.getElementById('composer-write-panel');
+ const documentPanel=document.getElementById('composer-document');
+ const source=documentPanel.querySelector('[data-document-source]');
+ const sourceStatus=documentPanel.querySelector('[data-document-status]');
+ const copy=documentPanel.querySelector('[data-document-copy]');
+ const download=documentPanel.querySelector('[data-document-download]');
  const controls=document.querySelector('.asset-controls');
+ const writeHelp=document.querySelector('.editor-canvas > .asset-help');
  let generation=0;
+ let active=write;
+ let documentGeneration=0,documentRequest,refreshTimer,documentData,documentForm;
  tabs.hidden=false;
- function select(showPreview) {
+ function invalidateDocument() {
+  clearTimeout(refreshTimer);
+  documentGeneration++;
+  documentRequest?.abort();
+  documentData=null;documentForm=null;
+  source.value='';copy.disabled=true;download.disabled=true;
+  documentPanel.removeAttribute('aria-busy');
+ }
+ function select(tab) {
   generation++;
-  write.setAttribute('aria-selected',String(!showPreview));
-  preview.setAttribute('aria-selected',String(showPreview));
-  write.tabIndex=showPreview ? -1 : 0;
-  preview.tabIndex=showPreview ? 0 : -1;
-  writePanel.hidden=showPreview;panel.hidden=!showPreview;
-  if (controls) controls.hidden=showPreview;
+  invalidateDocument();
+  active=tab;
+  tabButtons.forEach(button=>{
+   button.setAttribute('aria-selected',String(button===tab));
+   button.tabIndex=button===tab ? 0 : -1;
+  });
+  writePanel.hidden=tab!==write;panel.hidden=tab!==preview;documentPanel.hidden=tab!==documentTab;
+  if (controls) controls.hidden=tab!==write;
+  if (writeHelp) writeHelp.hidden=tab!==write;
   return generation;
  }
- write.addEventListener('click',()=>{select(false);});
+ write.addEventListener('click',()=>{select(write);});
  preview.addEventListener('click',async()=>{
-  const current=select(true);
+  const current=select(preview);
   panel.textContent='Rendering preview…';panel.setAttribute('aria-busy','true');
   try {
    const response=await fetch('/studio/markdown/preview',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':editor.form.elements.csrf.value,'X-Insider-Publication':editor.form.dataset.publicationId||''},body:JSON.stringify({markdown:editor.value})});
@@ -517,14 +607,85 @@ async function tipResponseError(response, fallback) {
    if (current===generation) panel.textContent=error.message || 'Unable to load preview. Your writing is unchanged.';
   } finally {if(current===generation) panel.removeAttribute('aria-busy');}
  });
+ function formSnapshot() {
+  return new URLSearchParams(new FormData(editor.form)).toString();
+ }
+ async function loadDocument() {
+  invalidateDocument();
+  const current=documentGeneration;
+  const body=formSnapshot();
+  documentRequest=new AbortController();
+  sourceStatus.textContent='Preparing Markdown…';
+  documentPanel.setAttribute('aria-busy','true');
+  try {
+   const id=editor.form.dataset.publicationId;
+   const endpoint=id ? `/studio/articles/${encodeURIComponent(id)}/source.md` : '/studio/articles/source.md';
+   const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:documentRequest.signal,headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRF-Token':editor.form.elements.csrf.value},body});
+   if (!response.ok) throw new Error(await tipResponseError(response,'Could not prepare Markdown. Return to Write and try again.'));
+   const result=await response.json();
+   if (typeof result.markdown!=='string' || typeof result.filename!=='string') throw new Error('Invalid Markdown response.');
+   if (current!==documentGeneration || active!==documentTab) return null;
+   // An upload or another control may have changed the form while exporting.
+   if (body!==formSnapshot()) return loadDocument();
+   documentData=result;documentForm=body;source.value=result.markdown;
+   copy.disabled=false;download.disabled=false;
+   sourceStatus.textContent='Ready to copy or download.';
+   return result;
+  } catch(error) {
+   if (current===documentGeneration && error.name!=='AbortError') sourceStatus.textContent=error.message || 'Could not prepare Markdown.';
+   return null;
+  } finally {if(current===documentGeneration) documentPanel.removeAttribute('aria-busy');}
+ }
+ async function currentDocument() {
+  return documentData && documentForm===formSnapshot() ? documentData : loadDocument();
+ }
+ documentTab.addEventListener('click',()=>{select(documentTab);loadDocument();});
+ function updateDocument() {
+  if (active!==documentTab) return;
+  invalidateDocument();
+  sourceStatus.textContent='Updating Markdown…';
+  refreshTimer=setTimeout(loadDocument,300);
+ }
+ const editorShell=editor.closest('.editor-shell');
+ const updateFromField=event=>{if(event.target.form===editor.form) updateDocument();};
+ editorShell.addEventListener('input',updateFromField);
+ editorShell.addEventListener('change',updateFromField);
+ copy.addEventListener('click',async()=>{
+  const result=await currentDocument();
+  if (!result) return;
+  const current=documentGeneration;
+  let copyTimeout;
+  sourceStatus.textContent='Copying…';
+  try {
+   await Promise.race([
+    navigator.clipboard.writeText(result.markdown),
+    new Promise((_,reject)=>{copyTimeout=setTimeout(()=>reject(new Error('Clipboard unavailable')),2000);})
+   ]);
+   if (current===documentGeneration) sourceStatus.textContent='Complete Markdown copied.';
+  } catch (_) {
+   if (current!==documentGeneration) return;
+   source.focus();source.select();
+   sourceStatus.textContent='Document selected. Press ⌘C or Ctrl+C to copy.';
+  } finally {clearTimeout(copyTimeout);}
+ });
+ download.addEventListener('click',async()=>{
+  const result=await currentDocument();
+  if (!result) return;
+  const file=URL.createObjectURL(new Blob([result.markdown],{type:'text/markdown;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=file;link.download=result.filename;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(file),1000);
+  sourceStatus.textContent=`Downloaded ${result.filename}.`;
+ });
  tabs.addEventListener('keydown',(event)=>{
   if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
   event.preventDefault();
-  const next=event.key==='Home' ? write : event.key==='End' ? preview : document.activeElement===write ? preview : write;
+  const index=tabButtons.indexOf(document.activeElement);
+  const next=event.key==='Home' ? write : event.key==='End' ? documentTab : tabButtons[(index+(event.key==='ArrowRight' ? 1 : tabButtons.length-1))%tabButtons.length];
   next.focus();next.click();
  });
  // Keep native required-field validation usable while the textarea is hidden.
- editor.addEventListener('invalid',()=>{select(false);editor.focus();});
+ editor.addEventListener('invalid',()=>{select(write);editor.focus();});
 })();
 
 document.querySelector('[data-print-receipt]')?.addEventListener('click', () => window.print());
@@ -543,3 +704,12 @@ document.querySelectorAll('[data-contributor-filter]').forEach(input => {
   });
   input.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
 });
+
+const youtubeOption = document.querySelector("[data-youtube-option]");
+function syncYouTubeOption() {
+  if (!youtubeOption || !publicationKind) return;
+  youtubeOption.hidden = publicationKind.value !== "video";
+  if (youtubeOption.hidden) youtubeOption.querySelector("input").checked = false;
+}
+publicationKind?.addEventListener("change", syncYouTubeOption);
+syncYouTubeOption();

@@ -10,7 +10,7 @@
   <p class="eyebrow">One click left</p>
   <h1>Check your inbox.</h1>
   <p>We sent <b>{{.SubscriptionRequest.Email}}</b> a link to confirm <b>{{.SubscriptionRequest.Stream.Name}}</b>.</p>
-  <aside class="consent-ledger"><b>This is a free email subscription.</b><span>Confirming creates or links your free bitcoin++ account and selects only this publication. It does not begin a paid membership, subscribe you to every Insider stream, or change anything you bought.</span></aside>
+  <p>Confirming creates or links your free bitcoin++ account and subscribes you to this publication.</p>
   {{if .SubscriptionRequest.DemoConfirmURL}}<a class="button" href="{{.SubscriptionRequest.DemoConfirmURL}}">Demo: open confirmation →</a>{{end}}
   <a class="subscriber-back" href="/">Return to the front page</a>
   {{end}}

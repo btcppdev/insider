@@ -25,6 +25,18 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		http.Error(w, "invalid checkout request", http.StatusBadRequest)
 		return
 	}
+	billingMode := strings.TrimSpace(r.FormValue("billing_mode"))
+	if billingMode != "" && billingMode != "fixed_term" && billingMode != "recurring" {
+		http.Error(w, "Choose a valid billing mode.", http.StatusBadRequest)
+		return
+	}
+	if billingMode != "recurring" && server.rejectLegacyCheckout(w) {
+		return
+	}
+	if billingMode == "recurring" && (!server.recurringMembershipAvailable() || r.FormValue("renewal_consent") != "yes" || r.FormValue("payment_provider") != "stripe") {
+		http.Error(w, "Recurring membership requires card payment and confirmation of automatic renewal.", http.StatusBadRequest)
+		return
+	}
 	requestID := strings.TrimSpace(r.FormValue("request_id"))
 	paymentProvider := strings.ToLower(strings.TrimSpace(r.FormValue("payment_provider")))
 	quoteExpiresAt, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(r.FormValue("quote_expires_at")))
@@ -42,9 +54,10 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 	}
 	accountURL := strings.TrimRight(server.config.BaseURL, "/") + "/account"
 	payload := openAccessCheckoutRequest{
-		RequestID: requestID, ProductCode: productCode, PersonID: user.PersonID,
+		BillingMode: billingMode,
+		RequestID:   requestID, ProductCode: productCode, PersonID: user.PersonID,
 		AmountCents: amountCents, Currency: "USD", PaymentProvider: paymentProvider, QuoteExpiresAt: quoteExpiresAt.UTC(),
-		SuccessURL: accountURL + "?notice=" + url.QueryEscape("Payment received. Your membership will appear after settlement."), CancelURL: accountURL,
+		SuccessURL: accountURL + "?notice=" + url.QueryEscape("Checkout completed. Your membership will appear after payment is verified."), CancelURL: accountURL,
 	}
 	if server.config.DemoMode {
 		startsAt := time.Now().UTC()
@@ -84,12 +97,15 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 }
 
 type accountPage struct {
-	Tier             string
-	NewsletterStatus string
-	Email            string
-	PreferencesURL   string
-	MembershipActive bool
-	Receipts         []Receipt
+	RecurringAvailable bool
+	Billing            *billingStatus
+	BillingError       string
+	Tier               string
+	NewsletterStatus   string
+	Email              string
+	PreferencesURL     string
+	MembershipActive   bool
+	Receipts           []Receipt
 }
 
 func (server *Server) account(w http.ResponseWriter, r *http.Request) {
@@ -136,10 +152,19 @@ func (server *Server) account(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page.Receipts = receipts
+	page.Billing, page.BillingError = server.loadAccountBilling(r.Context(), user.PersonID)
+	page.RecurringAvailable = server.recurringMembershipAvailable()
 	server.render(w, r, "account.tmpl", pageData{
 		Title: "Your account · Bitcoin++ Insider", Description: "Manage your Bitcoin++ Insider access and email delivery.",
 		BodyClass: "account-page", User: user, Account: page,
 	})
+}
+
+func (server *Server) recurringMembershipAvailable() bool {
+	return server.config.RecurringMembershipEnabled && !server.config.DemoMode &&
+		strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" &&
+		strings.TrimSpace(server.config.CommerceManagementEndpoint) != "" &&
+		strings.TrimSpace(server.config.CommerceToken) != ""
 }
 
 func (server *Server) accountReceipt(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,5 @@
+{{define "content"}}
+<section class="subscriber-shell account-shell"><p class="eyebrow">Membership renewal</p><h1>{{if eq .BillingResult.State "confirmed"}}Renewal cancelled{{else}}Cancellation status{{end}}</h1><p role="status">{{.BillingResult.Message}}</p>
+{{if .BillingResult.Retry}}<form method="post" action="/account/membership/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}">{{with .BillingResult.Request}}<input type="hidden" name="request_id" value="{{.RequestID}}"><input type="hidden" name="checkout_id" value="{{.CheckoutID}}"><input type="hidden" name="product_code" value="{{.ProductCode}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="period_end" value="{{.PeriodEnd}}">{{end}}<button class="button">Check cancellation status</button></form>{{end}}
+<p><a href="/account">Return to your account</a></p></section>
+{{end}}

@@ -59,6 +59,14 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 		store.accountDeletions[personID] = now.UTC()
 		store.accountDeletionJobs[personID] = &AccountDeletionJob{PersonID: personID, EventID: eventID, RequestedAt: now.UTC(), AvailableAt: now.UTC()}
 	}
+	for _, events := range store.billingLifecycle {
+		for revision, event := range events {
+			if event.PersonID == personID {
+				event.BuyerEmail = ""
+				events[revision] = event
+			}
+		}
+	}
 	for _, job := range store.transactionalEmails {
 		linked := store.subscribers[job.Message.SubscriberID]
 		if job.Message.PersonID == personID || (linked != nil && linked.PersonID == personID) {

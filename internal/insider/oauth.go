@@ -37,6 +37,7 @@ type session struct {
 }
 
 type SessionManager struct {
+	persistence sessionPersistence
 	UserAllowed func(context.Context, *User) (bool, error)
 	mu          sync.Mutex
 	sessions    map[string]session
@@ -54,10 +55,17 @@ func (manager *SessionManager) StartOAuth(w http.ResponseWriter, r *http.Request
 		return errors.New("Bitcoin++ OAuth client is not configured")
 	}
 	state, verifier, attemptID := secureRandom(32), secureRandom(48), secureRandom(32)
-	manager.mu.Lock()
-	manager.attempts[attemptID] = oauthAttempt{State: state, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: manager.now().Add(10 * time.Minute)}
-	manager.pruneLocked()
-	manager.mu.Unlock()
+	attempt := oauthAttempt{State: state, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: manager.now().Add(10 * time.Minute)}
+	if manager.persistence != nil {
+		if err := manager.persistence.putOAuthAttempt(r.Context(), attemptID, attempt); err != nil {
+			return err
+		}
+	} else {
+		manager.mu.Lock()
+		manager.attempts[attemptID] = attempt
+		manager.pruneLocked()
+		manager.mu.Unlock()
+	}
 	manager.setCookie(w, "insider_oauth", attemptID, 10*time.Minute)
 	challengeBytes := sha256.Sum256([]byte(verifier))
 	query := url.Values{
@@ -74,12 +82,19 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return nil, "", errors.New("OAuth attempt cookie is missing")
 	}
-	manager.mu.Lock()
-	attempt, ok := manager.attempts[cookie.Value]
-	delete(manager.attempts, cookie.Value)
-	manager.mu.Unlock()
+	var attempt oauthAttempt
+	var ok bool
+	if manager.persistence != nil {
+		attempt, err = manager.persistence.takeOAuthAttempt(r.Context(), cookie.Value)
+		ok = err == nil
+	} else {
+		manager.mu.Lock()
+		attempt, ok = manager.attempts[cookie.Value]
+		delete(manager.attempts, cookie.Value)
+		manager.mu.Unlock()
+	}
 	manager.expireCookie(w, "insider_oauth")
-	if !ok || manager.now().After(attempt.ExpiresAt) || r.URL.Query().Get("state") != attempt.State {
+	if !ok || !manager.now().Before(attempt.ExpiresAt) || r.URL.Query().Get("state") != attempt.State {
 		return nil, "", errors.New("OAuth state is invalid or expired")
 	}
 	if oauthError := r.URL.Query().Get("error"); oauthError != "" {
@@ -124,7 +139,6 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 			return nil, "", errors.New("account is unavailable")
 		}
 	}
-	user.AccessToken = token.AccessToken
 	if err := manager.CreateContext(r.Context(), w, user); err != nil {
 		return nil, "", err
 	}
@@ -197,6 +211,7 @@ func cloneSessionUser(user *User) *User {
 	}
 	copy := *user
 	copy.Roles = append([]string(nil), user.Roles...)
+	copy.EntitledPublicationIDs = append([]string(nil), user.EntitledPublicationIDs...)
 	return &copy
 }
 
@@ -221,16 +236,22 @@ func (manager *SessionManager) CreateContext(ctx context.Context, w http.Respons
 		return err
 	}
 	id := secureRandom(32)
-	manager.mu.Lock()
-	manager.sessions[id] = session{User: user, CSRF: secureRandom(32), ExpiresAt: manager.now().Add(time.Hour)}
-	manager.pruneLocked()
-	manager.mu.Unlock()
+	user.AccessToken, user.RefreshToken = "", ""
+	item := session{User: user, CSRF: secureRandom(32), ExpiresAt: manager.now().Add(time.Hour)}
+	if manager.persistence != nil {
+		if err := manager.persistence.putSession(ctx, id, item); err != nil {
+			return err
+		}
+	} else {
+		manager.mu.Lock()
+		manager.sessions[id] = item
+		manager.pruneLocked()
+		manager.mu.Unlock()
+	}
 	// Close deletion between the first check and insertion, including a sweep
 	// whose snapshot was taken just before this session appeared.
 	if err := check(); err != nil {
-		manager.mu.Lock()
-		delete(manager.sessions, id)
-		manager.mu.Unlock()
+		_ = manager.deleteSession(ctx, id)
 		return err
 	}
 	manager.setCookie(w, "insider_session", id, time.Hour)
@@ -240,6 +261,9 @@ func (manager *SessionManager) CreateContext(ctx context.Context, w http.Respons
 // Every replica checks its own inactive sessions against durable account state.
 // A database outage denies requests elsewhere but does not erase live sessions.
 func (manager *SessionManager) PruneUnavailable(ctx context.Context) error {
+	if manager.persistence != nil {
+		return manager.persistence.pruneSessions(ctx, manager.now())
+	}
 	manager.mu.Lock()
 	manager.pruneLocked()
 	snapshot := make(map[string]session, len(manager.sessions))
@@ -269,21 +293,24 @@ func (manager *SessionManager) Current(r *http.Request) (*User, string) {
 	if err != nil {
 		return nil, ""
 	}
-	manager.mu.Lock()
-	current, ok := manager.sessions[cookie.Value]
-	if !ok || manager.now().After(current.ExpiresAt) {
-		delete(manager.sessions, cookie.Value)
+	var current session
+	var ok bool
+	if manager.persistence != nil {
+		current, err = manager.persistence.getSession(r.Context(), cookie.Value, manager.now())
+		ok = err == nil
+	} else {
+		manager.mu.Lock()
+		current, ok = manager.sessions[cookie.Value]
 		manager.mu.Unlock()
+	}
+	if !ok || !manager.now().Before(current.ExpiresAt) {
 		return nil, ""
 	}
-	manager.mu.Unlock()
 	if manager.UserAllowed != nil {
 		allowed, err := manager.UserAllowed(r.Context(), current.User)
 		if err != nil || !allowed {
 			if err == nil {
-				manager.mu.Lock()
-				delete(manager.sessions, cookie.Value)
-				manager.mu.Unlock()
+				_ = manager.deleteSession(r.Context(), cookie.Value)
 			}
 			return nil, ""
 		}
@@ -291,13 +318,24 @@ func (manager *SessionManager) Current(r *http.Request) (*User, string) {
 	return cloneSessionUser(current.User), current.CSRF
 }
 
-func (manager *SessionManager) Logout(w http.ResponseWriter, r *http.Request) {
+func (manager *SessionManager) Logout(w http.ResponseWriter, r *http.Request) error {
 	if cookie, err := r.Cookie("insider_session"); err == nil {
-		manager.mu.Lock()
-		delete(manager.sessions, cookie.Value)
-		manager.mu.Unlock()
+		if err := manager.deleteSession(r.Context(), cookie.Value); err != nil {
+			return err
+		}
 	}
 	manager.expireCookie(w, "insider_session")
+	return nil
+}
+
+func (manager *SessionManager) deleteSession(ctx context.Context, id string) error {
+	if manager.persistence != nil {
+		return manager.persistence.deleteSession(ctx, id)
+	}
+	manager.mu.Lock()
+	delete(manager.sessions, id)
+	manager.mu.Unlock()
+	return nil
 }
 
 func (manager *SessionManager) setCookie(w http.ResponseWriter, name, value string, lifetime time.Duration) {

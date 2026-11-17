@@ -1,0 +1,216 @@
+# Membership, login, email and social integrations
+
+Deployed to `https://beta.btcpp.dev` on November 16, 2026. The beta connects to
+Bitcoin++ OAuth, the central email directory, shared membership management, and
+the shared mailer through an encrypted SSH tunnel. The existing "btc++ insider
+edition" Bunker identity has authorized its dedicated NIP-46 client.
+
+The merchant confirmed `btcplusplus LLC` and publication tax code
+`txcd_10503002` for recurring memberships. This is Stripe's downloadable
+news/newsletter subscription category; Alerts uses its separate SaaS category.
+Both products use the existing shared Stripe account. Native X needs an OAuth
+user token. Substack migration is deferred.
+
+Recurring card memberships are enabled on beta. Deployment probes confirmed
+both monthly and annual requests pass configuration and term validation, then
+reject nonexistent buyers before contacting Stripe. These probes do not verify
+a completed payment or renewal.
+
+## Paid membership
+
+`/account` supports explicitly consented recurring Stripe checkout at $21/month
+or $210/year plus applicable tax.
+The shared commerce service supplies the current recurring agreement, billing
+period, and cancel-at-period-end status. Cancellation keeps its original request
+ID and reviewed revision across pending responses or timeouts. Only a confirmed
+commerce response is presented as success. Checkout redirects and billing-state
+observations never grant reading access; verified settlements do.
+
+Configure on Insider:
+
+- `BTCPP_COMMERCE_CHECKOUT_ENDPOINT=https://btcpp.dev/api/internal/insider/checkouts`
+- `BTCPP_COMMERCE_MANAGEMENT_ENDPOINT=https://btcpp.dev/api/internal/insider/subscriptions`
+- `BTCPP_COMMERCE_TOKEN`, matching the shared service credential
+- `INSIDER_COMMERCE_FULFILLMENT_TOKEN`, a separate inbound credential
+- `INSIDER_RECURRING_MEMBERSHIP_ENABLED=true` only after staging verification
+- `INSIDER_LEGACY_CHECKOUT_DISABLED=true` on beta
+
+On shared commerce, set `INSIDER_MERCHANT_NAME=btcplusplus LLC` and
+`INSIDER_STRIPE_TAX_CODE=txcd_10503002`. The merchant approved this exact category
+from the [Stripe tax-code reference](https://docs.stripe.com/tax/tax-codes).
+
+The older fixed-term card/Lightning, individual-article, and public-access
+checkout adapters do not yet integrate shared tax quotes. The beta blocks those
+routes and omits their purchase controls while retaining tax-aware recurring
+checkout. Complete their tax calculation and settlement integration before
+removing the legacy checkout gate. Existing receipts and fulfillment remain
+available.
+
+The NixOS module supplies the two endpoints. The recurring flag defaults to false;
+existing recurring customers can still view status and cancel with the management
+connection configured when new recurring checkout is disabled.
+
+On shared commerce, configure `INSIDER_LIFECYCLE_ENDPOINT` to
+`https://beta.btcpp.dev/api/internal/commerce/subscription-state` during beta, and
+use the matching fulfillment token. Keep the existing settlement endpoint at
+`/api/internal/commerce/open-access`. Lifecycle revisions are ordered and replay
+safe; cancellation confirmation email is committed to the transactional outbox
+with the event. Account deletion erases the lifecycle email address and suppresses
+later lifecycle mail. Receipt totals include tax while membership grants validate
+the underlying product price.
+
+Changing plans, updating a saved card, and a hosted billing portal are not provided
+by this management API. These require additional shared-commerce endpoints.
+
+### Billing address and tax authority
+
+Stripe Checkout requires a billing address and enables automatic tax. The
+completed Checkout Session exposes the collected postal code at
+`customer_details.address.postal_code`, alongside its country and state. Insider
+does not submit a signup/profile postal code to this checkout. Shared commerce
+retrieves authenticated Stripe invoices, requires completed automatic tax, and
+records Stripe's invoice tax amounts. A profile ZIP must not replace this billing
+address or be used to recalculate a settled invoice's taxes.
+
+Stripe retains the billing address. Insider's receipt projection contains the
+resulting tax amount and provider references, without copying the postal code
+into the reader's profile.
+Use the relevant invoice's address snapshot for historical billing evidence,
+and Stripe's current billing details for future renewals. Do not treat the first
+checkout's ZIP as permanently current. Stripe-collected addresses are still
+customer-provided; issuer address verification is a separate check and is not
+proof of residence. See [Checkout tax address selection](https://docs.stripe.com/tax/checkout/page)
+and [card address verification](https://docs.stripe.com/disputes/prevention/verification).
+
+## Login
+
+With `INSIDER_DATABASE_URL`, OAuth PKCE attempts and sessions persist in Postgres
+across deploys and server instances. OAuth attempts are consumed once. Session
+cookie tokens are stored as hashes; access/refresh tokens are not retained.
+Logout revokes the shared record, and account deletion removes linked sessions.
+Session duration remains one hour; OAuth attempts expire after ten minutes.
+
+Register the correct `/auth/callback` origin with Bitcoin++ and configure
+`BTCPP_OAUTH_CLIENT_ID` and `BTCPP_OAUTH_CLIENT_SECRET`. Demo mode remains local
+only. Memory storage is also local only.
+
+## Email
+
+Configure `MAILER_ENDPOINT`, `MAILER_SECRET`, `MAILER_FROM`, and `MAILER_DOMAIN`,
+plus `EMAIL_DIRECTORY_TOKEN` for central signup and consent. See
+[email-directory.md](email-directory.md) for directory setup.
+
+The deployed standalone mailer must expose `provider_acceptance_status` and
+`provider_delivery_outcomes` through its authenticated `/capabilities` endpoint.
+Local connected tests used mailer commit `8196723` from
+`codex/mailer-master-release`. An older mailer that drops provider message IDs
+cannot provide delivery evidence. Configure signed Mailgun callbacks on the mailer,
+including its signing key and sending-domain allowlist; callbacks do not go to
+Insider. Verify DKIM, sender identity and unsubscribe headers in staging.
+
+Insider now polls results without someone opening Studio: every five minutes for
+recent campaigns, then daily after 30 days. Results are requested by frozen job
+key in batches of 100 and retained durably. Acceptance, delivery, bounce and
+complaint remain independent facts across late callbacks, restarts and erasure.
+Provider acceptance does not count as delivery. Estimated opens remain separate.
+
+## Nostr and X
+
+Configure `NOSTR_BUNKER_URI`, `NOSTR_CLIENT_SECRET`, `NOSTR_PUBLISHER_PUBKEY` and
+`NOSTR_RELAYS` together. Editors approve the exact public-safe NIP-23 event through
+Bunker before scheduling. Retries reuse that signed event and contact only relays
+that have not accepted it. Partial relay acceptance stays retryable.
+
+For native X announcements, set `X_USER_ACCESS_TOKEN` to an OAuth 2.0 **user** token
+with `tweet.write`, `tweet.read`, and `users.read` permissions. Rotate or refresh
+the token operationally; Insider does not run an X OAuth authorization flow.
+Native posting uses the official [create-post endpoint](https://docs.x.com/x-api/posts/create-post), `POST https://api.x.com/2/tweets`, and takes precedence over
+`PUBLISH_WEBHOOK_URL`. It sends a bounded headline and canonical article URL.
+Protected bodies and media are excluded. Full X Articles are outside this scope.
+
+Every X attempt is persisted before sending. Confirmed posts retain their external
+ID. An ambiguous timeout, server error or interrupted send becomes `needs_review`
+and is not automatically reposted. Inspect the publication account before deciding
+how to reconcile it; an operator reconciliation UI is not implemented. The legacy
+X webhook remains available and must return a nonempty `external_id` on success.
+
+## YouTube
+
+Direct publishing support is implemented for [bitcoin++ Insider Edition](https://www.youtube.com/@btc_insider).
+Its permanent channel ID is `UCF4YS7LRclskSykUg8AwowA`, verified against the
+channel's canonical URL and metadata on November 16, 2026 and pinned in the beta
+NixOS configuration and environment examples. Google OAuth setup and channel
+authorization are still pending. This connection does not reuse the main bitcoin++ channel token.
+
+1. Enable YouTube Data API v3 in the Google project and create a web OAuth client.
+   Register the exact `BASE_URL/auth/youtube/callback` redirect, which is
+   `https://beta.btcpp.dev/auth/youtube/callback` for beta.
+2. Keep `INSIDER_YOUTUBE_CHANNEL_ID=UCF4YS7LRclskSykUg8AwowA` and configure
+   `INSIDER_YOUTUBE_CLIENT_ID`, `INSIDER_YOUTUBE_CLIENT_SECRET`, and
+   `INSIDER_YOUTUBE_TOKEN_KEY` together. The channel ID alone leaves authorization
+   and delivery disabled. The encryption key must be an independent
+   random secret of at least 32 characters and retained across deployments.
+   The deployment environment allowlist includes all four variables.
+3. An Insider editor opens `/studio/youtube` and authorizes the Insider channel.
+   Authorization uses PKCE, a single-use state bound to that editor, offline
+   access, and YouTube upload/read/update scopes. Google must return the exact
+   configured channel ID before any connection is saved. Configure the Google
+   consent screen and eligible users for the intended release environment.
+4. Attach an original video to a public Video post and select YouTube. Publishing
+   or scheduling uses existing permissions: reporters publish their own posts,
+   editors any post, contributors prepare assigned posts for review.
+
+Uploads start after the canonical story publishes, so a scheduled story's video
+may become public later while it uploads and processes. Only public videos are
+eligible; embedded YouTube links and audio-only podcast files are not upload
+sources. Title, description, source file and target channel are frozen per job.
+The description links to the canonical Insider story.
+
+Migration `007` stores the encrypted refresh token and durable upload records.
+The token is encrypted with AES-GCM and bound to the channel ID. Disconnecting
+removes Insider's stored connection, without revoking other apps' Google access.
+Losing or rotating the encryption key requires reconnecting the channel.
+
+The publisher saves Google's resumable session before sending video bytes,
+checks its acknowledged offset after interruptions, and retains the video ID
+through processing. Uploads start private and become public only after processing
+and another channel check. Delivery succeeds only when Google reports public
+visibility. Normal upload/processing polls do not consume the failure retry
+budget. Expired sessions, changed source files, processing failures, and videos
+that remain private after publication require review; they never trigger an
+automatic replacement upload. Canceling stops subsequent queued work; it does
+not delete a video already present on YouTube.
+
+External source media must support byte ranges and stable strong ETags (the
+Insider Spaces media store does). Local development media uses size and file
+modification time. Source downloads reject private-network destinations, and
+upload tokens are sent only to Google's API origin. The application uses the
+[Google resumable upload protocol](https://developers.google.com/youtube/data/guides/using_resumable_upload_protocol)
+and [web server OAuth flow](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+## Verification
+
+The local YouTube suite passes with PostgreSQL and the race detector. It covers
+channel mismatch, OAuth replay and role checks, encrypted credentials, resumable
+chunks across publisher restarts, lost final-upload responses, prolonged
+processing, expired sessions, restricted visibility, source changes, cancellation,
+and stale leases. Mobile and desktop browser checks cover channel settings and
+saving the YouTube destination. The isolated Nix release build passes. These
+checks use a fake Google API; no real video has been uploaded or published.
+
+The Go race suite passed with disposable PostgreSQL and the real queue-only
+mailer fixture. Coverage includes cross-instance login/logout, OAuth replay,
+ordered billing revisions and deletion, taxed membership receipts, provider
+callbacks before acceptance, restart recovery, duplicate complaints, erasure,
+background report claims, partial Nostr relay retries and ambiguous X sends.
+Browser checks exercised consent, pending/confirmed cancellation, and account
+layout on desktop and mobile with synthetic local accounts. No real payments,
+emails, Nostr events or X posts were made.
+
+Deployment checks verified public HTTPS health, the registered OAuth callback and
+login redirect, authenticated directory and membership lookups, mailer
+capabilities through the beta tunnel, and the approved Bunker connection's
+organization pubkey. A temporary media object passed upload, public HTTPS
+download, and browser CORS checks, then was deleted. The first encrypted off-host
+Postgres snapshot was downloaded and restored successfully; backups run every six
+hours. The temporary Spaces administration key was revoked after provisioning.

@@ -1,10 +1,34 @@
 package insider
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"testing"
 )
+
+func TestYouTubePreview(t *testing.T) {
+	if os.Getenv("YOUTUBE_PREVIEW") != "1" {
+		t.Skip("local preview only")
+	}
+	server, store, p, _ := youtubeFixture(t)
+	p.ID, p.Slug, p.Title = "", "youtube-preview", "Inside Bitcoin: the people building what comes next"
+	p.Status, p.PublishedAt = StatusDraft, nil
+	if err := store.Save(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	routes := server.Routes()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/preview/login" {
+			server.sessions.Create(w, editorialUser("editor", "insider-editor"))
+			http.Redirect(w, r, "/studio", http.StatusSeeOther)
+			return
+		}
+		routes.ServeHTTP(w, r)
+	})
+	t.Log("YouTube preview: http://127.0.0.1:8126/preview/login")
+	t.Fatal(http.ListenAndServe("127.0.0.1:8126", handler))
+}
 
 // A local-only preview uses synthetic people and never runs delivery workers.
 func TestEditorialPreview(t *testing.T) {

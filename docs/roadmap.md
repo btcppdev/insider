@@ -18,23 +18,32 @@
 The repository and isolated `btcpp.dev` integration worktree now implement most of the launch-critical distribution path.
 
 - Canonical Markdown articles and short posts, with Substack-compatible `/p/{slug}` URLs and `/feed` discovery
-- Bitcoin++ OAuth writers/editors and automatic bylines
+- Bitcoin++ OAuth reporters, assigned contributors, editors, and automatic bylines; contributors' changes to scheduled or published posts remain pending approval
 - Draft → review → scheduled → published workflow with a PostgreSQL outbox, leased workers, retries, cancellation, and repair
 - Public/free-subscriber/member access states with an optional timed public release
 - Homepage, story pages, sharing, recommendations, and Postgres search
 - Newsroom-style front page with the shared Bitcoin++ headline ticker, explicit access labels, and a muted autoplay desk for the newest public Video publication
 - Explicit X-post embeds with email fallbacks and conditional widget loading
 - Responsive YouTube embeds in Privacy Enhanced Mode with email fallback links
+- Direct YouTube uploads to [@btc_insider](https://www.youtube.com/@btc_insider), with resumable delivery, processing checks and editorial scheduling permissions (implemented; Google authorization pending)
 - Insider-owned contacts, double opt-in, six stream/cadence preferences, pauses, signed preference/article links, immutable campaign audiences, shared suppression resolution, formatted mailer handoff, and privacy-preserving estimated-open reporting
 - Exact NIP-23 events approved through the managed Bitcoin++ Bunker, stored with durable signing state, and delivered directly with per-relay receipts
 - Podcast RSS suitable for one-time Apple/Spotify submission
 - Analytics surfaces for recipient/open/view totals
 
-Remaining launch dependencies are listed explicitly below. Production sessions, real object-storage credentials, provider callbacks, social signer credentials, and a rehearsed Substack content/subscriber migration are operational launch work rather than reasons to redesign the publishing model.
+Remaining launch dependencies are listed below. Persistent production sessions are implemented. Live provider configuration and staging rehearsals remain; Substack migration is deferred.
 
 For migration, import posts with original slugs, publish times, canonical redirects, authors mapped to Bitcoin++ person IDs, and stable podcast GUIDs. Import list consent into Insider with its original source and timestamp, link reusable Bitcoin++ delivery contacts where available, and do not infer consent for addresses without it. Import paid-through terms as `legacy_import` grants rather than payment records.
 
 ## Current launch status and build order
+
+November 16 checkpoint: recurring membership checkout and cancellation, durable
+billing lifecycle confirmations, Postgres login sessions, automatic mailer result
+polling, per-relay Nostr retries, and native X announcements are implemented.
+See [current integration setup and limits](integrations.md). This is local code
+and fixture validation; live credentials and provider verification remain.
+Substack migration is explicitly deferred. The dated entries below record earlier
+checkpoints.
 
 September 30 checkpoint: transactional receipts, refund adjustments, subscription
 confirmations and editorial test emails now submit directly to the shared mailer
@@ -201,7 +210,7 @@ records, frozen newsletter recipient/message snapshots, session payload removal,
 late-commerce handling and final receiver acknowledgement remain incomplete.
 The unshipped initial schema includes the erased outbox state.
 
-Close the remaining provider callback and staging-rehearsal gaps, then stage the fixed-term membership path. Automatically renewing membership should launch only after its lifecycle and the editorial/event-benefit promise are concrete.
+Configure the shared commerce and mailer services, then rehearse the implemented membership lifecycle in beta before enabling recurring checkout. Confirm the editorial/event-benefit promise alongside that rollout.
 
 | Area | Status | Remaining before production |
 | --- | --- | --- |
@@ -209,18 +218,17 @@ Close the remaining provider callback and staging-rehearsal gaps, then stage the
 | P0.2 access and series | Implemented | Verify policy language with editors. Server-redacted previews, an editor-selected override, public-interest acknowledgement, timed release, and opaque subscriber sessions are in place. |
 | P0.3 preferences | Implemented | Rehearse double opt-in, stream changes, pause/unsubscribe, signed links, and migration provenance against beta. |
 | P0.4 scheduling/outbox | Implemented foundation | “Send test,” separate publish/send times, repair, retry, and cancellation are in place; exercise crash/retry/cancel behavior in staging. |
-| P0.5 mailer handoff | Implemented foundation; provider-result upgrade required | Insider freezes campaign recipients after shared suppression and hands off explicit recipients. Confirmation, test, receipt, and adjustment messages use a durable Insider transactional outbox with leases, stable idempotency, and retry. The pinned mailer still discards Mailgun's returned message ID, so extend its result protocol before wiring provider callbacks; then confirm production fanout. Never correlate callbacks by email address alone. |
-| P0.6 membership | Implemented product-side and converged fixed-term foundation; final integration required | Insider owns `/account`, audited commerce/policy grants, article access, original and linked adjustment receipt presentation, and the minimal projection. The Insider backend worktree now matches shared Alerts commerce, which includes recurring state and refund dispatch. Connect and rehearse the website management and payment flows against it; finish reviewed manual-payout recording and staging validation. |
-| P0.7 Nostr signing | Implemented in isolated worktrees | Merge/deploy the narrowly validated Bunker capability, configure the dedicated Insider NIP-46 client and relay set, then rehearse public/protected scheduling, edit-and-resign, cancellation, signer-unavailable, and relay-retry paths in beta. |
+| P0.5 mailer handoff | Implemented; real-queue tests pass | Deploy the mailer with provider identity/outcome capabilities, configure signed callbacks, then verify DKIM, unsubscribe headers and production-sized fanout. Insider polls results in the background and retains independent delivery facts. |
+| P0.6 membership | Recurring checkout, status and cancellation implemented | Configure shared lifecycle delivery and rehearse Stripe renewals/cancellation and verified receipts in beta. Recurring checkout remains off by default. Card changes and plan switching need shared-commerce API support. |
+| P0.7 Nostr signing | Exact Bunker approval and per-relay retry implemented | Configure the dedicated client and organization key, then rehearse public/protected scheduling, edit-and-resign, cancellation and signer-unavailable behavior in beta. |
 
 ### What to build next
 
-1. Complete the website-to-shared-commerce and direct-mailer integration. The backend convergence branch now matches shared Alerts commerce at `1299d1ec`; see [billing.md](billing.md#current-branch-reconciliation). Campaign submission, suppression checks and result lookup now use the mailer directly; finish account-deletion propagation and deployed/provider rehearsals, including DKIM/header verification; the local real-queue rehearsal now passes. Do not revive old parallel commerce or refund migrations.
-2. Exercise publish, test-email, campaign, retry, cancel, and process-restart behavior against staging services; wire provider delivered/bounced/complained callbacks.
-3. Merge and deploy the implemented P0.7 Bunker signing flow, then rehearse schedule, edit-and-resign, cancel, relay retry, and signer-unavailable behavior in staging.
-4. Rehearse the existing shared recurring Stripe and cancel-at-period-end flows from the website; complete verified manual Bitcoin payout recording and merchant/tax accounting for closure refunds.
-5. Rehearse card and Lightning checkout, ambiguous timeout, replay, receipt, expiry, overlapping grants, article release, and refund in beta; then import Substack content, consent, and paid-through terms with provenance.
-6. Only after that launch path is stable, add richer topic feeds, per-story funnels, tips, pay-per-article pricing controls, and member-only custom digests.
+1. Configure shared recurring checkout, the management endpoint and lifecycle receiver; rehearse signup, renewal, cancel-at-period-end, timeout/replay, receipt, expiry and refund before enabling the recurring flag.
+2. Deploy the mailer with provider acceptance/outcome support and signed callbacks; rehearse signup, preferences, unsubscribe, fanout and background results with the central directory. Login now survives process restarts through Postgres.
+3. Configure Bunker/relays and the optional X user token. Rehearse exact-event approval, partial relay retry and public-safe X announcements. Native X ambiguity requires operator review; its reconciliation UI remains future work.
+4. Finish verified manual Bitcoin payout recording and merchant/tax accounting for closure refunds.
+5. Leave Substack migration deferred. Richer topic feeds, per-story funnels and custom digests remain later product work.
 
 Basic subscription controls are never a paid feature. Every subscriber can choose streams, use the supported `as published`/`weekly digest` modes, pause mail, or unsubscribe. A future paid experiment may compose a genuinely custom digest—such as chosen topics, day, and time—but it must not withhold consent, frequency, or safety controls from free subscribers.
 
@@ -392,7 +400,17 @@ Expand beyond V1's NIP-23 article syndication so Insider can originate native No
 - YouTube Shorts reuse through the existing YouTube integration
 - Platform-specific preview and approval instead of blindly duplicating one caption everywhere
 
-X long-form Articles are not in X’s official public write API. V1 should use the supported post endpoint for an announcement and canonical link. A private/undocumented Article integration would be brittle and should only be an explicitly accepted operational experiment, never the canonical publishing path.
+V1 uses the supported post endpoint for a headline and canonical link. Full X Articles are outside this integration scope; Insider remains the canonical publishing destination.
+
+## V2: Shorts editor
+
+- Turn an existing Insider video or recorded podcast into short clips without changing the original recording.
+- Select in/out points on a timeline, with transcript-based selection and editable captions.
+- Reframe to vertical 9:16, adjust the crop or speaker focus, and preview mobile-safe text placement.
+- Add Insider branding, a title or opening hook, and optional caption styling.
+- Save multiple clip drafts linked to the source publication; render in background jobs with progress and retry support.
+- Export MP4 or publish approved clips through Insider's separate YouTube channel; apply the current Shorts format and duration rules at export time.
+- Keep reporter ownership and contributor assignment rules: contributors can prepare assigned clips, while the owning reporter or an editor approves scheduling and publication.
 
 ## Analytics principles
 

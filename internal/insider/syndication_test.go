@@ -78,6 +78,7 @@ func TestMemberPublicationXWebhookIsPublicPreviewOnly(t *testing.T) {
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		payload, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"external_id":"12345"}`)
 	}))
 	defer receiver.Close()
 	publisher := Publisher{BaseURL: "https://insider.btcpp.dev", WebhookURL: receiver.URL, HTTPClient: receiver.Client()}

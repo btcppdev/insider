@@ -1,6 +1,8 @@
 package insider
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"log"
 	"net/http"
@@ -26,11 +28,16 @@ func TestArticlePublishesCanonicalMarkdownAndDigest(t *testing.T) {
 
 	source := httptest.NewRecorder()
 	server.Routes().ServeHTTP(source, httptest.NewRequest(http.MethodGet, "/p/"+publication.Slug+"/source.md", nil))
-	if source.Code != http.StatusOK || source.Body.String() != publication.Markdown {
+	metadata, body := readDocument(t, source.Body.String())
+	if source.Code != http.StatusOK || body != publication.Markdown || metadata["title"] != publication.Title || metadata["subtitle"] != publication.Dek {
 		t.Fatalf("Markdown source = %d %q", source.Code, source.Body.String())
 	}
 	if source.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || source.Header().Get("X-Canonical-Markdown-SHA256") != digest || source.Header().Get("Content-Digest") == "" {
 		t.Fatalf("Markdown provenance headers = %#v", source.Header())
+	}
+	served := sha256.Sum256(source.Body.Bytes())
+	if source.Header().Get("Content-Digest") != "sha-256=:"+base64.StdEncoding.EncodeToString(served[:])+":" || metadata["body_sha256"] != digest {
+		t.Fatal("document and body digests must each identify their exact bytes")
 	}
 }
 
@@ -49,6 +56,10 @@ func TestProtectedMarkdownSourceUsesTheSameEntitlementBoundary(t *testing.T) {
 	if preview.Header().Get("Cache-Control") != "private, no-store" || preview.Header().Get("Vary") != "Cookie" {
 		t.Fatalf("protected Markdown cache headers = %#v", preview.Header())
 	}
+	metadata, body := readDocument(t, preview.Body.String())
+	if metadata["preview"] != true || metadata["media"] != nil || metadata["body_sha256"] != MarkdownDigest(body) {
+		t.Fatal("preview metadata exposed protected media or misidentified the exported body")
+	}
 
 	memberCookie := httptest.NewRecorder()
 	server.sessions.Create(memberCookie, &User{Membership: MemberActive})
@@ -56,7 +67,8 @@ func TestProtectedMarkdownSourceUsesTheSameEntitlementBoundary(t *testing.T) {
 	request.AddCookie(memberCookie.Result().Cookies()[0])
 	full := httptest.NewRecorder()
 	server.Routes().ServeHTTP(full, request)
-	if full.Body.String() != publication.Markdown || !strings.Contains(full.Body.String(), "private-tail-marker") {
+	metadata, body = readDocument(t, full.Body.String())
+	if body != publication.Markdown || !strings.Contains(body, "private-tail-marker") || metadata["media"] == nil || metadata["preview"] != nil {
 		t.Fatalf("member did not receive canonical Markdown: %s", full.Body.String())
 	}
 }

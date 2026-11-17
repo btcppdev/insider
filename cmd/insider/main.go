@@ -27,8 +27,13 @@ func main() {
 		}
 	}
 	config := insider.ServerConfig{
-		EmailDirectoryToken: os.Getenv("EMAIL_DIRECTORY_TOKEN"),
-		BaseURL:             baseURL, BitcoinPlusPlus: btcppURL, TrackingSecret: []byte(sessionSecret),
+		YouTube:                    insider.YouTubeConfig{ClientID: os.Getenv("INSIDER_YOUTUBE_CLIENT_ID"), ClientSecret: os.Getenv("INSIDER_YOUTUBE_CLIENT_SECRET"), ChannelID: os.Getenv("INSIDER_YOUTUBE_CHANNEL_ID"), TokenKey: os.Getenv("INSIDER_YOUTUBE_TOKEN_KEY")},
+		XUserAccessToken:           os.Getenv("X_USER_ACCESS_TOKEN"),
+		CommerceManagementEndpoint: os.Getenv("BTCPP_COMMERCE_MANAGEMENT_ENDPOINT"),
+		RecurringMembershipEnabled: strings.EqualFold(os.Getenv("INSIDER_RECURRING_MEMBERSHIP_ENABLED"), "true"),
+		LegacyCheckoutDisabled:     strings.EqualFold(os.Getenv("INSIDER_LEGACY_CHECKOUT_DISABLED"), "true"),
+		EmailDirectoryToken:        os.Getenv("EMAIL_DIRECTORY_TOKEN"),
+		BaseURL:                    baseURL, BitcoinPlusPlus: btcppURL, TrackingSecret: []byte(sessionSecret),
 		DemoMode: demoMode, PodcastArtwork: strings.TrimRight(baseURL, "/") + "/static/podcast-artwork.svg",
 		PublishWebhook: os.Getenv("PUBLISH_WEBHOOK_URL"), PublishToken: os.Getenv("PUBLISH_WEBHOOK_TOKEN"),
 		EditorialTimezone: env("EDITORIAL_TIMEZONE", "America/Chicago"),
@@ -46,6 +51,9 @@ func main() {
 		ProjectionToken:          os.Getenv("BTCPP_PROJECTION_TOKEN"),
 		AssetStorage:             assetStorage,
 		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
+	}
+	if err := config.YouTube.Validate(); err != nil {
+		logger.Fatal(err)
 	}
 	if !demoMode || config.EmailDirectoryToken != "" {
 		if err := (&emaildirectory.Client{BaseURL: btcppURL, Token: config.EmailDirectoryToken, Service: "insider"}).Validate(); err != nil {

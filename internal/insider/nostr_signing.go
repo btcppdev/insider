@@ -161,13 +161,39 @@ func (publisher *RelayNostrPublisher) Publish(ctx context.Context, signed *Signe
 		}
 		receipts = append(receipts, receipt)
 	}
-	if accepted == 0 {
+	if accepted != len(publisher.Relays) {
 		if len(failures) == 0 {
 			return receipts, errors.New("Nostr relay publication timed out")
 		}
 		return receipts, errors.Join(failures...)
 	}
 	return receipts, nil
+}
+
+// A signed event has a stable Nostr ID. Preserve acknowledgements across retries
+// and only contact the relays that have not accepted that exact event yet.
+func (publisher *RelayNostrPublisher) PublishRemaining(ctx context.Context, signed *SignedNostrEvent, previous []NostrRelayReceipt) ([]NostrRelayReceipt, error) {
+	accepted := map[string]NostrRelayReceipt{}
+	for _, receipt := range previous {
+		if receipt.Status == "accepted" {
+			accepted[receipt.Relay] = receipt
+		}
+	}
+	pending := *publisher
+	pending.Relays = nil
+	var receipts []NostrRelayReceipt
+	for _, relay := range publisher.Relays {
+		if receipt, ok := accepted[relay]; ok {
+			receipts = append(receipts, receipt)
+		} else {
+			pending.Relays = append(pending.Relays, relay)
+		}
+	}
+	if len(pending.Relays) == 0 {
+		return receipts, nil
+	}
+	next, err := pending.Publish(ctx, signed)
+	return append(receipts, next...), err
 }
 
 func nostrSourceDigest(event NostrEvent) string {
@@ -419,7 +445,7 @@ func (server *Server) nostrSigningStatus(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-func (server *Server) deliverNostr(ctx context.Context, publication *Publication) (DeliveryResult, error) {
+func (server *Server) deliverNostr(ctx context.Context, publication *Publication, delivery *Delivery) (DeliveryResult, error) {
 	if server.nostrPublisher == nil {
 		return DeliveryResult{}, fmt.Errorf("%w: Nostr public relay publisher", ErrDestinationNotConfigured)
 	}
@@ -430,7 +456,21 @@ func (server *Server) deliverNostr(ctx context.Context, publication *Publication
 	if err := nostrSigningMatches(publication, server.config.BaseURL, signing); err != nil {
 		return DeliveryResult{}, err
 	}
-	receipts, publishErr := server.nostrPublisher.Publish(ctx, signing.SignedEvent)
+	var receipts []NostrRelayReceipt
+	var publishErr error
+	if publisher, ok := server.nostrPublisher.(*RelayNostrPublisher); ok {
+		var previous struct {
+			Event  *SignedNostrEvent   `json:"event"`
+			Relays []NostrRelayReceipt `json:"relays"`
+		}
+		_ = json.Unmarshal(delivery.Payload, &previous)
+		if previous.Event == nil || previous.Event.ID != signing.SignedEvent.ID {
+			previous.Relays = nil
+		}
+		receipts, publishErr = publisher.PublishRemaining(ctx, signing.SignedEvent, previous.Relays)
+	} else {
+		receipts, publishErr = server.nostrPublisher.Publish(ctx, signing.SignedEvent)
+	}
 	payload, _ := json.Marshal(map[string]any{"event": signing.SignedEvent, "relays": receipts})
 	return DeliveryResult{ExternalID: signing.EventID, Payload: payload}, publishErr
 }

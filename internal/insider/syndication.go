@@ -61,13 +61,16 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 }
 
 type Publisher struct {
-	MailerJobAllowed func(context.Context, string) (bool, error)
-	DirectoryAllowed func(context.Context, string, []string) (bool, error)
-	BaseURL          string
-	WebhookURL       string
-	WebhookToken     string
-	Mailer           *DirectMailer
-	HTTPClient       *http.Client
+	YouTube            *YouTubePublisher
+	X                  *XPublisher
+	MergeMailerResults func(context.Context, []directMailerResult) ([]directMailerResult, error)
+	MailerJobAllowed   func(context.Context, string) (bool, error)
+	DirectoryAllowed   func(context.Context, string, []string) (bool, error)
+	BaseURL            string
+	WebhookURL         string
+	WebhookToken       string
+	Mailer             *DirectMailer
+	HTTPClient         *http.Client
 }
 
 var ErrDestinationNotConfigured = errors.New("destination is not configured")
@@ -124,7 +127,7 @@ func (publisher *Publisher) ConfiguredDestinations() []Destination {
 	if publisher.Mailer != nil && publisher.Mailer.Validate() == nil {
 		configured = append(configured, DestinationEmail)
 	}
-	if strings.TrimSpace(publisher.WebhookURL) != "" {
+	if strings.TrimSpace(publisher.WebhookURL) != "" || (publisher.X != nil && publisher.X.Token != "") {
 		configured = append(configured, DestinationX)
 	}
 	return configured
@@ -138,7 +141,12 @@ func (publisher *Publisher) Deliver(ctx context.Context, publication *Publicatio
 	case DestinationEmail:
 		return DeliveryResult{}, errors.New("email delivery requires a frozen Insider audience")
 	case DestinationX:
+		if publisher.X != nil && publisher.X.Token != "" {
+			return publisher.X.Deliver(ctx, publication, delivery, publisher.canonicalURL(publication))
+		}
 		return publisher.deliverWebhook(ctx, publication, delivery)
+	case DestinationYouTube:
+		return publisher.YouTube.Deliver(ctx, publication, delivery, publisher.canonicalURL(publication))
 	default:
 		return DeliveryResult{}, fmt.Errorf("destination %q does not require an external worker", delivery.Destination)
 	}
@@ -289,6 +297,9 @@ func (publisher *Publisher) deliverWebhook(ctx context.Context, publication *Pub
 	}
 	if err := publisher.postJSON(ctx, publisher.WebhookURL, publisher.WebhookToken, delivery.IdempotencyKey, payload, &response); err != nil {
 		return DeliveryResult{}, err
+	}
+	if strings.TrimSpace(response.ExternalID) == "" {
+		return DeliveryResult{}, errors.New("X adapter did not acknowledge a post ID")
 	}
 	return DeliveryResult{ExternalID: strings.TrimSpace(response.ExternalID)}, nil
 }

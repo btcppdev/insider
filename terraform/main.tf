@@ -180,3 +180,106 @@ output "hostname" {
 output "data_volume_id" {
   value = digitalocean_volume.insider_beta_data.id
 }
+
+variable "media_bucket_name" {
+  description = "Dedicated Insider media Space; import it first if it already exists."
+  type        = string
+  default     = "btcpp-insider"
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.media_bucket_name))
+    error_message = "Use a valid lowercase Spaces bucket name."
+  }
+}
+
+variable "media_region" {
+  description = "Region of the Insider media Space (independent of the Droplet)."
+  type        = string
+  default     = "nyc3"
+  validation {
+    condition     = can(regex("^[a-z]+[0-9]+$", var.media_region))
+    error_message = "Use a Spaces region slug such as nyc3."
+  }
+}
+
+locals {
+  media_hostname = "media.insider.${var.domain}"
+}
+
+# Bucket listing stays private. The app gives uploaded objects public-read ACLs.
+resource "digitalocean_spaces_bucket" "insider_media" {
+  name          = var.media_bucket_name
+  region        = var.media_region
+  acl           = "private"
+  force_destroy = false
+
+  cors_rule {
+    allowed_origins = ["https://${var.subdomain}.${var.domain}", "https://insider.${var.domain}"]
+    allowed_methods = ["PUT", "GET", "HEAD"]
+    allowed_headers = ["Content-Type", "Cache-Control", "x-amz-acl"]
+    max_age_seconds = 3600
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "digitalocean_certificate" "insider_media" {
+  name    = replace(local.media_hostname, ".", "-")
+  type    = "lets_encrypt"
+  domains = [local.media_hostname]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "digitalocean_cdn" "insider_media" {
+  origin           = digitalocean_spaces_bucket.insider_media.bucket_domain_name
+  custom_domain    = local.media_hostname
+  certificate_name = digitalocean_certificate.insider_media.name
+  ttl              = 3600
+}
+
+resource "digitalocean_record" "insider_media" {
+  domain = var.domain
+  type   = "CNAME"
+  name   = "media.insider"
+  value  = "${digitalocean_cdn.insider_media.endpoint}."
+  ttl    = 300
+}
+
+output "media_bucket" {
+  value = digitalocean_spaces_bucket.insider_media.name
+}
+
+output "media_public_url" {
+  value = "https://${digitalocean_cdn.insider_media.custom_domain}"
+}
+
+resource "digitalocean_spaces_bucket" "insider_backups" {
+  name          = "btcpp-insider-backups"
+  region        = var.media_region
+  acl           = "private"
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+output "backup_repository" {
+  value = "s3:https://${digitalocean_spaces_bucket.insider_backups.endpoint}/${digitalocean_spaces_bucket.insider_backups.name}/insider-postgres"
+}
+
+# Only non-secret values: installed separately from application credentials.
+output "media_environment" {
+  value = join("\n", [
+    "SPACES_ENDPOINT=https://${digitalocean_spaces_bucket.insider_media.endpoint}",
+    "SPACES_REGION=${digitalocean_spaces_bucket.insider_media.region}",
+    "SPACES_BUCKET=${digitalocean_spaces_bucket.insider_media.name}",
+    "SPACES_PUBLIC_URL=https://${digitalocean_cdn.insider_media.custom_domain}",
+    "",
+  ])
+  depends_on = [digitalocean_record.insider_media]
+}

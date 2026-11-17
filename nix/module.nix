@@ -48,6 +48,11 @@ in
       type = lib.types.path;
       description = "Root-owned 0400 file containing OAuth and integration credentials.";
     };
+    mediaEnvironmentFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Terraform-generated Spaces endpoint, bucket, region, and public URL; loaded after application credentials.";
+    };
     databaseURL = lib.mkOption {
       type = lib.types.str;
       default = "postgresql:///btcpp-insider?host=/run/postgresql";
@@ -83,18 +88,19 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [
         "network-online.target"
-        "postgresql.service"
+        "postgresql.target"
       ];
       wants = [ "network-online.target" ];
-      requires = [ "postgresql.service" ];
+      requires = [ "postgresql.target" ];
       environment = {
         ADDR = cfg.listen;
         BASE_URL = cfg.publicURL;
         BTCPP_BASE_URL = cfg.bitcoinPlusPlusURL;
         BTCPP_ARTICLE_PURCHASE_URL = "${cfg.bitcoinPlusPlusURL}/insider/purchase";
         BTCPP_COMMERCE_CHECKOUT_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/checkouts";
+        BTCPP_COMMERCE_MANAGEMENT_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/subscriptions";
         # MAILER_ENDPOINT, MAILER_SECRET, MAILER_FROM and MAILER_DOMAIN come from environmentFile.
-		BTCPP_PROJECTION_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/subscriber-projections";
+        BTCPP_PROJECTION_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/subscriber-projections";
         BTCPP_TIP_ENDPOINT = "${cfg.bitcoinPlusPlusURL}/api/internal/insider/tips";
         DEMO_MODE = "false";
         EDITORIAL_TIMEZONE = cfg.editorialTimezone;
@@ -103,7 +109,10 @@ in
       serviceConfig = {
         User = "btcpp-insider";
         Group = "btcpp-insider";
-        EnvironmentFile = cfg.environmentFile;
+        EnvironmentFile = [
+          cfg.environmentFile
+        ]
+        ++ lib.optional (cfg.mediaEnvironmentFile != null) cfg.mediaEnvironmentFile;
         ExecStart = "${cfg.package}/bin/insider";
         Restart = "on-failure";
         RestartSec = 3;
@@ -123,10 +132,10 @@ in
       description = "Encrypt, upload, and restore-verify the Insider PostgreSQL database";
       after = [
         "network-online.target"
-        "postgresql.service"
+        "postgresql.target"
       ];
       wants = [ "network-online.target" ];
-      requires = [ "postgresql.service" ];
+      requires = [ "postgresql.target" ];
       environment = {
         INSIDER_BACKUP_DATABASE_URL = cfg.databaseURL;
         INSIDER_BACKUP_HOST = config.networking.hostName;
@@ -161,10 +170,10 @@ in
       description = "Download and restore-verify the latest Insider PostgreSQL backup";
       after = [
         "network-online.target"
-        "postgresql.service"
+        "postgresql.target"
       ];
       wants = [ "network-online.target" ];
-      requires = [ "postgresql.service" ];
+      requires = [ "postgresql.target" ];
       environment = {
         INSIDER_BACKUP_DATABASE_URL = cfg.databaseURL;
         INSIDER_BACKUP_HOST = config.networking.hostName;

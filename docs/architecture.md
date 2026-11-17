@@ -98,6 +98,8 @@ The general feed keeps the existing publication title, description, ownership fi
 
 Public articles produce NIP-23 kind `30023` addressable events containing canonical Markdown. The stable `d` tag is the Insider slug; edits reuse it. Member articles instead emit the server-generated 15% preview, an `access=members` tag, and the canonical continuation URL. When Nostr delivery is selected, Insider freezes the public-safe event at scheduling time and asks the authorized editor to approve that exact event through the Bitcoin++ managed NIP-46 signer. Insider verifies and stores the returned signed event; the outbound worker publishes it to configured relays only when `publish_at` arrives. Any relevant edit or schedule change invalidates the signature and requires approval again. The organization signing key never enters Insider. Images remain canonical CDN assets and may additionally emit NIP-94 metadata.
 
+Partial relay acceptance remains retryable; subsequent attempts preserve acknowledgements and contact only the remaining relays for the same signed event.
+
 Comments are intentionally out of scope. The website offers only native sharing and email. Nostr clients may still show network-level comments; Insider does not ingest or render them.
 
 ## Search
@@ -112,6 +114,6 @@ Postgres stores a weighted English `tsvector`: title (A), summary and topics (B)
 - X embeds accept only HTTPS status URLs on an allowlist of X/Twitter hosts and use the widget's reduced-tracking flag. The privacy policy must still disclose the request to X.
 - YouTube embeds accept only HTTPS video URLs from allowlisted YouTube hosts and use Privacy Enhanced Mode. The privacy policy must still disclose that playing or loading an embed can contact YouTube.
 - Lightning invoices come from the server-side Bitcoin++ adapter. Wallet permission is user-initiated, invoice links are reconstructed from validated BOLT11 strings, and browser-reported payment results do not grant credit.
-- Insider resolves email recipients and uses a service-authenticated shared-mail delivery endpoint. X uses a separate authenticated, public-safe webhook. Nostr uses an exact event approved through the managed Bunker and direct, receipt-recorded relay publication; the organization signing key never enters Insider.
+- Insider resolves email recipients and uses a service-authenticated shared-mail delivery endpoint. X uses a native user-authorized API client or a separate authenticated, public-safe webhook. Native attempts persist before sending, and ambiguous results require review to avoid duplicate posts. Nostr uses an exact event approved through the managed Bunker and direct, receipt-recorded relay publication; the organization signing key never enters Insider.
 - `DEMO_MODE` must be false in production.
-- The current session store is process-local. Move it to Postgres/Redis before running more than one replica or requiring sessions to survive deploys.
+- Postgres-backed deployments persist hashed session tokens and single-use OAuth PKCE attempts across replicas and deploys. Logout and account deletion revoke durable sessions; OAuth access/refresh tokens are not retained. Demo sessions remain process-local.

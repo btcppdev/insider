@@ -376,7 +376,7 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 					SourceReference: "service-purchase:membership-one", OrderPublicID: "order-membership-one",
 					PersonID: "reader-membership-one", BuyerEmail: "reader@example.test", Description: "Bitcoin++ Insider one-month membership",
 					Provider: provider, ProviderReference: "pi_membership_one", MerchantName: "Bitcoin++ Test Merchant",
-					AmountCents: MonthlyMembershipCents, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now,
+					AmountCents: MonthlyMembershipCents + 175, TaxCents: 175, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now,
 					AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0),
 				}
 				if provider == "opennode" {
@@ -418,12 +418,12 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 					t.Fatalf("reversed membership access = %v, %v", active, err)
 				}
 				receipts, err := store.ReceiptsByPerson(context.Background(), settlement.PersonID)
-				if err != nil || len(receipts) != 1 || len(receipts[0].Adjustments) != 1 || receipts[0].NetPaidCents() != 1_400 {
+				if err != nil || len(receipts) != 1 || len(receipts[0].Adjustments) != 1 || receipts[0].NetPaidCents() != 1_575 || receipts[0].TaxCents != 175 {
 					t.Fatalf("adjusted membership receipt = %#v, %v", receipts, err)
 				}
 				first, second := <-sent, <-sent
 				if !strings.HasPrefix(first.JobKey, "insider:insider-receipt:") || !strings.HasPrefix(second.JobKey, "insider:insider-receipt-adjustment:") ||
-					!strings.Contains(second.Subject, receipts[0].Adjustments[0].AdjustmentNumber) || !strings.Contains(second.Text, "Remaining paid total: $14") {
+					!strings.Contains(second.Subject, receipts[0].Adjustments[0].AdjustmentNumber) || !strings.Contains(second.Text, "Remaining paid total: $15.75") {
 					t.Fatalf("transactional messages = %#v, %#v", first, second)
 				}
 				if strings.Contains(second.HTML, "/o/") || strings.Contains(second.HTML, "open.gif") {

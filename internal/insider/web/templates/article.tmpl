@@ -26,8 +26,8 @@
             {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="annual_membership">Join for a year · {{formatUSD 21000}}</button>{{end}}
             <button class="button" name="kind" value="direct_funding">Make it free for everyone · {{formatUSD .OpenAccessCampaign.RemainingCents}}</button>
           </div>
-        </form>{{else}}<p class="open-access-campaign__status">Checkout is awaiting the shared Bitcoin++ commerce connection.</p>{{end}}
-      {{else}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Sign in to contribute →</a>{{end}}
+        </form>{{end}}
+      {{else if .OpenAccessCheckout}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Sign in to contribute →</a>{{end}}
       {{else}}
       <p class="eyebrow">Target reached</p><h2 id="open-access-title">Readers opened this article for everyone.</h2>
       <p>{{formatUSD .OpenAccessCampaign.FundedCents}} in memberships and article purchases crossed the {{formatUSD .OpenAccessCampaign.TargetCents}} release target. This article stays in the open archive.</p>
@@ -112,8 +112,8 @@
 	    </aside>
 	  </div>
 	  <footer class="article-integrity" aria-label="Canonical article source">
-	    <div><span>Canonical record</span><b>SHA-256</b><code>{{.MarkdownDigest}}</code></div>
-	    <a href="{{.MarkdownURL}}">View Markdown source <span>↗</span></a>
+    <div><span>Markdown body</span><b>SHA-256</b><code>{{.MarkdownDigest}}</code></div>
+    <a href="{{.MarkdownURL}}">View complete Markdown <span>↗</span></a>
 	  </footer>
 </article>
 {{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><p class="eyebrow">Keep reading</p><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}</div></section>{{end}}

@@ -24,36 +24,42 @@ import (
 var webFiles embed.FS
 
 type ServerConfig struct {
-	EmailDirectoryToken      string
-	BaseURL                  string
-	BitcoinPlusPlus          string
-	OAuth                    OAuthConfig
-	TrackingSecret           []byte
-	DemoMode                 bool
-	PodcastArtwork           string
-	PublishWebhook           string
-	PublishToken             string
-	EditorialTimezone        string
-	TipEndpoint              string
-	TipToken                 string
-	ArticlePurchaseURL       string
-	CommerceCheckoutEndpoint string
-	CommerceToken            string
-	CommerceFulfillmentToken string
-	AccountEventsToken       string
-	MailerEndpoint           string
-	MailerSecret             string
-	MailerFrom               string
-	MailerDomain             string
-	ProjectionEndpoint       string
-	ProjectionToken          string
-	AssetStorage             AssetStorage
-	MaxAssetBytes            int64
-	NostrSigner              NostrSigner
-	NostrPublisher           NostrEventPublisher
+	YouTube                    YouTubeConfig
+	XUserAccessToken           string
+	CommerceManagementEndpoint string
+	RecurringMembershipEnabled bool
+	LegacyCheckoutDisabled     bool
+	EmailDirectoryToken        string
+	BaseURL                    string
+	BitcoinPlusPlus            string
+	OAuth                      OAuthConfig
+	TrackingSecret             []byte
+	DemoMode                   bool
+	PodcastArtwork             string
+	PublishWebhook             string
+	PublishToken               string
+	EditorialTimezone          string
+	TipEndpoint                string
+	TipToken                   string
+	ArticlePurchaseURL         string
+	CommerceCheckoutEndpoint   string
+	CommerceToken              string
+	CommerceFulfillmentToken   string
+	AccountEventsToken         string
+	MailerEndpoint             string
+	MailerSecret               string
+	MailerFrom                 string
+	MailerDomain               string
+	ProjectionEndpoint         string
+	ProjectionToken            string
+	AssetStorage               AssetStorage
+	MaxAssetBytes              int64
+	NostrSigner                NostrSigner
+	NostrPublisher             NostrEventPublisher
 }
 
 type Server struct {
+	youtube           *YouTubePublisher
 	directory         *emaildirectory.Client
 	config            ServerConfig
 	store             Store
@@ -67,6 +73,7 @@ type Server struct {
 	workerID          string
 	contextLinkMu     sync.Mutex
 	contextLinks      map[string]contextLinkCacheEntry
+	socialCards       *socialCardCache
 	nostrSigner       NostrSigner
 	nostrPublisher    NostrEventPublisher
 	transactionalWake chan struct{}
@@ -74,11 +81,16 @@ type Server struct {
 }
 
 type pageData struct {
+	YouTubeConnection   *YouTubeConnection
+	YouTubeConfigured   bool
+	YouTubeChannelID    string
+	BillingResult       *billingResult
 	ServiceClosesAt     *time.Time
 	ServiceClosed       bool
 	Title               string
 	Description         string
 	CanonicalURL        string
+	Social              *socialMetadata
 	BodyClass           string
 	User                *User
 	CSRF                string
@@ -164,10 +176,22 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	config.EditorialTimezone = timezone
 	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
 	server.sessions.UserAllowed = server.sessionUserAllowed
+	server.socialCards = newSocialCardCache()
+	if persistence, ok := store.(sessionPersistence); ok {
+		server.sessions.persistence = persistence
+	}
 	if config.EmailDirectoryToken != "" {
 		server.directory = &emaildirectory.Client{BaseURL: config.BitcoinPlusPlus, Token: config.EmailDirectoryToken, Service: "insider"}
 	}
 	server.publisher = &Publisher{DirectoryAllowed: server.directoryAllowed, MailerJobAllowed: store.MailerJobAllowed, BaseURL: config.BaseURL, WebhookURL: config.PublishWebhook, WebhookToken: config.PublishToken, Mailer: &DirectMailer{Endpoint: config.MailerEndpoint, Secret: config.MailerSecret, From: config.MailerFrom, Domain: config.MailerDomain, HTTP: server.httpClient}, HTTPClient: server.httpClient}
+	server.publisher.MergeMailerResults = store.MergeMailerResults
+	if youtubeStore, ok := store.(YouTubeStore); ok {
+		server.youtube = &YouTubePublisher{Config: config.YouTube, Store: youtubeStore, ReadChunk: server.youtubeSourceChunk}
+		server.publisher.YouTube = server.youtube
+	}
+	if xStore, ok := store.(XPostStore); ok && config.XUserAccessToken != "" {
+		server.publisher.X = &XPublisher{Token: config.XUserAccessToken, Store: xStore, HTTP: server.httpClient}
+	}
 	return server
 }
 
@@ -181,6 +205,8 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /", server.home)
 	mux.HandleFunc("GET /healthz", server.health)
 	mux.HandleFunc("GET /search", server.search)
+	mux.HandleFunc("GET /social/site.jpg", server.siteSocialCard)
+	mux.HandleFunc("GET /p/{slug}/social.jpg", server.publicationSocialCard)
 	mux.HandleFunc("GET /p/{slug}/source.md", server.articleMarkdown)
 	mux.HandleFunc("GET /p/{slug}", server.article)
 	mux.HandleFunc("GET /articles/{slug}", server.article)
@@ -189,6 +215,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
 	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
 	mux.HandleFunc("POST /api/internal/commerce/open-access", server.openAccessFulfillment)
+	mux.HandleFunc("POST /api/internal/commerce/subscription-state", server.billingLifecycle)
 	mux.HandleFunc("POST /api/internal/account-events", server.accountEvent)
 	mux.HandleFunc("GET /api/internal/account-events", server.accountEvent)
 	mux.HandleFunc("GET /feed", server.articleFeed)
@@ -201,6 +228,9 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /auth/demo", server.demoLogin)
 	mux.HandleFunc("POST /auth/logout", server.logout)
 	mux.HandleFunc("GET /account", server.account)
+	mux.HandleFunc("GET /account/membership", server.account)
+	mux.HandleFunc("GET /account/billing", server.account)
+	mux.HandleFunc("POST /account/membership/cancel", server.cancelMembership)
 	mux.HandleFunc("GET /account/receipts/{id}", server.accountReceipt)
 	mux.HandleFunc("POST /account/membership/checkout", server.createMembershipCheckout)
 	mux.HandleFunc("POST /demo/subscribe", server.demoSubscribe)
@@ -215,6 +245,10 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /preferences/{token}", server.subscriberPreferences)
 	mux.HandleFunc("POST /preferences/{token}", server.updateSubscriberPreferences)
 	mux.HandleFunc("GET /studio", server.studio)
+	mux.HandleFunc("GET /studio/youtube", server.youtubeSettings)
+	mux.HandleFunc("POST /studio/youtube/connect", server.connectYouTube)
+	mux.HandleFunc("POST /studio/youtube/disconnect", server.disconnectYouTube)
+	mux.HandleFunc("GET /auth/youtube/callback", server.youtubeCallback)
 	mux.HandleFunc("GET /studio/earnings", server.earningsSettings)
 	mux.HandleFunc("POST /studio/earnings", server.updateEarningsSettings)
 	mux.HandleFunc("GET /studio/access", server.accessGrants)
@@ -231,9 +265,12 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /studio/articles/{id}/open-access", server.withPublicationAccess(server.configureOpenAccessCampaign))
 	mux.HandleFunc("POST /studio/articles/{id}/deliveries/{destination}/cancel", server.withPublicationAccess(server.cancelDelivery))
 	mux.HandleFunc("GET /studio/articles/{id}/email", server.withPublicationAccess(server.previewEmail))
+	mux.HandleFunc("GET /studio/articles/{id}/social.jpg", server.withPublicationAccess(server.previewSocialCard))
 	mux.HandleFunc("POST /studio/articles/{id}/email/test", server.withPublicationAccess(server.sendEmailTest))
 	mux.HandleFunc("POST /studio/articles/{id}/review", server.withPublicationAccess(server.reviewRevision))
 	mux.HandleFunc("POST /studio/markdown/preview", server.previewMarkdown)
+	mux.HandleFunc("POST /studio/articles/source.md", server.editorMarkdown)
+	mux.HandleFunc("POST /studio/articles/{id}/source.md", server.editorMarkdown)
 	mux.HandleFunc("POST /studio/assets/prepare", server.prepareAssetUpload)
 	mux.HandleFunc("PUT /studio/assets/local/{key...}", server.putLocalAsset)
 	return server.securityHeaders(mux)
@@ -245,6 +282,7 @@ func (server *Server) StartScheduler(ctx context.Context) {
 	}
 	go server.runSessionCleanup(ctx)
 	go server.runAccountDeletionRecovery(ctx)
+	go server.runCampaignReports(ctx)
 	server.publishDue(ctx)
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
@@ -277,6 +315,11 @@ func (server *Server) publishDue(ctx context.Context) {
 		}
 	}
 	configured := server.publisher.ConfiguredDestinations()
+	if server.youtube != nil && server.youtube.Config.Enabled() {
+		if connection, err := server.youtube.Store.YouTubeConnection(ctx); err == nil && connection.ChannelID == server.youtube.Config.ChannelID {
+			configured = append(configured, DestinationYouTube)
+		}
+	}
 	if server.nostrPublisher != nil {
 		configured = append(configured, DestinationNostr)
 	}
@@ -296,7 +339,8 @@ func (server *Server) publishDue(ctx context.Context) {
 func (server *Server) processDeliveries(ctx context.Context, maximum int) {
 	processed := 0
 	for processed < maximum {
-		limit := 10
+		// Claim just before processing: video chunks can take most of a lease.
+		limit := 1
 		if remaining := maximum - processed; remaining < limit {
 			limit = remaining
 		}
@@ -331,7 +375,7 @@ func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
 	result := DeliveryResult{}
 	if err == nil {
 		if delivery.Destination == DestinationNostr {
-			result, err = server.deliverNostr(ctx, publication)
+			result, err = server.deliverNostr(ctx, publication, delivery)
 		} else if delivery.Destination == DestinationEmail {
 			var audience *CampaignAudience
 			if server.publisher.Mailer == nil || server.publisher.Mailer.Validate() != nil {
@@ -357,7 +401,17 @@ func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
 		delivery.Payload = append([]byte(nil), result.Payload...)
 	}
 	now := time.Now().UTC()
+	if result.ExternalID != "" {
+		delivery.ExternalID = result.ExternalID
+	}
 	switch {
+	case errors.Is(err, errYouTubePending):
+		delivery.Status = DeliveryPending
+		delivery.LastError = ""
+		delivery.AvailableAt = now.Add(15 * time.Second)
+	case errors.Is(err, errYouTubeReview):
+		delivery.Status = DeliveryNeedsReview
+		delivery.LastError = err.Error()
 	case err == nil:
 		delivery.Status = DeliveryPublished
 		if delivery.Destination == DestinationEmail {
@@ -370,6 +424,9 @@ func (server *Server) processDelivery(ctx context.Context, delivery *Delivery) {
 		}
 	case errors.Is(err, ErrDestinationNotConfigured):
 		delivery.Status = DeliveryWaitingConfig
+		delivery.LastError = err.Error()
+	case errors.Is(err, ErrDeliveryUncertain):
+		delivery.Status = DeliveryNeedsReview
 		delivery.LastError = err.Error()
 	case err != nil:
 		delivery.Status = DeliveryFailed
@@ -406,9 +463,11 @@ func (server *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	lead, video, secondary := homepageSections(items, time.Now().UTC())
 	server.render(w, r, "home.tmpl", pageData{
-		Title: "Bitcoin++ Insider", Description: "The inside scoop from bitcoin++", BodyClass: "home-page",
+		Title:       "bitcoin++ Insider Edition — Bitcoin news, analysis & interviews",
+		Description: "Independent Bitcoin news, technical deep dives, developer interviews, and podcasts from bitcoin++.", BodyClass: "home-page",
 		Publications: items, LeadPublication: lead, HomepageVideo: video, SecondaryStories: secondary,
 		TickerPublications: firstPublications(items, 8), EditionDate: time.Now().In(server.location).Format("Monday, January 2, 2006"),
+		Social: server.socialMetadata(nil),
 		Notice: r.URL.Query().Get("notice"),
 	})
 }
@@ -485,6 +544,7 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	markdownDigest := MarkdownDigest(publication.Markdown)
+	social := server.socialMetadata(publication)
 	user, _ := server.sessions.Current(r)
 	now := time.Now().UTC()
 	effectiveAccess := publication.EffectiveAccess(now)
@@ -536,6 +596,7 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 	}
 	server.render(w, r, "article.tmpl", pageData{
 		Title: publication.Title, Description: publication.Dek,
+		Social:       social,
 		CanonicalURL: strings.TrimRight(server.config.BaseURL, "/") + "/p/" + publication.Slug,
 		Publication:  publication, Recommendations: recommendations, ContextLinks: contextLinks,
 		Notice:         r.URL.Query().Get("notice"),
@@ -548,6 +609,9 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) articlePurchaseURL(publication *Publication, articlePreview bool) string {
+	if server.config.LegacyCheckoutDisabled {
+		return ""
+	}
 	if !articlePreview || publication == nil || publication.EffectiveAccess(time.Now().UTC()) != AccessMembers || strings.TrimSpace(server.config.ArticlePurchaseURL) == "" {
 		return ""
 	}
@@ -737,7 +801,10 @@ func (server *Server) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
 		return
 	}
-	server.sessions.Logout(w, r)
+	if err := server.sessions.Logout(w, r); err != nil {
+		http.Error(w, "Sign-out could not be confirmed. Please try again.", http.StatusServiceUnavailable)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -1183,6 +1250,33 @@ func (server *Server) putLocalAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) publicationFromForm(r *http.Request, existing *Publication, user *User) (*Publication, error) {
+	publication, err := server.publicationFieldsFromForm(r, existing, user)
+	if err != nil {
+		return publication, err
+	}
+	if publication.Access == AccessPublic && publication.PublicAt != nil {
+		return publication, errors.New("open publications do not need a later public release time")
+	}
+	if publication.Status == StatusScheduled && (publication.PublishAt == nil || !publication.PublishAt.After(time.Now())) {
+		return publication, errors.New("scheduled stories need a future publication time")
+	}
+	if publication.Status == StatusScheduled {
+		if err := publication.ValidatePublicationPolicy(); err != nil {
+			return publication, err
+		}
+	}
+	if publication.EmailSendAt != nil && !publication.DeliversTo(DestinationEmail) {
+		return publication, errors.New("an email delivery time requires the Email destination")
+	}
+	if publication.Status == StatusScheduled && publication.EmailSendAt != nil && publication.PublishAt != nil && publication.EmailSendAt.Before(*publication.PublishAt) {
+		return publication, errors.New("email delivery cannot be scheduled before web publication")
+	}
+	return publication, publication.Validate()
+}
+
+// Read the editor's fields separately from publication validation so an unfinished
+// draft can be exported without requiring it to be ready to save or schedule.
+func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publication, user *User) (*Publication, error) {
 	if err := r.ParseForm(); err != nil {
 		return existing, errors.New("invalid form")
 	}
@@ -1268,23 +1362,6 @@ func (server *Server) publicationFromForm(r *http.Request, existing *Publication
 			publication.EmailSendAt = &parsed
 		}
 	}
-	if publication.Access == AccessPublic && publication.PublicAt != nil {
-		return publication, errors.New("open publications do not need a later public release time")
-	}
-	if publication.Status == StatusScheduled && (publication.PublishAt == nil || !publication.PublishAt.After(time.Now())) {
-		return publication, errors.New("scheduled stories need a future publication time")
-	}
-	if publication.Status == StatusScheduled {
-		if err := publication.ValidatePublicationPolicy(); err != nil {
-			return publication, err
-		}
-	}
-	if publication.EmailSendAt != nil && !publication.DeliversTo(DestinationEmail) {
-		return publication, errors.New("an email delivery time requires the Email destination")
-	}
-	if publication.Status == StatusScheduled && publication.EmailSendAt != nil && publication.PublishAt != nil && publication.EmailSendAt.Before(*publication.PublishAt) {
-		return publication, errors.New("email delivery cannot be scheduled before web publication")
-	}
 	if publication.Kind == KindPodcast || publication.Kind == KindVideo {
 		bytes, _ := strconv.ParseInt(r.FormValue("media_bytes"), 10, 64)
 		duration, _ := time.ParseDuration(r.FormValue("media_duration"))
@@ -1298,7 +1375,7 @@ func (server *Server) publicationFromForm(r *http.Request, existing *Publication
 	} else {
 		publication.Media = nil
 	}
-	return publication, publication.Validate()
+	return publication, nil
 }
 
 func (server *Server) parseEditorialTime(value string) (time.Time, error) {
@@ -1358,7 +1435,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			data.BodyClass = "article-page"
 		case "search.tmpl":
 			data.BodyClass = "search-page-body"
-		case "studio.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl":
+		case "studio.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl", "youtube.tmpl":
 			data.BodyClass = "studio-page"
 		}
 	}
@@ -1377,7 +1454,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
 	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
 	data.TipsEnabled = !data.ServiceClosed && server.tipsEnabled()
-	data.OpenAccessCheckout = !data.ServiceClosed && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
+	data.OpenAccessCheckout = !data.ServiceClosed && !server.config.LegacyCheckoutDisabled && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
 	funcs := template.FuncMap{
@@ -1512,7 +1589,7 @@ func (server *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com")
 		next.ServeHTTP(w, r)
 	})
 }

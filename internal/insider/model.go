@@ -183,6 +183,9 @@ func (p *Publication) Validate() error {
 		if destination == DestinationPodcast && p.Kind != KindPodcast {
 			return errors.New("podcast RSS can only be selected for podcast episodes")
 		}
+		if destination == DestinationYouTube && (p.Kind != KindVideo || p.Media == nil || p.Access != AccessPublic) {
+			return errors.New("YouTube publishing requires a public Video post with an uploaded video file")
+		}
 		seenDestinations[destination] = true
 	}
 	if seenDestinations[DestinationEmail] && len(p.EmailStreams) == 0 {
@@ -347,7 +350,7 @@ const (
 
 func (destination Destination) Valid() bool {
 	switch destination {
-	case DestinationWeb, DestinationEmail, DestinationNostr, DestinationX, DestinationPodcast:
+	case DestinationWeb, DestinationEmail, DestinationNostr, DestinationX, DestinationPodcast, DestinationYouTube:
 		return true
 	default:
 		return false
@@ -445,6 +448,7 @@ const (
 	DestinationNostr   Destination = "nostr"
 	DestinationX       Destination = "x"
 	DestinationPodcast Destination = "podcast_rss"
+	DestinationYouTube Destination = "youtube"
 )
 
 type DeliveryStatus string
@@ -457,6 +461,7 @@ const (
 	DeliveryWaitingConfig DeliveryStatus = "waiting_configuration"
 	DeliveryFailed        DeliveryStatus = "failed"
 	DeliveryCanceled      DeliveryStatus = "canceled"
+	DeliveryNeedsReview   DeliveryStatus = "needs_review"
 )
 
 type Delivery struct {

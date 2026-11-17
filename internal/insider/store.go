@@ -15,6 +15,9 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	DueCampaignReports(context.Context, time.Time) ([]*Delivery, error)
+	MergeMailerResults(context.Context, []directMailerResult) ([]directMailerResult, error)
+	AcceptBillingLifecycle(context.Context, BillingLifecycleEvent, string) error
 	ReconcileClosureDeliveries(context.Context, time.Time) error
 	SaveServiceClosure(context.Context, ServiceClosure, time.Time) error
 	ServiceClosure(context.Context) (*ServiceClosure, error)
@@ -85,6 +88,12 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	youtubeConnection         *YouTubeConnection
+	youtubeUploads            map[string]YouTubeUpload
+	xPosts                    map[string]XPost
+	campaignReportAfter       map[string]time.Time
+	mailerResults             map[string]directMailerResult
+	billingLifecycle          map[string]map[int64]BillingLifecycleEvent
 	serviceClosure            *ServiceClosure
 	mailerErasures            map[string]*MailerErasure
 	accountDeletions          map[string]time.Time
@@ -454,10 +463,16 @@ func (s *MemoryStore) UpdateDelivery(_ context.Context, update *Delivery) error 
 	defer s.mu.Unlock()
 	for index, delivery := range s.deliveries[update.PublicationID] {
 		if delivery.ID == update.ID {
+			if delivery.Destination == DestinationYouTube && !s.youtubeLeaseLocked(update) {
+				return ErrNotFound
+			}
 			if delivery.Status != DeliveryProcessing || delivery.LeasedBy == "" || delivery.LeasedBy != update.LeasedBy {
 				return ErrNotFound
 			}
 			stored := cloneDelivery(update)
+			if stored.Destination == DestinationYouTube && stored.Status == DeliveryPending {
+				stored.Attempts = max(0, delivery.Attempts-1)
+			}
 			if delivery.Destination == DestinationEmail && validEmailPayload(delivery.Payload) {
 				stored.Payload = append(json.RawMessage(nil), delivery.Payload...)
 			}
@@ -527,6 +542,9 @@ func (s *MemoryStore) UpdateCampaignStats(_ context.Context, publicationID strin
 	defer s.mu.Unlock()
 	current := s.stats[publicationID]
 	update.WebViews = current.WebViews
+	update.UniqueOpens, update.TotalOpens = current.UniqueOpens, current.TotalOpens
+	update.Sent, update.Delivered = max(current.Sent, update.Sent), max(current.Delivered, update.Delivered)
+	update.Bounced, update.Complained = max(current.Bounced, update.Bounced), max(current.Complained, update.Complained)
 	s.stats[publicationID] = update
 	return nil
 }

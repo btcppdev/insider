@@ -6,11 +6,29 @@
   <title>{{.Title}}</title>
   <meta name="description" content="{{.Description}}">
   <link rel="canonical" href="{{.CanonicalURL}}">
+  {{with .Social}}
+  <meta property="og:site_name" content="bitcoin++ Insider Edition">
+  <meta property="og:type" content="{{.Type}}">
+  <meta property="og:title" content="{{.Title}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{.URL}}">
+  <meta property="og:image" content="{{.Image}}">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{.ImageAlt}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{.Title}}">
+  <meta name="twitter:description" content="{{.Description}}">
+  <meta name="twitter:image" content="{{.Image}}">
+  <meta name="twitter:image:alt" content="{{.ImageAlt}}">
+  {{if .Published}}<meta property="article:published_time" content="{{.Published}}">{{end}}
+  {{end}}
   <link rel="alternate" type="application/rss+xml" title="bitcoin++'s Insider Edition" href="/feed">
   <link rel="alternate" type="application/rss+xml" title="Bitcoin++ Insider Podcast" href="/podcast/feed.xml">
-  <link rel="stylesheet" href="/static/app.css">
-  <link rel="stylesheet" href="/static/editor-assets.css">
-  <script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="/static/app.css?v=editor-settings-4">
+  <link rel="stylesheet" href="/static/editor-assets.css?v=editor-settings-4">
+  <script src="/static/app.js?v=editor-settings-4" defer></script>
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
 <body class="{{.BodyClass}}">

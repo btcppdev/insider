@@ -59,9 +59,7 @@ not part of the shared implementation.
 
 Continue shared financial work on `codex/alerts-current`; do not revive the
 parallel commerce or quarantined refund drafts. Branch alignment is not deployment
-or proof of real provider integration. In particular, the website's current
-campaign transport still references the removed central relay and must be replaced
-with the confirmed direct-mailer flow before launch.
+or proof of real provider integration. The website now uses the direct mailer; see [current integration setup](integrations.md) for provider-result capabilities and live verification still required.
 
 ## Reader experience
 
@@ -172,7 +170,7 @@ The supported product codes are `insider.article`, `insider.membership.monthly`,
 
 After verified settlement, shared commerce sends `POST https://insider.btcpp.dev/api/internal/commerce/open-access` with `Authorization: Bearer <INSIDER_COMMERCE_FULFILLMENT_TOKEN>` and the same event ID in `Idempotency-Key`. The event includes product/resource IDs, immutable purchase reference, person, exact provider/order/merchant/amount/tax facts, buyer receipt address, quote and paid times, optional settled sats, optional confirmed public-credit snapshot, and access dates. Insider validates fixed access products, prevents one purchase from funding multiple campaigns, stores append-only access evidence, issues local access, records the private branded receipt, queues its transactional email, and returns the resulting state. Replays are no-ops only when every material field matches; conflicting reuse is rejected.
 
-The Insider handler, campaign/member event tables, local article and fixed-term membership grants, `/account` checkout, editor control, reader progress UI, opt-in contributor roll, Stripe/OpenNode checkout adapters, verified settlement dispatch, branded receipt email/history/print view, and demo checkout are implemented. Insider also stores immutable linked receipt adjustments, shows original/refunded/net amounts in the account UI, and durably queues tracker-free branded adjustment email. Confirmation, editorial-test, original-receipt, and adjustment messages all use the same leased transactional outbox with stable idempotency keys and retry backoff; payment fulfillment no longer depends on synchronous mail availability. Central provider refund recording and durable dispatch remain intentionally unlanded until the shared-commerce branches converge. Production secrets, provider staging rehearsals, recurring Stripe lifecycle, tax policy, and OpenNode renewal UX also remain required before calling billing production-ready.
+The Insider handler, campaign/member event tables, local article and fixed-term membership grants, `/account` checkout, editor control, reader progress UI, opt-in contributor roll, Stripe/OpenNode checkout adapters, verified settlement dispatch, branded receipt email/history/print view, and demo checkout are implemented. Insider also stores immutable linked receipt adjustments, shows original/refunded/net amounts in the account UI, and durably queues tracker-free branded adjustment email. Confirmation, editorial-test, original-receipt, and adjustment messages all use the same leased transactional outbox with stable idempotency keys and retry backoff; payment fulfillment no longer depends on synchronous mail availability. Shared commerce owns provider refund recording and durable dispatch; verify the deployed version during the beta rehearsal. Production secrets, provider staging rehearsals, merchant/tax policy, and OpenNode renewal UX remain required before calling billing production-ready.
 
 ## Author earnings and charitable direction
 
@@ -261,14 +259,13 @@ The shared mailer receives a frozen recipient snapshot or retrieves one through 
 
 The isolated `btcpp.dev` worktree now follows the intended boundary. It stores canonical payment orders, attempts, verified settlement facts, and reconciliation evidence; transports mail; and accepts only Insider's minimal private tier/newsletter projection. It does not own Insider stream preferences, use its service entitlements as the editorial access authority, or expose payment-derived profile badges.
 
-Insider owns local subscribers and six stream preferences, frozen audiences, signed subscriber links, commerce and policy grants, effective access, fixed-term membership/article checkout UI, receipt presentation, and the `/account` surface. OAuth imports identity, verified primary email, profile, and global roles only. The editor-only `/studio/access` desk creates complimentary, expiring trial, Substack paid-through import, Bitcoin++ ticket, and contributor grants with exact provenance; exact source replays are idempotent, conflicting reuses fail, and one-way revocation preserves actor and reason. Verified commerce grants are visible there but cannot be edited or revoked administratively. Recurring plan management and provider reversal dispatch are not implemented yet.
+Insider owns local subscribers and six stream preferences, frozen audiences, signed subscriber links, commerce and policy grants, effective access, fixed-term membership/article checkout UI, receipt presentation, and the `/account` surface. OAuth imports identity, verified primary email, profile, and global roles only. The editor-only `/studio/access` desk creates complimentary, expiring trial, Substack paid-through import, Bitcoin++ ticket, and contributor grants with exact provenance; exact source replays are idempotent, conflicting reuses fail, and one-way revocation preserves actor and reason. Verified commerce grants are visible there but cannot be edited or revoked administratively. Recurring checkout, current billing status, cancel-at-period-end management and durable lifecycle confirmations are implemented. See [current integration setup and limits](integrations.md) for rollout, provider verification, and unsupported card/plan changes.
 
 ## Implementation order
 
-1. Add Stripe recurring-plan lifecycle and cancel-at-period-end management, plus full/partial Stripe and OpenNode reversal evidence, product dispatch, and adjustment receipts.
-2. Upgrade the pinned standalone mailer to return and persist its btcpp job key plus provider message ID, then wire authenticated delivered/bounced/complained callbacks by that identifier and verify frozen-audience fanout under production-sized load. Never correlate provider events by recipient address alone.
-3. Import Substack consent, slugs/GUIDs, and paid-through grants with original provenance through the audited policy-grant contract.
-4. Configure merchant/tax/provider/secrets and rehearse checkout, ambiguous provider timeout, replay, expiry, renewal, cancellation, refund, overlapping grants, receipt, campaign unlock, and process recovery in beta.
-5. Let the Bitcoin++ Insider organization offer explicit badges from the private tier projection through the existing issue/accept workflow.
+1. Configure and rehearse recurring Stripe checkout, cancel-at-period-end, ordered lifecycle confirmations, renewals and verified settlement in beta. Keep the recurring checkout flag off until that passes.
+2. Deploy the mailer version with persisted provider IDs and signed delivery/bounce/complaint callbacks; verify background result reporting, sender authentication, unsubscribe headers and production-sized fanout.
+3. Rehearse card and Lightning refunds/reversals and linked adjustment receipts against shared commerce, including manual Bitcoin payout and merchant/tax accounting.
+4. Substack migration is deferred. Do not import content, consent or paid-through terms as part of this integration rollout.
 
 Until these steps are complete, describe billing as an implemented integration foundation rather than production-ready Insider subscription management.

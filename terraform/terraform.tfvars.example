@@ -14,3 +14,7 @@ ssh_source_addresses = ["0.0.0.0/0", "::/0"]
 
 domain    = "btcpp.dev"
 subdomain = "beta"
+
+# Shared by beta and the eventual production site.
+media_bucket_name = "btcpp-insider"
+media_region      = "nyc3"

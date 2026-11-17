@@ -30,13 +30,14 @@ sockets. The DigitalOcean and NixOS firewalls expose only SSH, HTTP, and HTTPS.
    key, and restrict `ssh_source_addresses` to trusted CIDRs if practical.
 3. Copy `.env.beta.example` to `.env` and fill in its values. Generate the
    session secret with `nix develop -c make key`.
+   Set `EMAIL_DIRECTORY_TOKEN` to the 32+ character value configured as
+   `EMAIL_DIRECTORY_INSIDER_TOKEN` on btcpp.dev. It is required for production
+   startup and is included in the application secret allowlist.
 4. Register a confidential Bitcoin++ OAuth client with the exact callback
    `https://beta.btcpp.dev/auth/callback`.
-5. Use a Spaces key scoped to the selected public media bucket. Configure that
-   bucket's CORS policy to allow `PUT` from `https://beta.btcpp.dev` with
-   `Content-Type`, `Cache-Control`, and `x-amz-acl` request headers. Objects are
-   public, use randomized immutable names below `insider/YYYY/MM/`, and the
-   Spaces credentials never reach a browser or the Insider database.
+5. Configure the dedicated media Space as described below. Terraform manages
+   its CORS, CDN, HTTPS certificate, and `media.insider.btcpp.dev` DNS record.
+   The app uses a separate bucket-scoped upload key.
 6. Create a **separate private Space** for database backups. Disable its CDN and
    do not configure a public bucket policy or browser CORS. Give a dedicated key
    read, write, list, and delete access only to that Space, set
@@ -65,6 +66,99 @@ without leaving the Nix shell:
 set -a; source .env.beta; set +a
 DIGITALOCEAN_ACCESS_TOKEN="$INSIDER_DIGITALOCEAN_TOKEN" nix develop -c doctl account get
 ```
+
+## Media domain and storage
+
+Terraform manages a protected, dedicated `btcpp-insider` Space in `nyc3`,
+a DigitalOcean CDN endpoint, a managed Let's Encrypt certificate, and the CNAME
+for `media.insider.btcpp.dev`. DigitalOcean must host the `btcpp.dev` DNS zone
+for managed certificate issuance. The CDN serves media directly; nginx on the
+Insider host does not proxy these files. The same media hostname serves beta and
+production.
+
+Set `media_bucket_name` and `media_region` in `terraform/terraform.tfvars` if
+using another bucket name or region. For an existing Space, set these to its
+exact values and import it **before** planning:
+
+```sh
+nix develop -c make media-import MEDIA_IMPORT_ID=nyc3,btcpp-insider
+```
+
+If its CDN, certificate, or DNS record already exists too, import those resources
+before applying rather than attempting to create duplicates. The bucket is
+protected from destruction; its listing stays private and individual uploaded
+objects receive public-read ACLs. CORS permits PUT/GET/HEAD from the beta and
+production site origins with the headers used by Insider's signed uploads.
+
+Two different credential pairs are needed in the local `.env`:
+
+- `INSIDER_SPACES_ACCESS_KEY_ID` / `INSIDER_SPACES_SECRET_ACCESS_KEY`: a Spaces
+  administration key able to create/read the bucket and manage its ACL and CORS.
+  OpenTofu uses this pair locally; the installer never copies it to the host.
+  A bucket-scoped upload-only key is insufficient for bucket creation.
+- `SPACES_KEY` / `SPACES_SECRET`: the application's key, scoped to the dedicated
+  media bucket. For a new bucket, create this scoped key after `infra-apply`.
+
+`INSIDER_DIGITALOCEAN_TOKEN` also needs access to manage CDN endpoints, certificates,
+and DNS, in addition to the existing compute infrastructure.
+
+```sh
+nix develop -c make infra-plan
+# Review the saved plan, then:
+nix develop -c make infra-apply
+# Configure the scoped runtime upload key, then:
+nix develop -c make check-beta-env
+nix develop -c make install-environment
+nix develop -c make deploy
+```
+
+For a fresh host, run `first-deploy` after `check-beta-env` instead of the last
+two commands. The installer reads Terraform's `media_environment` output and
+writes `/var/lib/btcpp-insider-secrets/media-environment`. Nix loads it after the
+application secret file. It supplies `SPACES_ENDPOINT`, `SPACES_REGION`,
+`SPACES_BUCKET`, and `SPACES_PUBLIC_URL=https://media.insider.btcpp.dev`;
+local `.env` values for these four settings are not installed. Re-run
+`install-environment` and restart/deploy after changing media infrastructure.
+GitHub releases use this already-installed configuration.
+
+After DNS propagates, upload an image through the beta editor and open its
+`https://media.insider.btcpp.dev/insider/...` URL to verify upload CORS, public
+object access, DNS, and TLS together. Existing article URLs are not rewritten
+when the public media URL changes. The database backup Space remains separate
+and private, without a CDN.
+
+## Integration configuration
+
+See [membership, login, email and social setup](integrations.md) for recurring
+billing endpoints, the lifecycle receiver, persistent login, required mailer
+capabilities, and Nostr/X credentials. Apply the normal additive migrations before
+enabling these integrations. Recurring checkout is disabled by default.
+
+For a signup-capable beta, configure all four `MAILER_*` values for the shared
+mailer; signup confirmation cannot complete without email delivery. The old
+`BTCPP_CAMPAIGN_*`, `BTCPP_AUDIENCE_*`, and `BTCPP_TRANSACTIONAL_*` settings are
+no longer consumed by Insider. Publication audience and consent now come from
+Insider and the central email directory, with transport through the shared mailer.
+
+The beta's `btcpp-insider-mailer-tunnel` service forwards `127.0.0.1:8889` to the
+existing mailer on the SSH gateway at `45.55.129.100`. Set `MAILER_ENDPOINT` to
+`http://127.0.0.1:8889`. Install its dedicated Ed25519 private key at
+`/var/lib/btcpp-insider-secrets/mailer-tunnel-key`, owned by root with mode `0400`.
+The gateway authorizes only that key's forwarding to `127.0.0.1:9998`, with
+interactive commands disabled. Its verified host key is pinned in the NixOS
+configuration. systemd loads the private key as a service credential; neither
+the application nor the Nix store receives it.
+
+Configure `INSIDER_ACCOUNT_EVENTS_TOKEN` (32+ characters) to match btcpp.dev and
+point its `INSIDER_ACCOUNT_EVENTS_ENDPOINT` at
+`https://beta.btcpp.dev/api/internal/account-events`. Configure shared commerce
+and subscriber projections before testing paid access and dashboard membership.
+Keep these secrets separate from the directory and mailer credentials.
+
+Run `nix develop -c make check-beta-env` after applying infrastructure and before installation.
+`first-deploy` also runs this check before touching the host. Optional integrations
+produce warnings; a passing preflight alone does not prove signup, payment,
+email, or Nostr delivery. Rehearse those paths with designated test accounts.
 
 ## First deployment
 
@@ -169,8 +263,9 @@ Keep Substack canonical while testing. Before switching
 - OAuth sign-in and current writer/editor role enforcement;
 - direct image, document, audio, and video uploads from the beta origin;
 - public, subscriber, member, timed-release, and per-article entitlements;
-- campaign creation, recipient-specific access links, unsubscribe behavior,
-  suppression, and estimated-open reporting through `btcpp.dev`;
+- signup confirmation and account linking through the central email directory;
+- campaign creation, recipient-specific access links, central consent changes,
+  unsubscribe behavior, suppression, and shared-mailer delivery reporting;
 - article tips and verified settlement through the shared billing service;
 - scheduled web/email delivery and retry behavior across a service restart;
 - `/feed`, `/feed.xml`, and `/podcast/feed.xml` with imported production-like

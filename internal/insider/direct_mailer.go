@@ -141,8 +141,8 @@ func (s DirectMailer) request(ctx context.Context, method, path string, body []b
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("mailer queue returned HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, (64<<10)+1))
-	if err != nil || len(raw) > 64<<10 {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (256<<10)+1))
+	if err != nil || len(raw) > 256<<10 {
 		return nil, errors.New("invalid mailer queue response")
 	}
 	var result struct {
