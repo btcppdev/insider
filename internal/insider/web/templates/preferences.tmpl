@@ -18,12 +18,17 @@
       <input type="hidden" name="snapshot" value="{{.PreferencePage.Snapshot}}">
       <fieldset class="stream-choices">
         <legend>Publications</legend>
+        <div class="preference-selection" data-stream-selection hidden>
+          <button type="button" data-select-streams="all">Select all</button>
+          <button type="button" data-select-streams="none">Clear selection</button>
+          <span data-stream-selection-count role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
         {{range .PreferencePage.Streams}}
         <article class="stream-choice">
           <label>
             <input type="checkbox" name="streams" value="{{.Definition.ID}}" {{if eq .Preference.Status "subscribed"}}checked{{end}}>
             <span><b>{{.Definition.Name}}</b><small>{{.Definition.Description}}</small></span>
-            <em>{{if eq .Preference.Status "subscribed"}}On{{else if eq .Preference.Status "unsubscribed"}}Off{{else}}Never selected{{end}}</em>
+            <em data-stream-selection-label>{{if eq .Preference.Status "subscribed"}}Selected{{else}}Not selected{{end}}</em>
           </label>
           {{if .Definition.AllowDigest}}<div class="delivery-choice"><span>Delivery</span><label><input type="radio" name="delivery.{{.Definition.ID}}" value="as_published" {{if ne .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> As published</label><label><input type="radio" name="delivery.{{.Definition.ID}}" value="weekly_digest" {{if eq .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> Weekly digest</label></div>{{else}}<div class="delivery-choice delivery-choice--fixed"><span>Schedule</span><b>As published</b></div>{{end}}
         </article>

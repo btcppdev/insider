@@ -15,6 +15,33 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+// Bulk selection only changes the publication checkboxes. Saving remains explicit.
+document.querySelectorAll('[data-stream-selection]').forEach(toolbar => {
+  const fieldset = toolbar.closest('fieldset');
+  const streams = Array.from(fieldset.querySelectorAll('input[type="checkbox"][name="streams"]'));
+  const selectAll = toolbar.querySelector('[data-select-streams="all"]');
+  const clearSelection = toolbar.querySelector('[data-select-streams="none"]');
+  const count = toolbar.querySelector('[data-stream-selection-count]');
+  function updateSelection() {
+    const selected = streams.filter(stream => stream.checked).length;
+    count.textContent = `${selected} of ${streams.length} selected`;
+    selectAll.disabled = selected === streams.length;
+    clearSelection.disabled = selected === 0;
+    streams.forEach(stream => {
+      stream.closest('label').querySelector('[data-stream-selection-label]').textContent = stream.checked ? 'Selected' : 'Not selected';
+    });
+  }
+  toolbar.addEventListener('click', event => {
+    const button = event.target.closest('[data-select-streams]');
+    if (!button) return;
+    streams.forEach(stream => { stream.checked = button.dataset.selectStreams === 'all'; });
+    updateSelection();
+  });
+  streams.forEach(stream => stream.addEventListener('change', updateSelection));
+  updateSelection();
+  toolbar.hidden = false;
+});
+
 // Settings stay in the same document and form, so opening/closing never saves,
 // navigates away from, or resets the draft. Without JS the section stays inline.
 (() => {

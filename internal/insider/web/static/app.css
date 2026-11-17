@@ -263,6 +263,7 @@
 .subscriber-heading>div{padding:14px;border:1px solid #3a3a35;text-align:right}
 .subscriber-heading strong,.subscriber-heading span{display:block}.subscriber-heading strong{color:var(--signal);font:800 32px/1 var(--display)}.subscriber-heading span{margin-top:5px;color:#817d74;font:800 8px var(--mono);letter-spacing:.08em;text-transform:uppercase}
 .preference-form fieldset{margin:0;padding:0;border:0}.preference-form legend{width:100%;padding:9px 0;border-top:3px solid #f4f0e7;color:#f4f0e7;font:800 9px var(--mono);letter-spacing:.13em;text-transform:uppercase}
+.preference-selection{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0 18px}.preference-selection[hidden]{display:none}.preference-selection button{min-height:44px;padding:10px 16px;border:1px solid #77736b;background:transparent;color:#f4f0e7;font:700 12px var(--sans);cursor:pointer}.preference-selection button:hover:not(:disabled){border-color:var(--signal);color:var(--signal)}.preference-selection button:focus-visible{outline:2px solid var(--signal);outline-offset:3px}.preference-selection button:disabled{opacity:.45;cursor:default}.preference-selection>span{margin-left:auto;color:#aaa69c;font:11px var(--mono)}
 .stream-choice{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;padding:22px 0;border-top:1px solid #30302c}
 .stream-choice>label{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:13px;align-items:start;cursor:pointer}
 .stream-choice input{accent-color:var(--signal)}.stream-choice>label>input{width:17px;height:17px;margin:2px 0 0}
