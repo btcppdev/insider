@@ -130,6 +130,10 @@ type pageData struct {
 	SubscriptionRequest *subscriptionRequestPage
 	Account             *accountPage
 	Receipt             *Receipt
+	ContributorOptions  []Author
+	ContributorError    string
+	HasPendingRevision  bool
+	CanonicalStatus     PublicationStatus
 	AccessGrantPage     *accessGrantPage
 }
 
@@ -219,15 +223,16 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /studio/articles/new", server.newPublication)
 	mux.HandleFunc("GET /studio/schedule/resolve", server.resolveSchedule)
 	mux.HandleFunc("POST /studio/articles", server.createPublication)
-	mux.HandleFunc("GET /studio/articles/{id}/edit", server.editPublication)
-	mux.HandleFunc("POST /studio/articles/{id}", server.updatePublication)
-	mux.HandleFunc("POST /studio/articles/{id}/publish", server.publishPublication)
-	mux.HandleFunc("POST /studio/articles/{id}/nostr-signing", server.beginNostrSigning)
-	mux.HandleFunc("GET /studio/articles/{id}/nostr-signing", server.nostrSigningStatus)
-	mux.HandleFunc("POST /studio/articles/{id}/open-access", server.configureOpenAccessCampaign)
-	mux.HandleFunc("POST /studio/articles/{id}/deliveries/{destination}/cancel", server.cancelDelivery)
-	mux.HandleFunc("GET /studio/articles/{id}/email", server.previewEmail)
-	mux.HandleFunc("POST /studio/articles/{id}/email/test", server.sendEmailTest)
+	mux.HandleFunc("GET /studio/articles/{id}/edit", server.withPublicationAccess(server.editPublication))
+	mux.HandleFunc("POST /studio/articles/{id}", server.withPublicationAccess(server.updatePublication))
+	mux.HandleFunc("POST /studio/articles/{id}/publish", server.withPublicationAccess(server.publishPublication))
+	mux.HandleFunc("POST /studio/articles/{id}/nostr-signing", server.withPublicationAccess(server.beginNostrSigning))
+	mux.HandleFunc("GET /studio/articles/{id}/nostr-signing", server.withPublicationAccess(server.nostrSigningStatus))
+	mux.HandleFunc("POST /studio/articles/{id}/open-access", server.withPublicationAccess(server.configureOpenAccessCampaign))
+	mux.HandleFunc("POST /studio/articles/{id}/deliveries/{destination}/cancel", server.withPublicationAccess(server.cancelDelivery))
+	mux.HandleFunc("GET /studio/articles/{id}/email", server.withPublicationAccess(server.previewEmail))
+	mux.HandleFunc("POST /studio/articles/{id}/email/test", server.withPublicationAccess(server.sendEmailTest))
+	mux.HandleFunc("POST /studio/articles/{id}/review", server.withPublicationAccess(server.reviewRevision))
 	mux.HandleFunc("POST /studio/markdown/preview", server.previewMarkdown)
 	mux.HandleFunc("POST /studio/assets/prepare", server.prepareAssetUpload)
 	mux.HandleFunc("PUT /studio/assets/local/{key...}", server.putLocalAsset)
@@ -754,11 +759,18 @@ func (server *Server) studio(w http.ResponseWriter, r *http.Request) {
 		server.internalError(w, err)
 		return
 	}
+	visible := make([]*Publication, 0, len(items))
+	for _, publication := range items {
+		if user.CanViewPublication(publication) {
+			visible = append(visible, publication)
+		}
+	}
+	items = visible
 	server.render(w, r, "studio.tmpl", pageData{Title: "Studio", Publications: items, User: user, Notice: r.URL.Query().Get("notice")})
 }
 
 func (server *Server) newPublication(w http.ResponseWriter, r *http.Request) {
-	user := server.requireWriter(w, r)
+	user := server.requireReporter(w, r)
 	if user == nil {
 		return
 	}
@@ -808,7 +820,7 @@ func (server *Server) resolveSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) createPublication(w http.ResponseWriter, r *http.Request) {
-	user := server.requireWriter(w, r)
+	user := server.requireReporter(w, r)
 	if user == nil {
 		return
 	}
@@ -830,8 +842,12 @@ func (server *Server) createPublication(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	if err := server.store.Save(r.Context(), publication); err != nil {
-		server.internalError(w, err)
+	if err := server.applyContributorAssignments(r, publication, user); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := server.store.SaveEditorial(r.Context(), publication, user, time.Time{}); err != nil {
+		server.editorialSaveError(w, err)
 		return
 	}
 	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Draft saved."), http.StatusSeeOther)
@@ -904,7 +920,31 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
-	publication, err := server.publicationFromForm(r, existing, user)
+	if !user.CanViewPublication(existing) {
+		http.NotFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if r.FormValue("action") == "schedule" && !user.CanSchedule(existing) {
+		http.Error(w, "You may schedule only your own posts.", http.StatusForbidden)
+		return
+	}
+	if r.FormValue("action") == "schedule" && existing.PendingRevision != nil {
+		http.Error(w, "Approve pending changes before scheduling.", http.StatusConflict)
+		return
+	}
+	expected := existing.UpdatedAt
+	if value := r.FormValue("version"); value != "" {
+		expected, err = time.Parse(time.RFC3339Nano, value)
+		if err != nil || !expected.Equal(existing.UpdatedAt) {
+			server.editorialSaveError(w, ErrEditorialConflict)
+			return
+		}
+	}
+	publication, err := server.publicationFromForm(r, publicationForEditing(existing), user)
 	if err != nil {
 		server.render(w, r, "editor.tmpl", pageData{Title: "Edit · " + existing.Title, Publication: publication, User: user, FormError: err.Error()})
 		return
@@ -925,8 +965,8 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if publication.Status == StatusScheduled && !user.CanEdit() {
-		http.Error(w, "Only editors can schedule publication.", http.StatusForbidden)
+	if publication.Status == StatusScheduled && !user.CanSchedule(existing) {
+		http.Error(w, "Only the owning reporter or an editor can schedule publication.", http.StatusForbidden)
 		return
 	}
 	if publication.Status == StatusScheduled && publication.DeliversTo(DestinationNostr) {
@@ -940,15 +980,36 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if err := server.store.Save(r.Context(), publication); err != nil {
-		server.internalError(w, err)
+	if err := server.applyContributorAssignments(r, publication, user); err != nil {
+		if errors.Is(err, ErrEditorialForbidden) {
+			server.editorialSaveError(w, err)
+		} else {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
 		return
 	}
-	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape("Changes saved."), http.StatusSeeOther)
+	message := "Changes saved."
+	if existing.PendingRevision != nil || ((!user.CanSchedule(existing) || r.FormValue("action") == "review") && (existing.Status == StatusPublished || existing.Status == StatusScheduled)) {
+		revision := clonePublication(publication)
+		revision.PendingRevision, revision.RevisionAuthor = nil, ""
+		revision.Status = StatusDraft
+		if r.FormValue("action") == "review" {
+			revision.Status = StatusReview
+		}
+		publication = clonePublication(existing)
+		publication.Contributors = revision.Contributors
+		publication.PendingRevision, publication.RevisionAuthor = revision, user.Name
+		message = "Changes saved for review. The current publication is unchanged."
+	}
+	if err := server.store.SaveEditorial(r.Context(), publication, user, expected); err != nil {
+		server.editorialSaveError(w, err)
+		return
+	}
+	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
 func (server *Server) publishPublication(w http.ResponseWriter, r *http.Request) {
-	user := server.requireEditor(w, r)
+	user := server.requireWriter(w, r)
 	if user == nil {
 		return
 	}
@@ -959,6 +1020,14 @@ func (server *Server) publishPublication(w http.ResponseWriter, r *http.Request)
 	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if !user.CanSchedule(publication) {
+		http.Error(w, "Only the post's reporter or an editor may publish it.", http.StatusForbidden)
+		return
+	}
+	if publication.PendingRevision != nil {
+		http.Error(w, "Review pending changes before publishing.", http.StatusConflict)
 		return
 	}
 	if err := publication.ValidatePublicationPolicy(); err != nil {
@@ -983,6 +1052,10 @@ func (server *Server) publishPublication(w http.ResponseWriter, r *http.Request)
 		publication.PublishedAt = &publishedAt
 	}
 	if err := server.store.PublishNow(r.Context(), publication); err != nil {
+		if errors.Is(err, ErrEditorialConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		server.internalError(w, err)
 		return
 	}
@@ -990,7 +1063,8 @@ func (server *Server) publishPublication(w http.ResponseWriter, r *http.Request)
 }
 
 func (server *Server) cancelDelivery(w http.ResponseWriter, r *http.Request) {
-	if server.requireEditor(w, r) == nil {
+	user := server.requireWriter(w, r)
+	if user == nil {
 		return
 	}
 	if !server.validCSRF(r) {
@@ -1003,6 +1077,11 @@ func (server *Server) cancelDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	publicationID := r.PathValue("id")
+	publication, err := server.store.GetByID(r.Context(), publicationID)
+	if err != nil || !user.CanSchedule(publication) {
+		http.Error(w, "Only the post's reporter or an editor may cancel delivery.", http.StatusForbidden)
+		return
+	}
 	if err := server.store.CancelDelivery(r.Context(), publicationID, destination); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "The delivery is already complete or cannot be canceled.", http.StatusConflict)
@@ -1028,6 +1107,7 @@ func (server *Server) previewEmail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	publication = publicationForEditing(publication)
 	publication.HTML = string(RenderMarkdown(publication.Markdown))
 	recommendations, _ := Recommend(r.Context(), server.store, publication, 3)
 	token := OpenTrackingToken(server.config.TrackingSecret, publication.ID, user.PersonID)
@@ -1042,7 +1122,7 @@ func (server *Server) previewEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) prepareAssetUpload(w http.ResponseWriter, r *http.Request) {
-	if server.requireWriter(w, r) == nil {
+	if server.requireEditingContext(w, r) == nil {
 		return
 	}
 	if !server.validCSRF(r) {
@@ -1078,7 +1158,7 @@ func (server *Server) prepareAssetUpload(w http.ResponseWriter, r *http.Request)
 }
 
 func (server *Server) putLocalAsset(w http.ResponseWriter, r *http.Request) {
-	if server.requireWriter(w, r) == nil {
+	if server.requireEditingContext(w, r) == nil {
 		return
 	}
 	if !server.validCSRF(r) {
@@ -1106,7 +1186,7 @@ func (server *Server) publicationFromForm(r *http.Request, existing *Publication
 	if err := r.ParseForm(); err != nil {
 		return existing, errors.New("invalid form")
 	}
-	publication := existing
+	publication := clonePublication(existing)
 	wasPublished := existing != nil && existing.Status == StatusPublished
 	if publication == nil {
 		publication = &Publication{Authors: []Author{user.Author}, Series: SeriesDeepDives}
@@ -1157,7 +1237,7 @@ func (server *Server) publicationFromForm(r *http.Request, existing *Publication
 			publication.Status = StatusDraft
 		}
 	}
-	if !wasPublished {
+	if !wasPublished && user.CanSchedule(publication) {
 		publication.PublishAt = nil
 		if value := strings.TrimSpace(r.FormValue("publish_at")); value != "" {
 			parsed, err := server.parseEditorialTime(value)
@@ -1167,16 +1247,18 @@ func (server *Server) publicationFromForm(r *http.Request, existing *Publication
 			publication.PublishAt = &parsed
 		}
 	}
-	publication.PublicAt = nil
-	if value := strings.TrimSpace(r.FormValue("public_at")); value != "" {
-		parsed, err := server.parseEditorialTime(value)
-		if err != nil {
-			return publication, errors.New("public release time is invalid")
+	if user.CanSchedule(publication) {
+		publication.PublicAt = nil
+		if value := strings.TrimSpace(r.FormValue("public_at")); value != "" {
+			parsed, err := server.parseEditorialTime(value)
+			if err != nil {
+				return publication, errors.New("public release time is invalid")
+			}
+			publication.PublicAt = &parsed
 		}
-		publication.PublicAt = &parsed
 	}
 	publication.PermanentPaywallAcknowledged = r.FormValue("permanent_paywall_acknowledged") != ""
-	if !wasPublished {
+	if !wasPublished && user.CanSchedule(publication) {
 		publication.EmailSendAt = nil
 		if value := strings.TrimSpace(r.FormValue("email_send_at")); value != "" {
 			parsed, err := server.parseEditorialTime(value)
@@ -1245,6 +1327,30 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	if data.User == nil {
 		data.User = user
 	}
+	if name == "editor.tmpl" && data.Publication != nil {
+		data.HasPendingRevision = data.Publication.PendingRevision != nil
+		data.CanonicalStatus = data.Publication.Status
+		if data.HasPendingRevision {
+			data.Publication = publicationForEditing(data.Publication)
+		}
+		if data.User.CanAssignContributors(data.Publication) {
+			people, err := server.contributorDirectory(r.Context())
+			if err != nil {
+				data.ContributorError = "Contributor directory is unavailable. Existing assignments are preserved."
+			} else {
+				seen := map[string]bool{}
+				data.ContributorOptions = people
+				for _, person := range people {
+					seen[person.PersonID] = true
+				}
+				for _, person := range data.Publication.Contributors {
+					if !seen[person.PersonID] {
+						data.ContributorOptions = append(data.ContributorOptions, person)
+					}
+				}
+			}
+		}
+	}
 	data.CSRF, data.Year, data.DemoMode = csrf, time.Now().Year(), server.config.DemoMode
 	if data.BodyClass == "" {
 		switch name {
@@ -1305,7 +1411,16 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			return false
 		},
 		"readingTime": readingTime, "join": strings.Join, "initials": initials, "protocolID": protocolID,
-		"formatUSD": FormatUSD,
+		"formatUSD":        FormatUSD,
+		"editorialVersion": func(value time.Time) string { return value.Format(time.RFC3339Nano) },
+		"assignedContributor": func(publication *Publication, id string) bool {
+			for _, person := range publication.Contributors {
+				if person.PersonID == id {
+					return true
+				}
+			}
+			return false
+		},
 		"receiptSubtotal": func(receipt *Receipt) string {
 			if receipt == nil {
 				return FormatUSD(0)
@@ -1363,7 +1478,7 @@ func (server *Server) requireWriter(w http.ResponseWriter, r *http.Request) *Use
 		return nil
 	}
 	if !user.CanWrite() {
-		http.Error(w, "Insider writer access required.", http.StatusForbidden)
+		http.Error(w, "Insider editorial access required.", http.StatusForbidden)
 		return nil
 	}
 	return user

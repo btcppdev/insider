@@ -90,6 +90,9 @@ type Publication struct {
 	CoverAlt                     string
 	Tags                         []string
 	Authors                      []Author
+	Contributors                 []Author     `json:"-"`
+	PendingRevision              *Publication `json:"-"`
+	RevisionAuthor               string       `json:"-"`
 	Media                        *Media
 	PodcastGUID                  string
 	CreatedAt                    time.Time
@@ -385,7 +388,7 @@ type User struct {
 }
 
 func (u *User) CanWrite() bool {
-	return u != nil && (u.hasRole("insider-writer") || u.CanEdit())
+	return u != nil && (u.CanReport() || u.CanContribute())
 }
 
 func (u *User) CanEdit() bool {

@@ -75,13 +75,13 @@ func TestSchedulingPermanentSecurityPaywallRequiresAcknowledgement(t *testing.T)
 	}
 	request := httptest.NewRequest(http.MethodPost, "/studio/articles", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if _, err := server.publicationFromForm(request, nil, &User{Author: Author{PersonID: "editor", Name: "Editor"}}); err == nil || !strings.Contains(err.Error(), "permanent member paywall") {
+	if _, err := server.publicationFromForm(request, nil, &User{Author: Author{PersonID: "editor", Name: "Editor"}, Roles: []string{"insider-editor"}}); err == nil || !strings.Contains(err.Error(), "permanent member paywall") {
 		t.Fatalf("unacknowledged schedule validation = %v", err)
 	}
 	values.Set("permanent_paywall_acknowledged", "yes")
 	request = httptest.NewRequest(http.MethodPost, "/studio/articles", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	publication, err := server.publicationFromForm(request, nil, &User{Author: Author{PersonID: "editor", Name: "Editor"}})
+	publication, err := server.publicationFromForm(request, nil, &User{Author: Author{PersonID: "editor", Name: "Editor"}, Roles: []string{"insider-editor"}})
 	if err != nil || !publication.PermanentPaywallAcknowledged {
 		t.Fatalf("acknowledged schedule validation = %#v, %v", publication, err)
 	}

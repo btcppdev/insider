@@ -1,0 +1,101 @@
+package insider
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"time"
+)
+
+var ErrEditorialForbidden = errors.New("you do not have permission to change this post")
+var ErrEditorialConflict = errors.New("this post changed; reload it before saving")
+
+// Recheck assignment and version under the same lock as the save so a stale
+// editor tab cannot restore a revoked assignment or overwrite a publication.
+func checkEditorialSave(current, next *Publication, user *User, expected time.Time) error {
+	if user == nil || !user.CanWrite() {
+		return ErrEditorialForbidden
+	}
+	if current == nil {
+		if !user.CanReport() || !user.OwnsPublication(next) || (next.Status == StatusScheduled && !user.CanSchedule(next)) {
+			return ErrEditorialForbidden
+		}
+		return nil
+	}
+	if !user.CanViewPublication(current) {
+		return ErrEditorialForbidden
+	}
+	if !current.UpdatedAt.Equal(expected) {
+		return ErrEditorialConflict
+	}
+	if !reflect.DeepEqual(current.Authors, next.Authors) {
+		return ErrEditorialForbidden
+	}
+	if !user.CanAssignContributors(current) && !reflect.DeepEqual(current.Contributors, next.Contributors) {
+		return ErrEditorialForbidden
+	}
+	if !user.CanSchedule(current) {
+		if !reflect.DeepEqual(current.PublishAt, next.PublishAt) || !reflect.DeepEqual(current.PublicAt, next.PublicAt) || !reflect.DeepEqual(current.EmailSendAt, next.EmailSendAt) {
+			return ErrEditorialForbidden
+		}
+		if next.Status == StatusScheduled && current.Status != StatusScheduled || next.Status == StatusPublished && current.Status != StatusPublished {
+			return ErrEditorialForbidden
+		}
+	}
+	return nil
+}
+
+func (s *MemoryStore) SaveEditorial(_ context.Context, publication *Publication, user *User, expected time.Time) error {
+	if err := publication.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current := s.publications[publication.ID]
+	if publication.ID != "" && current == nil {
+		return ErrNotFound
+	}
+	if err := checkEditorialSave(current, publication, user, expected); err != nil {
+		return err
+	}
+	s.saveLocked(publication)
+	return nil
+}
+
+func (s *PostgresStore) SaveEditorial(ctx context.Context, publication *Publication, user *User, expected time.Time) error {
+	if err := publication.Validate(); err != nil {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var current *Publication
+	if publication.ID != "" {
+		current, err = scanPublication(tx.QueryRow(ctx, publicationSelect+` WHERE id=$1::uuid FOR UPDATE`, publication.ID))
+		if err != nil {
+			return err
+		}
+	}
+	if err := checkEditorialSave(current, publication, user, expected); err != nil {
+		return err
+	}
+	if err := savePublication(ctx, tx, publication); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func publicationForEditing(publication *Publication) *Publication {
+	if publication.PendingRevision == nil {
+		return clonePublication(publication)
+	}
+	revision := clonePublication(publication.PendingRevision)
+	revision.ID, revision.Authors = publication.ID, append([]Author(nil), publication.Authors...)
+	revision.Contributors = append([]Author(nil), publication.Contributors...)
+	revision.CreatedAt, revision.UpdatedAt = publication.CreatedAt, publication.UpdatedAt
+	revision.Status = publication.Status
+	revision.PublishAt, revision.PublishedAt, revision.PublicAt, revision.EmailSendAt = publication.PublishAt, publication.PublishedAt, publication.PublicAt, publication.EmailSendAt
+	return revision
+}

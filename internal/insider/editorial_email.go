@@ -29,6 +29,7 @@ func (server *Server) sendEmailTest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Your Bitcoin++ account needs a verified primary email.", http.StatusUnprocessableEntity)
 		return
 	}
+	publication = publicationForEditing(publication)
 	recommendations, _ := Recommend(r.Context(), server.store, publication, 3)
 	markup, err := RenderEmail(publication, recommendations, server.config.BaseURL, "", strings.TrimRight(server.config.BaseURL, "/")+"/account")
 	if err != nil {

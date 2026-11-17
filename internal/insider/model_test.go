@@ -11,7 +11,9 @@ func TestInsiderRoles(t *testing.T) {
 		roles       []string
 		write, edit bool
 	}{
-		{[]string{"insider-writer"}, true, false}, {[]string{"insider-editor"}, true, true}, {[]string{"global-admin"}, true, true}, {[]string{"dev26:admin"}, false, false},
+		{[]string{"insider-reporter"}, true, false}, {[]string{"insider-contributor"}, true, false},
+		{[]string{"insider-writer"}, true, false}, // Compatibility with sessions established before the role migration.
+		{[]string{"insider-editor"}, true, true}, {[]string{"global-admin"}, true, true}, {[]string{"dev26:admin"}, false, false},
 	}
 	for _, test := range cases {
 		user := &User{Roles: test.roles}

@@ -33,6 +33,7 @@ type Store interface {
 	GetBySlug(context.Context, string) (*Publication, error)
 	GetByID(context.Context, string) (*Publication, error)
 	Save(context.Context, *Publication) error
+	SaveEditorial(context.Context, *Publication, *User, time.Time) error
 	Search(context.Context, string, int) ([]*Publication, error)
 	ReplaceDeliveries(context.Context, string, []*Delivery) error
 	Deliveries(context.Context, string) ([]*Delivery, error)
@@ -347,6 +348,9 @@ func (s *MemoryStore) PublishNow(_ context.Context, publication *Publication) er
 	if closureEffective(s.serviceClosure, now) {
 		return ErrServiceClosed
 	}
+	if current := s.publications[publication.ID]; current != nil && !current.UpdatedAt.Equal(publication.UpdatedAt) {
+		return ErrEditorialConflict
+	}
 	s.saveLocked(publication)
 	s.deliveries[publication.ID] = plannedDeliveries(publication, now)
 	return nil
@@ -544,6 +548,8 @@ func clonePublication(publication *Publication) *Publication {
 	clone := *publication
 	clone.Tags = append([]string(nil), publication.Tags...)
 	clone.Authors = append([]Author(nil), publication.Authors...)
+	clone.Contributors = append([]Author(nil), publication.Contributors...)
+	clone.PendingRevision = clonePublication(publication.PendingRevision)
 	clone.PublicAccessCredits = append([]PublicAccessCredit(nil), publication.PublicAccessCredits...)
 	clone.Destinations = append([]Destination(nil), publication.Destinations...)
 	clone.EmailStreams = append([]string(nil), publication.EmailStreams...)

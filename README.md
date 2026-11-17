@@ -8,7 +8,7 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - a newsroom-style front page with a Bitcoin++ headline ticker and a muted autoplay player sourced only from public Video publications;
 - server-rendered 15% previews (or an explicit editor cut) for protected articles, with no hidden full-body or media payload;
 - editor-configured public-release campaigns where $2.10 article unlocks and attributed $210 annual memberships count toward a transparent, permanent open-access target;
-- a role-gated editorial studio with draft, review, scheduling, and publish states;
+- a role-gated editorial studio: reporters edit all posts and schedule their own, contributors edit assigned posts with approval for changes to scheduled or published content, and editors manage all posts;
 - Bitcoin++ OAuth Authorization Code + PKCE sign-in and automatic profile bylines;
 - editor asset uploads with automatic Markdown insertion for images, video, audio, and documents;
 - explicit X-post embeds with canonical fallback links for email and script-blocked browsers;

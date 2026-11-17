@@ -8,7 +8,7 @@ import (
 
 func (server *Server) previewMarkdown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if server.requireWriter(w, r) == nil {
+	if server.requireEditingContext(w, r) == nil {
 		return
 	}
 	if !server.validCSRF(r) {

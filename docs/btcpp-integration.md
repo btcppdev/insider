@@ -17,8 +17,13 @@ See [the billing boundary](billing.md) for the grant model and purchase lifecycl
 
 Add global person roles:
 
-- `insider-writer`: create and edit owned drafts and submit them for review;
+- `insider-reporter`: create posts, view and edit all posts, approve revisions, and schedule or publish their own posts;
+- `insider-contributor`: view, edit, and submit for review only posts assigned to them; cannot create, schedule, or publish posts;
 - `insider-editor`: edit, schedule, and publish all Insider content.
+
+Existing `insider-writer` assignments migrate to `insider-reporter`. Insider temporarily accepts the old role in existing sessions. A post's owning reporter or an editor manages its contributors. Assigned contributors' changes to scheduled or published posts remain a private revision until a reporter or editor approves them. Approving a scheduled revision returns the post to review, so its owner or an editor must confirm the schedule and any Nostr signature again.
+
+The private `GET /api/internal/insider/contributors` endpoint supplies contributor IDs and display names for the assignment picker, using the existing Insider service bearer token. Per-post assignments remain in Insider and require an active contributor role.
 
 Return these with the existing `roles` array from `GET /api/v1/me`. Do not add an OAuth scope just to represent a role: scopes describe what the OAuth client may read, while roles describe what the current person may do.
 
@@ -31,7 +36,7 @@ Insider requests the existing `identity:self:read` and `profile:self:read` scope
   "name": "niftynei",
   "photo": "/media/niftynei.jpg",
   "profile_url": "/whois/niftynei",
-  "roles": ["insider-writer"]
+  "roles": ["insider-reporter"]
 }
 ```
 

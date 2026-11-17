@@ -6,6 +6,8 @@
 
 That boundary prevents a second identity system without giving the account website ownership of the Insider relationship. Insider checks identity and global roles returned by Bitcoin++ OAuth, stores the stable Bitcoin++ person ID plus a display snapshot for durable bylines, and loads access and subscription state from its own database. Article-specific collaborators and administrative grants are local Insider records.
 
+Reporters can view and edit all posts, but can schedule and publish only their own. Contributors can access only assigned posts and cannot schedule or publish. Their edits to scheduled or published content remain private revisions until a reporter or editor approves them; approval of a scheduled revision returns it to review for rescheduling. Assignment checks and optimistic version checks run under the same database lock as editorial saves.
+
 ```text
                     ┌──────────────────────────┐
                     │        btcpp.dev         │

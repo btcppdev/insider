@@ -190,7 +190,7 @@ if (assetInput && assetButton && markdownEditor && editorStatus) {
         editorStatus.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name}`;
         const prepared = await prepareUpload(file);
         const headers = new Headers(prepared.headers || {});
-        if (!prepared.direct) headers.set("X-CSRF-Token", csrf);
+        if (!prepared.direct) { headers.set("X-CSRF-Token", csrf); headers.set("X-Insider-Publication", markdownEditor.form.dataset.publicationId || ""); }
         const uploaded = await fetch(prepared.upload_url, {
           method: prepared.method || "PUT",
           headers,
@@ -227,7 +227,7 @@ if (assetInput && assetButton && markdownEditor && editorStatus) {
     const response = await fetch("/studio/assets/prepare", {
       method: "POST",
       credentials: "same-origin",
-      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Insider-Publication": markdownEditor.form.dataset.publicationId || ""},
       body: JSON.stringify({
         name: file.name,
         content_type: file.type || contentTypeFromName(file.name),
@@ -505,7 +505,7 @@ async function tipResponseError(response, fallback) {
   const current=select(true);
   panel.textContent='Rendering preview…';panel.setAttribute('aria-busy','true');
   try {
-   const response=await fetch('/studio/markdown/preview',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':editor.form.elements.csrf.value},body:JSON.stringify({markdown:editor.value})});
+   const response=await fetch('/studio/markdown/preview',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-CSRF-Token':editor.form.elements.csrf.value,'X-Insider-Publication':editor.form.dataset.publicationId||''},body:JSON.stringify({markdown:editor.value})});
    if (!response.ok) throw new Error('Preview could not be loaded. Your writing is unchanged. Return to Write, then try Preview again.');
    const result=await response.json();
    if (typeof result.html!=='string') throw new Error('Invalid preview response.');
@@ -528,3 +528,18 @@ async function tipResponseError(response, fallback) {
 })();
 
 document.querySelector('[data-print-receipt]')?.addEventListener('click', () => window.print());
+
+// Keep contributor selection local; no identity data is sent while filtering.
+document.querySelectorAll('[data-contributor-filter]').forEach(input => {
+  input.addEventListener('input', () => {
+    const panel = input.closest('.contributor-settings');
+    const query = input.value.trim().toLocaleLowerCase();
+    let matches = 0;
+    panel.querySelectorAll('[data-contributor-option]').forEach(option => {
+      option.hidden = !option.textContent.toLocaleLowerCase().includes(query);
+      if (!option.hidden) matches++;
+    });
+    panel.querySelector('[data-contributor-empty]').hidden = matches !== 0;
+  });
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+});

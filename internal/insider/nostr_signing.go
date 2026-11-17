@@ -250,7 +250,7 @@ func fromNostrEvent(event nostr.Event) *SignedNostrEvent {
 }
 
 func (server *Server) beginNostrSigning(w http.ResponseWriter, r *http.Request) {
-	user := server.requireEditor(w, r)
+	user := server.requireWriter(w, r)
 	if user == nil {
 		return
 	}
@@ -261,6 +261,14 @@ func (server *Server) beginNostrSigning(w http.ResponseWriter, r *http.Request) 
 	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if !user.CanSchedule(publication) {
+		http.Error(w, "Only the post's reporter or an editor may request a signature.", http.StatusForbidden)
+		return
+	}
+	if publication.PendingRevision != nil {
+		http.Error(w, "Approve pending changes before requesting a signature.", http.StatusConflict)
 		return
 	}
 	if server.nostrSigner == nil {

@@ -26,6 +26,17 @@ func redactCredit(credit *PublicAccessCredit, deleted map[string]time.Time) {
 	}
 }
 func redactPublicationAttribution(publication *Publication, deleted map[string]time.Time) {
+	if publication == nil {
+		return
+	}
+	contributors := make([]Author, 0, len(publication.Contributors))
+	for _, person := range publication.Contributors {
+		if _, removed := deleted[person.PersonID]; !removed {
+			contributors = append(contributors, person)
+		}
+	}
+	publication.Contributors = contributors
+	redactPublicationAttribution(publication.PendingRevision, deleted)
 	for i := range publication.Authors {
 		if _, ok := deleted[publication.Authors[i].PersonID]; ok {
 			publication.Authors[i].PublicID = ""
@@ -177,7 +188,7 @@ func (store *PostgresStore) BeginAccountDeletion(ctx context.Context, personID, 
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE insider_publications SET authors=insider_redact_deleted_attribution(authors),public_access_credit=insider_redact_deleted_attribution(public_access_credit),public_access_credits=insider_redact_deleted_attribution(public_access_credits)
- WHERE authors @> jsonb_build_array(jsonb_build_object('PersonID',$1::text)) OR public_access_credit->>'person_id'=$1 OR public_access_credits @> jsonb_build_array(jsonb_build_object('person_id',$1::text))`, personID)
+ WHERE authors @> jsonb_build_array(jsonb_build_object('PersonID',$1::text)) OR public_access_credit->>'person_id'=$1 OR public_access_credits @> jsonb_build_array(jsonb_build_object('person_id',$1::text)) OR contributors @> jsonb_build_array(jsonb_build_object('PersonID',$1::text)) OR pending_revision IS NOT NULL`, personID)
 	if err != nil {
 		return err
 	}
