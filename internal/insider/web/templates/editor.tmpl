@@ -20,6 +20,17 @@
     </div>
     <p class="asset-help">Set a preview end at the cursor for protected stories; without one, readers receive the safe first 15%. Paste an X/Twitter post or YouTube video URL to embed it with a readable email fallback.{{if .AssetUploads}} Images are embedded; uploaded video and audio get a player; documents become links. Choose files or drop them into the editor. Maximum {{.AssetUploadLimit}} per file.{{else}} File uploads need storage configuration.{{end}}</p><p class="asset-status" data-editor-status role="status" aria-live="polite"></p></div>
   </form>
+  <dialog id="embed-dialog" class="embed-dialog" aria-labelledby="embed-dialog-title" aria-describedby="embed-dialog-description">
+    <form method="dialog" data-embed-form novalidate>
+      <header class="embed-dialog__header"><h2 id="embed-dialog-title">Add an embed</h2><button class="embed-dialog__close" type="button" data-close-embed aria-label="Close embed dialog">×</button></header>
+      <p id="embed-dialog-description">Paste a link to add it to your story.</p>
+      <label for="embed-url" data-embed-label>Link URL</label>
+      <input id="embed-url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="embed-url-help embed-url-error" required>
+      <p id="embed-url-help" class="embed-dialog__help"></p>
+      <p id="embed-url-error" class="embed-dialog__error" role="alert" hidden></p>
+      <footer class="embed-dialog__actions"><button class="button button--secondary" type="button" data-close-embed>Cancel</button><button class="button" type="submit" data-insert-embed>Insert embed</button></footer>
+    </form>
+  </dialog>
   <section id="publication-options" class="publication-options" aria-labelledby="publication-options-title">
     <header class="settings-header"><div><p class="eyebrow">Article options</p><h2 id="publication-options-title" tabindex="-1">Settings &amp; publishing</h2></div><button class="button button--secondary" type="button" data-close-settings hidden>← Back to writing</button></header>
     <div class="settings-content">

@@ -221,39 +221,76 @@ if (accessSelect && tagsInput && publicAtInput && paywallReview && paywallAcknow
   refreshPaywallReview();
 }
 
-if (xEmbedButton && markdownEditor && editorStatus) {
-  xEmbedButton.addEventListener("click", () => {
-    const supplied = window.prompt("Paste the URL of an X or Twitter post");
-    if (supplied === null) return;
-    const canonical = canonicalXPostURL(supplied);
-    editorStatus.className = "asset-status";
-    if (!canonical) {
-      editorStatus.classList.add("asset-status--error");
-      editorStatus.textContent = "That does not look like an X post URL. Use a URL ending in /status/ followed by its number.";
-      return;
-    }
-    insertMarkdown(markdownEditor, `[View post on X](${canonical} "x-embed")`);
-    editorStatus.classList.add("asset-status--success");
-    editorStatus.textContent = "X post added. It will remain a readable link in email if the embed cannot load.";
-    markdownEditor.focus();
+const embedDialog = document.getElementById("embed-dialog");
+if (embedDialog && typeof embedDialog.showModal === "function" && markdownEditor && editorStatus) {
+  const form = embedDialog.querySelector("[data-embed-form]");
+  const input = embedDialog.querySelector("#embed-url");
+  const error = embedDialog.querySelector("#embed-url-error");
+  const title = embedDialog.querySelector("#embed-dialog-title");
+  const description = embedDialog.querySelector("#embed-dialog-description");
+  const label = embedDialog.querySelector("[data-embed-label]");
+  const help = embedDialog.querySelector("#embed-url-help");
+  const submit = embedDialog.querySelector("[data-insert-embed]");
+  let activeEmbed;
+  let trigger;
+  let selection;
+  const embeds = [
+    {button: xEmbedButton, title: "Embed an X post", description: "Add a post from X or Twitter to your story.", label: "Post URL", placeholder: "https://x.com/username/status/1234567890", help: "Paste the link to a specific post, rather than a profile.", canonical: canonicalXPostURL, linkText: "View post on X", marker: "x-embed", error: "Enter an X or Twitter post URL with /status/ followed by the post number.", success: "X post added."},
+    {button: youtubeEmbedButton, title: "Embed a YouTube video", description: "Add a YouTube video to your story.", label: "Video URL", placeholder: "https://www.youtube.com/watch?v=…", help: "YouTube watch, share, Shorts and live video links work here.", canonical: canonicalYouTubeVideoURL, linkText: "Watch video on YouTube", marker: "youtube-embed", error: "Enter a valid YouTube video link, such as a watch or youtu.be URL.", success: "YouTube video added."}
+  ];
+  function clearEmbedError() {
+    error.hidden = true;
+    error.textContent = "";
+    input.removeAttribute("aria-invalid");
+  }
+  embeds.forEach(embed => {
+    if (!embed.button) return;
+    embed.button.setAttribute("aria-haspopup", "dialog");
+    embed.button.setAttribute("aria-controls", embedDialog.id);
+    embed.button.addEventListener("click", () => {
+      activeEmbed = embed;
+      trigger = embed.button;
+      selection = {start: markdownEditor.selectionStart, end: markdownEditor.selectionEnd};
+      form.reset();
+      clearEmbedError();
+      title.textContent = embed.title;
+      description.textContent = embed.description;
+      label.textContent = embed.label;
+      input.placeholder = embed.placeholder;
+      help.textContent = embed.help;
+      submit.textContent = embed === embeds[0] ? "Insert post" : "Insert video";
+      embedDialog.returnValue = "";
+      embedDialog.showModal();
+      document.body.classList.add("embed-dialog-open");
+      input.focus();
+    });
   });
-}
-
-if (youtubeEmbedButton && markdownEditor && editorStatus) {
-  youtubeEmbedButton.addEventListener("click", () => {
-    const supplied = window.prompt("Paste the URL of a YouTube video");
-    if (supplied === null) return;
-    const canonical = canonicalYouTubeVideoURL(supplied);
-    editorStatus.className = "asset-status";
+  input.addEventListener("input", clearEmbedError);
+  embedDialog.querySelectorAll("[data-close-embed]").forEach(button => {
+    button.addEventListener("click", () => embedDialog.close("cancel"));
+  });
+  embedDialog.addEventListener("close", () => {
+    document.body.classList.remove("embed-dialog-open");
+    if (embedDialog.returnValue === "insert") markdownEditor.focus();
+    else trigger?.focus({preventScroll: true});
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!activeEmbed) return;
+    const canonical = activeEmbed.canonical(input.value);
     if (!canonical) {
-      editorStatus.classList.add("asset-status--error");
-      editorStatus.textContent = "That does not look like a YouTube video URL.";
+      error.textContent = activeEmbed.error;
+      error.hidden = false;
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
       return;
     }
-    insertMarkdown(markdownEditor, `[Watch video on YouTube](${canonical} "youtube-embed")`);
-    editorStatus.classList.add("asset-status--success");
-    editorStatus.textContent = "YouTube video added. Email readers will receive the canonical watch link.";
-    markdownEditor.focus();
+    // The dialog owns a separate form; inserting never submits or saves the story.
+    markdownEditor.setSelectionRange(selection.start, selection.end);
+    insertMarkdown(markdownEditor, `[${activeEmbed.linkText}](${canonical} "${activeEmbed.marker}")`);
+    editorStatus.className = "asset-status asset-status--success";
+    editorStatus.textContent = activeEmbed.success;
+    embedDialog.close("insert");
   });
 }
 
