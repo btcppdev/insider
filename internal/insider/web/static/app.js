@@ -1,5 +1,5 @@
 // The native details menu also works before JavaScript loads.
-document.querySelectorAll('.mobile-menu').forEach(menu => {
+document.querySelectorAll('.mobile-menu, .studio-menu').forEach(menu => {
   const trigger = menu.querySelector('summary');
   document.addEventListener('click', event => {
     if (menu.open && !menu.contains(event.target)) menu.open = false;

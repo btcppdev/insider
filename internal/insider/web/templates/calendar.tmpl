@@ -1,6 +1,5 @@
 {{define "content"}}
 <section class="calendar-desk">
-  <nav class="calendar-workspace" aria-label="Editorial workspace"><a href="/studio">Publications</a><a href="/studio/calendar" aria-current="page">Calendar</a>{{if .User.CanReport}}<a href="/studio/board">Story board</a><a href="/studio/digests">Weekly digests</a>{{end}}</nav>
   <header class="calendar-heading"><div><p class="eyebrow">The publishing rhythm</p><h1>Publication calendar<span>.</span></h1><p>See what’s going out, and when.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span aria-hidden="true">＋</span></a>{{end}}</header>
   {{if .Notice}}<p class="calendar-notice" role="status">{{.Notice}}</p>{{end}}
   {{with .Calendar}}

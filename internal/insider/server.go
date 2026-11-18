@@ -84,6 +84,7 @@ type pageData struct {
 	StoryBoard          *storyBoardPage
 	Story               *StoryCard
 	Studio              *studioPage
+	StudioSection       string
 	Calendar            *publicationCalendar
 	DigestSchedules     []digestScheduleView
 	YouTubeConnection   *YouTubeConnection
@@ -1443,13 +1444,30 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		}
 	}
 	data.CSRF, data.Year, data.DemoMode = csrf, time.Now().Year(), server.config.DemoMode
+	switch name {
+	case "studio.tmpl", "editor.tmpl":
+		data.StudioSection = "Publications"
+	case "calendar.tmpl":
+		data.StudioSection = "Calendar"
+	case "board.tmpl", "story.tmpl":
+		data.StudioSection = "Story board"
+	case "digests.tmpl", "digest.tmpl":
+		data.StudioSection = "Weekly digests"
+	case "access_grants.tmpl":
+		data.StudioSection = "Access grants"
+	case "youtube.tmpl":
+		data.StudioSection = "YouTube channel"
+	case "earnings.tmpl":
+		data.StudioSection = "Earnings & giving"
+	}
 	if data.BodyClass == "" {
 		switch name {
 		case "article.tmpl":
 			data.BodyClass = "article-page"
 		case "search.tmpl":
 			data.BodyClass = "search-page-body"
-		case "studio.tmpl", "calendar.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl", "youtube.tmpl", "digests.tmpl", "digest.tmpl", "board.tmpl", "story.tmpl":
+		}
+		if data.StudioSection != "" {
 			data.BodyClass = "studio-page"
 		}
 	}

@@ -1,6 +1,5 @@
 {{define "content"}}
 <section class="story-desk" data-story-board data-csrf="{{.CSRF}}">
-  <nav class="desk-nav" aria-label="Editorial workspace"><a href="/studio">Publications</a><a href="/studio/calendar">Calendar</a><a href="/studio/board" aria-current="page">Story board</a><a href="/studio/digests">Weekly digests</a></nav>
   <header class="story-board-heading"><div><p class="eyebrow">The editorial pipeline</p><h1>Story board<span>.</span></h1><p>Plan, assign, and follow stories through publication.</p></div><a href="/studio/board/new" class="button" data-new-story>New idea <span aria-hidden="true">＋</span></a></header>
   {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
   <form class="board-filters" action="/studio/board" method="get">

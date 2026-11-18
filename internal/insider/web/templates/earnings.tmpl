@@ -1,6 +1,4 @@
 {{define "content"}}
-<section class="studio-shell">
-  <aside class="studio-sidebar"><p class="eyebrow">Insider Studio</p><nav><a href="/studio">Publications</a>{{if .User.CanEdit}}<a href="/studio/access">Access grants</a>{{end}}<a class="active" href="/studio/earnings">Earnings &amp; giving</a><a href="/podcast/feed.xml">Podcast feed ↗</a></nav><div class="studio-user"><span class="avatar">{{initials .User.Name}}</span><div><b>{{.User.Name}}</b><small>{{if .User.CanEdit}}Editor{{else}}Writer{{end}} via btcpp.dev</small></div></div></aside>
   <div class="studio-main earnings-page">
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
     <header class="studio-heading"><div><p class="eyebrow">Private author settings</p><h1>Earnings &amp; giving</h1></div></header>
@@ -15,5 +13,4 @@
       <button class="button" type="submit">Save future earnings preference</button>
     </form>
   </div>
-</section>
 {{end}}

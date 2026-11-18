@@ -28,11 +28,12 @@
   <link rel="alternate" type="application/rss+xml" title="bitcoin++ Insider Podcast" href="/podcast/feed.xml">
   <link rel="stylesheet" href="/static/app.css?v=brand-case-1">
   <link rel="stylesheet" href="/static/editor-assets.css?v=embed-dialogs-1">
-  <script src="/static/app.js?v=brand-case-1" defer></script>
-  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
-  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=edit-3">{{end}}
+  <script src="/static/app.js?v=studio-nav-1" defer></script>
+  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=studio-nav-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
+  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=studio-nav-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=edit-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=1">
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
 <body class="{{.BodyClass}}">
@@ -62,7 +63,12 @@
       <p>{{if .ServiceClosed}}Publishing and newsletter delivery have stopped. New subscriptions and purchases are unavailable. Public stories remain readable.{{else}}Publishing, newsletter delivery and paid access will end on <time datetime="{{.ServiceClosesAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.ServiceClosesAt.UTC.Format "January 2, 2006 at 15:04 UTC"}}</time>.{{end}}</p>
       <p>Unused prepaid time is refundable on permanent closure. Contact <a href="mailto:inbox@btcpp.dev">inbox@btcpp.dev</a> for help. You can still sign in to view receipts and manage newsletter preferences.</p>
     </section>{{end}}
-    {{template "content" .}}
+    {{if .StudioSection}}
+    <div class="studio-shell">
+      {{template "studio-sidebar" .}}
+      <div class="studio-content" id="studio-content" tabindex="-1">{{template "content" .}}</div>
+    </div>
+    {{else}}{{template "content" .}}{{end}}
   </main>
   <footer class="site-footer">
     <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
@@ -75,4 +81,36 @@
 {{define "site-navigation"}}
 <a href="/">Stories</a><a href="/podcast/feed.xml">Podcast</a><a href="/search">Search</a>
 {{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
+{{end}}
+
+{{define "studio-sidebar"}}
+<aside class="studio-sidebar" aria-label="Insider Studio">
+  <div class="studio-sidebar-inner">
+    <p class="eyebrow">Insider Studio</p>
+    <a class="studio-skip" href="#studio-content">Skip to page content</a>
+    <div class="studio-desktop-navigation">{{template "studio-navigation" .}}</div>
+    <details class="studio-menu">
+      <summary><span>Studio <span aria-hidden="true">/</span> <strong>{{.StudioSection}}</strong></span><span class="studio-menu-toggle">Menu <span aria-hidden="true">⌄</span></span></summary>
+      {{template "studio-navigation" .}}
+    </details>
+    <div class="studio-user"><span class="avatar" aria-hidden="true">{{initials .User.Name}}</span><div><b>{{.User.Name}}</b><small>{{.User.EditorialRole}} via btcpp.dev</small></div></div>
+  </div>
+</aside>
+{{end}}
+
+{{define "studio-navigation"}}
+<nav aria-label="Studio navigation">
+  <a href="/studio" {{if eq .StudioSection "Publications"}}class="active" aria-current="page"{{end}}>Publications</a>
+  <a href="/studio/calendar" {{if eq .StudioSection "Calendar"}}class="active" aria-current="page"{{end}}>Calendar</a>
+  {{if .User.CanReport}}
+  <a href="/studio/board" {{if eq .StudioSection "Story board"}}class="active" aria-current="page"{{end}}>Story board</a>
+  <a href="/studio/digests" {{if eq .StudioSection "Weekly digests"}}class="active" aria-current="page"{{end}}>Weekly digests</a>
+  {{end}}
+  {{if .User.CanEdit}}
+  <a href="/studio/access" {{if eq .StudioSection "Access grants"}}class="active" aria-current="page"{{end}}>Access grants</a>
+  <a href="/studio/youtube" {{if eq .StudioSection "YouTube channel"}}class="active" aria-current="page"{{end}}>YouTube channel</a>
+  {{end}}
+  <a href="/studio/earnings" {{if eq .StudioSection "Earnings & giving"}}class="active" aria-current="page"{{end}}>Earnings &amp; giving</a>
+  <a href="/podcast/feed.xml">Podcast feed <span aria-hidden="true">↗</span></a>
+</nav>
 {{end}}

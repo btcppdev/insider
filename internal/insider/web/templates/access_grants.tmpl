@@ -1,6 +1,4 @@
 {{define "content"}}
-<section class="studio-shell">
-  <aside class="studio-sidebar"><p class="eyebrow">Insider Studio</p><nav><a href="/studio">Publications</a><a class="active" href="/studio/access">Access grants</a><a href="/studio/earnings">Earnings &amp; giving</a><a href="/podcast/feed.xml">Podcast feed ↗</a></nav><div class="studio-user"><span class="avatar">{{initials .User.Name}}</span><div><b>{{.User.Name}}</b><small>Editor via btcpp.dev</small></div></div></aside>
   <div class="studio-main access-grants-page">
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
     <header class="studio-heading"><div><p class="eyebrow">Audited policy access</p><h1>Access grants</h1></div></header>
@@ -43,5 +41,4 @@
       {{else}}<div class="empty-state"><h2>No access decisions yet.</h2><p>Policy grants and verified commerce grants will appear here.</p></div>{{end}}</div>
     </section>
   </div>
-</section>
 {{end}}
