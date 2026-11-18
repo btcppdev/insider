@@ -1,0 +1,254 @@
+# Editorial API
+
+The Insider API lets reporters and editors work with articles, dispatches, videos
+and podcasts from scripts or another editor. The base path is `/api/v1` on the
+Insider host. `GET /api/v1` provides discovery; `GET /api/v1/openapi.json` serves
+the OpenAPI 3.1 contract.
+
+## Authentication and release dependency
+
+Create a personal API token in bitcoin++ at `/dashboard/settings`, or authorize an
+OAuth client with the required Insider scopes. Send it as
+`Authorization: Bearer <token>`. Existing identity/profile-only tokens do not
+grant editorial access. Browser session cookies and demo mode do not authenticate
+this API.
+
+Every authenticated request verifies the token's scope and the person's current
+roles with `BTCPP_BASE_URL/api/v1/me/insider?scope=…`. Revoking a token or removing
+an editorial role takes effect on the next request. If bitcoin++ cannot verify
+access, Insider fails closed with `503`. Redirects from the identity endpoint
+are never followed with a credential.
+
+**Deploy the companion bitcoin++ scope/identity changes before this Insider
+release.** They add the five scopes below, their personal-token/OAuth controls,
+and `GET /api/v1/me/insider`. The companion work is on branch
+`codex/insider-editorial-api` in the bitcoin++ repository. No new Insider secret,
+OAuth browser-login scope, database column or migration is required.
+
+| Token scope | Allows |
+| --- | --- |
+| `insider:read` | Identity, listings, full drafts, metadata, Markdown exports, previews, readiness and delivery summaries |
+| `insider:write` | Create drafts and edit existing draft/review content |
+| `insider:review` | Submit for review; propose, approve or discard a revision |
+| `insider:schedule` | Schedule, reschedule or unschedule a post |
+| `insider:analytics` | Read aggregate web/email statistics for a post |
+
+Scopes constrain the client; roles constrain the person. Reporters can read and
+edit all posts, review revisions, and schedule only posts they author. Editors
+(and administrators) can schedule any post. Legacy `insider-writer` assignments
+still work as reporters. Contributors and readers cannot use this first API
+version. New drafts are owned by the caller. Author and contributor assignment
+changes remain in Studio.
+
+A token can have any subset of these scopes. A normal editorial integration needs
+`insider:read` plus its intended actions; a reporting dashboard needs read and
+analytics. No endpoint exposes subscriber lists, individual reader activity,
+billing details or provider credentials.
+
+## Routes
+
+All paths below are relative to `/api/v1`. `{id}` is the stable publication ID,
+not its slug. Changes to an existing publication require `If-Match`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /me` | Caller ID, display name, editorial role and granted scopes |
+| `GET /publications` | Filtered, paginated publication summaries |
+| `POST /publications` | Create a draft |
+| `GET /publications/{id}` | Current Markdown, metadata and any separate pending revision |
+| `PATCH /publications/{id}` | Edit draft or in-review content |
+| `POST /publications/{id}/review` | Move a draft into review |
+| `POST /publications/{id}/revision` | Suggest changes with an optional review note |
+| `POST /publications/{id}/revision/approve` | Accept the saved proposal |
+| `POST /publications/{id}/revision/discard` | Discard it, keeping current content |
+| `POST /publications/{id}/schedule` | Set or confirm a future schedule |
+| `POST /publications/{id}/unschedule` | Return a scheduled post to draft |
+| `GET /publications/{id}/readiness` | Scheduling blockers and a Studio link |
+| `GET /publications/{id}/preview` | Sanitized rendered HTML |
+| `GET /publications/{id}/source.md` | Portable Markdown with metadata front matter |
+| `GET /publications/{id}/deliveries` | Destination status, attempts and completion times |
+| `GET /publications/{id}/analytics` | Persisted aggregate web/email counters |
+
+### Listings and metadata
+
+List filters are `status` (comma-separated `draft,in_review,scheduled,published`),
+`kind` (`article,post,video,podcast`), `series`, `author_id` (a person ID or `me`),
+`slug`, `q` (title/subtitle/tags) and `updated_since` (inclusive RFC 3339 timestamp).
+Use `limit` between 1 and 100 (default 50). Results are ordered by creation time,
+newest first, with ID as the tie-breaker. Follow the opaque relative `data.next`
+URL until it is empty. Listing pagination is not a snapshot; newly created posts
+can be found with a fresh listing.
+
+Summaries omit Markdown and proposed content. Fetch a post to obtain both its
+current `markdown` and `pending_revision.content`. Metadata includes title,
+subtitle, slug, format, series, access, tags, cover URL/alt text, authors,
+contributors, media, podcast GUID, destinations, email settings, publication and
+public-release times, status and timestamps. `permissions` describes role/state
+permissions; the token also needs the relevant scope. `links` provides API,
+Studio and Markdown-export URLs.
+
+The current implementation filters the editorial store in memory before slicing
+pages. Move filtering and pagination into database queries when the archive size
+makes full-list retrieval costly. `updated_since` is a convenience filter, not
+an audit log or deletion feed.
+
+### Create and edit
+
+Bodies must be JSON objects with `Content-Type: application/json`, at most 1 MiB.
+Unknown fields are rejected. Defaults are `article`, `deep-dives`, public access,
+draft status and **web-only** distribution. The caller is the author. A slug is
+generated from the title if omitted.
+
+PATCH fields are optional. Omission leaves a field unchanged; empty strings or
+arrays clear optional text/list fields. Only `media`, `publish_at`,
+`email_send_at` and `public_at` accept `null` to clear a value. Markdown is
+preserved verbatim and rendered on the server. The API does not accept status,
+HTML, author IDs, contributor assignments, statistics or creation timestamps.
+
+Supported series are `last-week-in-bitcoin`, `bitcoin-core`, `deep-dives`,
+`interviews`, `podcasts` and `friday-show`. Email stream names use the `insider.`
+prefix, for example `insider.deep-dives`. Email delivery requires at least one
+stream. Destinations must include `web`; additional supported destinations are
+`email`, `nostr`, `x`, `youtube` and `podcast_rss`, subject to format/access rules.
+
+Media metadata uses `url`, `mime_type`, `bytes` and `duration_seconds`. Podcast
+episodes require an enclosure URL, MIME type and positive byte length; uploaded
+videos require a video MIME type. Video posts may instead contain a YouTube
+embed. File upload remains available in Studio.
+
+All timestamps include a timezone, such as `2027-01-20T15:00:00-06:00` or
+`2027-01-20T21:00:00Z`. Responses normalize proposed times to UTC. Only the owning
+reporter or an editor can change publication, email or public-release times.
+
+### Version conflicts and retries
+
+GET, create and successful publication mutations return an `ETag` header, also
+available as the quoted `data.version`. Send that exact ETag in `If-Match` for
+every update or workflow transition. Missing versions return `428`; stale
+versions return `412`. Version and ownership checks happen inside the storage
+lock/transaction, so concurrent edits cannot both overwrite the same version.
+
+After a conflict, fetch the current post and reconcile changes. Do not blindly
+replace the ETag and retry. A timed-out write may already have succeeded; fetch
+the post before retrying. Creation has no idempotency-key support yet: choose a
+stable unique slug and look it up after an ambiguous response.
+
+### Review and publishing behavior
+
+A draft can be submitted for review with `POST …/review`. Suggestions use:
+
+```json
+{
+  "note": "Check the wording of the opening.",
+  "changes": {
+    "subtitle": "An updated summary",
+    "markdown": "Proposed article text."
+  }
+}
+```
+
+One pending revision is supported per post. It is a complete proposed snapshot,
+not an append-only history or inline comment thread. The optional note is visible
+in Studio. Proposed changes stay separate until approved; a second proposal or
+direct PATCH returns `409` while review is pending. Read or export either version
+using `?revision=current` (default) or `?revision=pending` on preview/source routes.
+
+Scheduled and published content must be changed through this revision workflow.
+Proposing changes leaves the existing publication and schedule intact: if its
+scheduled time arrives first, the **current approved text** can still publish.
+Unschedule it explicitly if publication must wait. Approving a scheduled
+revision returns it to `in_review`, requiring its owner or an editor to schedule
+it again. Approving a published correction updates the web content; it does not
+resend email or republish existing social deliveries. Published distribution
+settings are locked.
+
+Schedule with `{"publish_at":"…"}`, optionally `email_send_at`. Use `{}` to confirm
+times already saved on the draft. Publishing must be in the future; email cannot
+precede web publication. Pending revisions, paywall-policy checks and service
+closure can block scheduling. Nostr requires the exact final event to have been
+approved through Studio/Bunker; first save content and `publish_at`, approve it,
+then schedule with `{}`. The API never bypasses that approval.
+
+`GET …/readiness` reports blockers for the current saved version and caller.
+This is not a delivery guarantee: provider connectivity/configuration and later
+content changes can still affect delivery. Unscheduling keeps the proposed dates
+but removes the post from the publishing queue. No immediate-publish, deletion,
+campaign-send or delivery-retry endpoint is exposed in V1.
+
+### Analytics and delivery status
+
+Analytics return `web_views` plus email recipients, scheduled count,
+`provider_accepted`, delivered, bounced, complained, estimated unique/total opens,
+and campaign status. These are the existing persisted counters, not a live
+provider query. `retrieved_at` is the response time, not a promise that each
+counter was refreshed then. Open tracking is an estimate affected by image
+loading and privacy proxies; web views are not unique people.
+
+Delivery summaries expose destination, status, external reference, attempt count,
+availability/completion times and `has_error`. Raw errors and payloads are omitted
+because they can contain recipient data or secrets. X/YouTube engagement totals,
+revenue analytics and historical time series are not available here.
+
+## Example
+
+Set `INSIDER_TOKEN` from your token manager. These examples assume the companion
+bitcoin++ and Insider releases have been deployed.
+
+```sh
+INSIDER_API=https://beta.btcpp.dev/api/v1
+
+curl -sS -H "Authorization: Bearer $INSIDER_TOKEN" \
+  "$INSIDER_API/publications?status=draft,in_review,scheduled&author_id=me"
+
+curl -sS -i -X POST \
+  -H "Authorization: Bearer $INSIDER_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data '{"title":"Inside Bitcoin development","subtitle":"This week’s report","slug":"inside-bitcoin-development","markdown":"Draft text."}' \
+  "$INSIDER_API/publications"
+```
+
+Copy the returned ID and ETag (including its double quotes):
+
+```sh
+INSIDER_POST_ID=returned-publication-id
+INSIDER_ETAG='"returned-version"'
+
+curl -sS -i -X POST \
+  -H "Authorization: Bearer $INSIDER_TOKEN" \
+  -H "If-Match: $INSIDER_ETAG" \
+  "$INSIDER_API/publications/$INSIDER_POST_ID/review"
+```
+
+Each successful mutation returns a new ETag. Fetch the post before a subsequent
+write if you did not retain it. Preview, source, analytics and delivery GETs
+require the bearer token but no `If-Match`.
+
+## Responses and errors
+
+JSON responses use `{"data":…,"meta":{"request_id":"…"}}`. Errors use
+`{"error":{"code":"…","message":"…"},"meta":{"request_id":"…"}}`. The request ID
+also appears in `X-Request-ID`. Markdown exports return `text/markdown`. Responses
+are private and `no-store`.
+
+| Status | Meaning |
+| --- | --- |
+| 400 / 413 / 415 | Invalid JSON/filter, body too large, or wrong content type |
+| 401 / 403 | Missing/revoked token, missing scope, or insufficient role/ownership |
+| 404 / 405 | Missing resource/route or unsupported method (`Allow` header provided) |
+| 409 | State conflict, duplicate slug or a scheduling blocker |
+| 412 / 428 | Stale or missing version |
+| 422 | Invalid publication fields |
+| 429 | Token rate limit; wait at least `Retry-After` and use backoff |
+| 500 / 503 | Storage failure or identity service unavailable |
+
+There is no cross-origin browser CORS grant. Use server-side integrations or a
+same-origin client; keep bearer tokens out of article content, URLs and logs.
+
+## Next additions
+
+- Durable revision history and an audit trail with stable reviewer identities.
+- Signed webhooks for submitted, approved, scheduled, published and failed-delivery events.
+- Idempotency keys for draft creation and mutation receipts.
+- Media uploads and contributor assignment management through scoped endpoints.
+- Date-range analytics and publication-level comparisons, with documented freshness.
+- Assigned-contributor API access once its narrower editing/review workflow is exposed.

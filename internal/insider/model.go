@@ -93,6 +93,7 @@ type Publication struct {
 	Contributors                 []Author     `json:"-"`
 	PendingRevision              *Publication `json:"-"`
 	RevisionAuthor               string       `json:"-"`
+	ReviewNote                   string       `json:"ReviewNote,omitempty"`
 	Media                        *Media
 	PodcastGUID                  string
 	CreatedAt                    time.Time

@@ -203,7 +203,7 @@ func (server *Server) reviewRevision(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid review action", http.StatusBadRequest)
 		return
 	}
-	publication.PendingRevision, publication.RevisionAuthor = nil, ""
+	publication.PendingRevision, publication.RevisionAuthor, publication.ReviewNote = nil, "", ""
 	if err := server.store.SaveEditorial(r.Context(), publication, user, expected); err != nil {
 		server.editorialSaveError(w, err)
 		return

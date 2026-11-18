@@ -3,12 +3,13 @@ package insider
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"time"
 )
 
 var ErrEditorialForbidden = errors.New("you do not have permission to change this post")
 var ErrEditorialConflict = errors.New("this post changed; reload it before saving")
+var ErrEditorialSlugConflict = errors.New("that URL slug is already in use")
 
 // Recheck assignment and version under the same lock as the save so a stale
 // editor tab cannot restore a revoked assignment or overwrite a publication.
@@ -28,14 +29,14 @@ func checkEditorialSave(current, next *Publication, user *User, expected time.Ti
 	if !current.UpdatedAt.Equal(expected) {
 		return ErrEditorialConflict
 	}
-	if !reflect.DeepEqual(current.Authors, next.Authors) {
+	if !slices.Equal(current.Authors, next.Authors) {
 		return ErrEditorialForbidden
 	}
-	if !user.CanAssignContributors(current) && !reflect.DeepEqual(current.Contributors, next.Contributors) {
+	if !user.CanAssignContributors(current) && !slices.Equal(current.Contributors, next.Contributors) {
 		return ErrEditorialForbidden
 	}
 	if !user.CanSchedule(current) {
-		if !reflect.DeepEqual(current.PublishAt, next.PublishAt) || !reflect.DeepEqual(current.PublicAt, next.PublicAt) || !reflect.DeepEqual(current.EmailSendAt, next.EmailSendAt) {
+		if !equalOptionalTime(current.PublishAt, next.PublishAt) || !equalOptionalTime(current.PublicAt, next.PublicAt) || !equalOptionalTime(current.EmailSendAt, next.EmailSendAt) {
 			return ErrEditorialForbidden
 		}
 		if next.Status == StatusScheduled && current.Status != StatusScheduled || next.Status == StatusPublished && current.Status != StatusPublished {
@@ -57,6 +58,11 @@ func (s *MemoryStore) SaveEditorial(_ context.Context, publication *Publication,
 	}
 	if err := checkEditorialSave(current, publication, user, expected); err != nil {
 		return err
+	}
+	for id, other := range s.publications {
+		if id != publication.ID && other.Slug == publication.Slug {
+			return ErrEditorialSlugConflict
+		}
 	}
 	s.saveLocked(publication)
 	return nil

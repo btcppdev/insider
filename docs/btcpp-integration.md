@@ -25,7 +25,9 @@ Existing `insider-writer` assignments migrate to `insider-reporter`. Insider tem
 
 The private `GET /api/internal/insider/contributors` endpoint supplies contributor IDs and display names for the assignment picker, using the existing Insider service bearer token. Per-post assignments remain in Insider and require an active contributor role.
 
-Return these with the existing `roles` array from `GET /api/v1/me`. Do not add an OAuth scope just to represent a role: scopes describe what the OAuth client may read, while roles describe what the current person may do.
+Return these with the existing `roles` array from `GET /api/v1/me`. Do not add an OAuth scope just to represent a role: scopes describe which operations a client may perform, while roles describe what the current person may do.
+
+The [editorial API](editorial-api.md) adds operation scopes `insider:read`, `insider:write`, `insider:review`, `insider:schedule` and `insider:analytics`. Bitcoin++ personal tokens and OAuth grants must explicitly include the requested scope. Insider verifies each request through `GET /api/v1/me/insider?scope=…`, which returns the token owner's current ID, name, roles, verified scope and granted scopes without email data. This companion endpoint and the token/consent controls must ship before enabling clients against Insider's `/api/v1`. Browser sign-in continues to use its existing scopes.
 
 Insider requests the existing `identity:self:read` and `profile:self:read` scopes. The private profile response supplies stable identity and byline fields:
 

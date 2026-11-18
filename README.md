@@ -10,6 +10,7 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - server-rendered 15% previews (or an explicit editor cut) for protected articles, with no hidden full-body or media payload;
 - editor-configured public-release campaigns where $2.10 article unlocks and attributed $210 annual memberships count toward a transparent, permanent open-access target;
 - a role-gated editorial studio: reporters edit all posts and schedule their own, contributors edit assigned posts with approval for changes to scheduled or published content, and editors manage all posts;
+- a [scoped editorial API](docs/editorial-api.md) for reporter/editor drafts, proposed revisions, schedules, Markdown exports and aggregate analytics, with optimistic concurrency and an OpenAPI contract;
 - Bitcoin++ OAuth Authorization Code + PKCE sign-in, persistent Postgres sessions, and automatic profile bylines;
 - fixed-term membership and explicitly consented recurring Stripe checkout, billing status, and cancel-at-period-end management;
 - editor asset uploads with automatic Markdown insertion for images, video, audio, and documents;

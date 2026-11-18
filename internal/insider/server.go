@@ -273,7 +273,14 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /studio/articles/{id}/source.md", server.editorMarkdown)
 	mux.HandleFunc("POST /studio/assets/prepare", server.prepareAssetUpload)
 	mux.HandleFunc("PUT /studio/assets/local/{key...}", server.putLocalAsset)
-	return server.securityHeaders(mux)
+	api := server.editorialAPIRoutes()
+	return server.securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1" || strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
