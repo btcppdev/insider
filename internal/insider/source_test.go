@@ -50,7 +50,7 @@ func TestProtectedMarkdownSourceUsesTheSameEntitlementBoundary(t *testing.T) {
 
 	preview := httptest.NewRecorder()
 	server.Routes().ServeHTTP(preview, httptest.NewRequest(http.MethodGet, "/p/"+publication.Slug+"/source.md", nil))
-	if preview.Code != http.StatusOK || strings.Contains(preview.Body.String(), "private-tail-marker") || !strings.Contains(preview.Body.String(), "Continue reading on Bitcoin++ Insider") {
+	if preview.Code != http.StatusOK || strings.Contains(preview.Body.String(), "private-tail-marker") || !strings.Contains(preview.Body.String(), "Continue reading on bitcoin++ Insider") {
 		t.Fatalf("protected Markdown preview leaked or omitted its boundary: %d %s", preview.Code, preview.Body.String())
 	}
 	if preview.Header().Get("Cache-Control") != "private, no-store" || preview.Header().Get("Vary") != "Cookie" {

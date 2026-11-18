@@ -45,7 +45,7 @@ func TestClosureNoticeReplacesSignupAndPurchasePrompts(t *testing.T) {
 					t.Fatal(path, "missing closure time")
 				}
 				if state == "closed" {
-					for _, prompt := range []string{`action="/subscribe"`, `action="/account/membership/checkout"`, `class="paywall-purchase"`, "Become a member", "Become an Insider", "awaiting the shared Bitcoin++ commerce connection"} {
+					for _, prompt := range []string{`action="/subscribe"`, `action="/account/membership/checkout"`, `class="paywall-purchase"`, "Become a member", "Become an Insider", "awaiting the shared bitcoin++ commerce connection"} {
 						if strings.Contains(body, prompt) {
 							t.Fatal(path, "closed purchase prompt", prompt)
 						}

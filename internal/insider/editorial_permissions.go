@@ -1,6 +1,6 @@
 package insider
 
-// CanReport includes the old role while existing OAuth sessions and Bitcoin++
+// CanReport includes the old role while existing OAuth sessions and bitcoin++
 // assignments move to the reporter name.
 func (u *User) CanReport() bool {
 	return u != nil && (u.hasRole("insider-reporter") || u.hasRole("insider-writer") || u.CanEdit())
@@ -40,7 +40,7 @@ func (u *User) CanViewPublication(publication *Publication) bool {
 }
 
 func (u *User) CanSchedule(publication *Publication) bool {
-	return u != nil && publication != nil && (u.CanEdit() || (u.CanReport() && u.OwnsPublication(publication)))
+	return u != nil && publication != nil && publication.Kind != KindDigest && (u.CanEdit() || (u.CanReport() && u.OwnsPublication(publication)))
 }
 
 func (u *User) CanAssignContributors(publication *Publication) bool {

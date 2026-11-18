@@ -252,11 +252,11 @@ func (store *MemoryStore) GetOrCreateSubscriber(_ context.Context, email, person
 			return nil, ErrAccountDeleted
 		}
 		if personID != "" && subscriber.PersonID != "" && personID != subscriber.PersonID {
-			return nil, errors.New("email is already linked to another Bitcoin++ account")
+			return nil, errors.New("email is already linked to another bitcoin++ account")
 		}
 		if personID != "" && subscriber.PersonID == "" {
 			if existing := store.subscriberPeople[personID]; existing != "" && existing != id {
-				return nil, errors.New("Bitcoin++ account is already linked to another Insider subscriber")
+				return nil, errors.New("bitcoin++ account is already linked to another Insider subscriber")
 			}
 			subscriber.PersonID = personID
 			store.subscriberPeople[personID] = id
@@ -265,7 +265,7 @@ func (store *MemoryStore) GetOrCreateSubscriber(_ context.Context, email, person
 		return cloneSubscriber(subscriber), nil
 	}
 	if personID != "" && store.subscriberPeople[personID] != "" {
-		return nil, errors.New("Bitcoin++ account is already linked to another Insider subscriber")
+		return nil, errors.New("bitcoin++ account is already linked to another Insider subscriber")
 	}
 	now := time.Now().UTC()
 	subscriber := &Subscriber{ID: randomUUID(), Email: email, PersonID: personID, CreatedAt: now, UpdatedAt: now}

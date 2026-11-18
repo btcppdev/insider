@@ -155,7 +155,7 @@ func (server *Server) account(w http.ResponseWriter, r *http.Request) {
 	page.Billing, page.BillingError = server.loadAccountBilling(r.Context(), user.PersonID)
 	page.RecurringAvailable = server.recurringMembershipAvailable()
 	server.render(w, r, "account.tmpl", pageData{
-		Title: "Your account · Bitcoin++ Insider", Description: "Manage your Bitcoin++ Insider access and email delivery.",
+		Title: "Your account · bitcoin++ Insider", Description: "Manage your bitcoin++ Insider access and email delivery.",
 		BodyClass: "account-page", User: user, Account: page,
 	})
 }
@@ -184,7 +184,7 @@ func (server *Server) accountReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.render(w, r, "receipt.tmpl", pageData{
-		Title:       "Receipt " + receipt.ReceiptNumber + " · Bitcoin++ Insider",
-		Description: "Bitcoin++ Insider payment receipt.", BodyClass: "receipt-page", User: user, Receipt: receipt,
+		Title:       "Receipt " + receipt.ReceiptNumber + " · bitcoin++ Insider",
+		Description: "bitcoin++ Insider payment receipt.", BodyClass: "receipt-page", User: user, Receipt: receipt,
 	})
 }

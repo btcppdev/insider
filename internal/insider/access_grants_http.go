@@ -197,7 +197,7 @@ func accessGrantTypeLabel(grant *AccessGrant) string {
 	case AccessPolicySubstackImport:
 		return "Substack paid-through"
 	case AccessPolicyTicketBundle:
-		return "Bitcoin++ ticket benefit"
+		return "bitcoin++ ticket benefit"
 	case AccessPolicyContributor:
 		return "Contributor benefit"
 	default:

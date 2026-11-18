@@ -33,7 +33,7 @@ sockets. The DigitalOcean and NixOS firewalls expose only SSH, HTTP, and HTTPS.
    Set `EMAIL_DIRECTORY_TOKEN` to the 32+ character value configured as
    `EMAIL_DIRECTORY_INSIDER_TOKEN` on btcpp.dev. It is required for production
    startup and is included in the application secret allowlist.
-4. Register a confidential Bitcoin++ OAuth client with the exact callback
+4. Register a confidential bitcoin++ OAuth client with the exact callback
    `https://beta.btcpp.dev/auth/callback`.
 5. Configure the dedicated media Space as described below. Terraform manages
    its CORS, CDN, HTTPS certificate, and `media.insider.btcpp.dev` DNS record.

@@ -140,7 +140,7 @@ func (server *Server) cancelMembership(w http.ResponseWriter, r *http.Request) {
 		case "review":
 			page.State = "review"
 			page.Retry = false
-			page.Message = "This cancellation needs review. Please contact Bitcoin++ support; cancellation is not yet confirmed."
+			page.Message = "This cancellation needs review. Please contact bitcoin++ support; cancellation is not yet confirmed."
 		case "pending":
 			page.Message = "Your cancellation request is saved and is being confirmed. You can safely check again."
 		}
@@ -150,5 +150,5 @@ func (server *Server) cancelMembership(w http.ResponseWriter, r *http.Request) {
 		page.Message = "Your billing details changed. Return to your account and review them before cancelling."
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	server.render(w, r, "billing_result.tmpl", pageData{Title: "Membership renewal · Bitcoin++ Insider", User: user, BillingResult: page})
+	server.render(w, r, "billing_result.tmpl", pageData{Title: "Membership renewal · bitcoin++ Insider", User: user, BillingResult: page})
 }

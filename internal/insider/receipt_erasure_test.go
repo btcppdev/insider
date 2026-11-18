@@ -32,7 +32,7 @@ func testReceiptContactErasure(t *testing.T, store Store) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 	person := randomUUID()
-	original := Receipt{SourceReference: "receipt-erasure-" + person, OrderPublicID: "order-" + person, PersonID: person, BuyerEmail: person + "@example.com", ProductCode: monthlyMembershipProduct, Description: "Insider membership", Provider: "opennode", ProviderReference: "charge-" + person, MerchantName: "Bitcoin++", AmountCents: 2100, TaxCents: 100, SettledSats: 21000, Currency: "USD", QuotedAt: now.Add(-time.Minute), PaidAt: now}
+	original := Receipt{SourceReference: "receipt-erasure-" + person, OrderPublicID: "order-" + person, PersonID: person, BuyerEmail: person + "@example.com", ProductCode: monthlyMembershipProduct, Description: "Insider membership", Provider: "opennode", ProviderReference: "charge-" + person, MerchantName: "bitcoin++", AmountCents: 2100, TaxCents: 100, SettledSats: 21000, Currency: "USD", QuotedAt: now.Add(-time.Minute), PaidAt: now}
 	receipt := original
 	if created, err := store.SaveReceipt(ctx, &receipt); err != nil || !created {
 		t.Fatalf("initial receipt: %v %v", created, err)

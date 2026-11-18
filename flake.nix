@@ -1,5 +1,5 @@
 {
-  description = "Bitcoin++ Insider publishing platform";
+  description = "bitcoin++ Insider publishing platform";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";

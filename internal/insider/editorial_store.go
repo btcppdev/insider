@@ -14,6 +14,9 @@ var ErrEditorialSlugConflict = errors.New("that URL slug is already in use")
 // Recheck assignment and version under the same lock as the save so a stale
 // editor tab cannot restore a revoked assignment or overwrite a publication.
 func checkEditorialSave(current, next *Publication, user *User, expected time.Time) error {
+	if next.Kind == KindDigest || (current != nil && current.Kind == KindDigest) {
+		return ErrEditorialForbidden
+	}
 	if user == nil || !user.CanWrite() {
 		return ErrEditorialForbidden
 	}

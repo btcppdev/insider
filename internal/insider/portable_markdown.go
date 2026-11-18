@@ -74,7 +74,7 @@ func publicationDocument(p *Publication, canonicalURL string, editorial, preview
 }
 
 func documentCanonicalURL(p *Publication, baseURL string) string {
-	if p == nil || p.Status != StatusPublished || p.Slug == "" {
+	if p == nil || p.Status != StatusPublished || p.Slug == "" || p.Kind == KindDigest {
 		return ""
 	}
 	return strings.TrimRight(baseURL, "/") + "/p/" + url.PathEscape(p.Slug)

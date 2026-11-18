@@ -84,7 +84,7 @@ func (server *Server) apiView(publication *Publication, user *User, detail bool)
 		HasPendingRevision:           publication.PendingRevision != nil,
 		Permissions: map[string]bool{
 			"edit_draft": user.CanReport() && (publication.Status == StatusDraft || publication.Status == StatusReview) && publication.PendingRevision == nil,
-			"review":     user.CanReport(),
+			"review":     user.CanReport() && publication.Kind != KindDigest,
 			"schedule":   user.CanSchedule(publication) && publication.Status != StatusPublished && publication.PendingRevision == nil,
 			"analytics":  user.CanReport(),
 		},
@@ -154,7 +154,7 @@ func (server *Server) apiListPublications(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
-	if kind := ContentKind(query.Get("kind")); kind != "" && kind != KindArticle && kind != KindPost && kind != KindPodcast && kind != KindVideo {
+	if kind := ContentKind(query.Get("kind")); kind != "" && kind != KindArticle && kind != KindPost && kind != KindPodcast && kind != KindVideo && kind != KindDigest {
 		apiError(w, 400, "invalid_filter", "Unknown content kind.")
 		return
 	}

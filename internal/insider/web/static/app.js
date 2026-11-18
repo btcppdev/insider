@@ -1,3 +1,20 @@
+// The native details menu also works before JavaScript loads.
+document.querySelectorAll('.mobile-menu').forEach(menu => {
+  const trigger = menu.querySelector('summary');
+  document.addEventListener('click', event => {
+    if (menu.open && !menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      trigger.focus();
+    }
+  });
+  menu.addEventListener('focusout', event => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
+});
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-share]");
   if (!button) return;
@@ -559,7 +576,7 @@ function setupTipWidget(widget) {
       }
       if (settled === "expired") throw new Error("That invoice expired before it settled. Create a new one to try again.");
       if (settled === "failed") throw new Error("The payment did not settle. Your wallet can confirm whether funds moved.");
-      setTipStatus(status, "Settlement is still pending. This page will only mark the tip paid after Bitcoin++ confirms it.");
+      setTipStatus(status, "Settlement is still pending. This page will only mark the tip paid after bitcoin++ confirms it.");
     } catch (error) {
       const message = error?.message || "The Lightning payment could not be completed.";
       const rejected = /reject|denied|cancel/i.test(message);

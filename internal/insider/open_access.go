@@ -154,7 +154,7 @@ func (event OpenAccessContributionEvent) Validate() error {
 		return errors.New("open access event requires a publication and source reference")
 	}
 	if strings.TrimSpace(event.PersonID) == "" {
-		return errors.New("open access event requires a Bitcoin++ person ID")
+		return errors.New("open access event requires a bitcoin++ person ID")
 	}
 	if event.Kind != OpenAccessSettled && event.Kind != OpenAccessReversed {
 		return errors.New("open access event kind is invalid")
@@ -173,7 +173,7 @@ func (event OpenAccessContributionEvent) Validate() error {
 	}
 	if event.PublicCredit != nil {
 		if event.Kind != OpenAccessSettled || strings.TrimSpace(event.PublicCredit.PersonID) == "" || event.PublicCredit.PersonID != event.PersonID || strings.TrimSpace(event.PublicCredit.Name) == "" {
-			return errors.New("public credit must be a confirmed snapshot of the contributing Bitcoin++ person")
+			return errors.New("public credit must be a confirmed snapshot of the contributing bitcoin++ person")
 		}
 	}
 	if event.Kind == OpenAccessSettled && event.Source == OpenAccessAnnualMembership {

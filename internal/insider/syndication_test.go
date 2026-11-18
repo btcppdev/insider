@@ -230,7 +230,7 @@ func TestArticleFeedIncludesPublicBodyAndProtectedPreview(t *testing.T) {
 	if strings.Contains(markup, "private-finish-marker") || strings.Contains(markup, member.Media.URL) {
 		t.Fatalf("protected content leaked into feed: %s", markup)
 	}
-	for _, expected := range []string{"https://insider.btcpp.dev/p/member-report", "Continue reading on Bitcoin++ Insider", "<![CDATA[Nifty]]>", `<atom:link href="https://insider.btcpp.dev/feed" rel="self" type="application/rss+xml"></atom:link>`, `<itunes:block><![CDATA[Yes]]></itunes:block>`} {
+	for _, expected := range []string{"https://insider.btcpp.dev/p/member-report", "Continue reading on bitcoin++ Insider", "<![CDATA[Nifty]]>", `<atom:link href="https://insider.btcpp.dev/feed" rel="self" type="application/rss+xml"></atom:link>`, `<itunes:block><![CDATA[Yes]]></itunes:block>`} {
 		if !strings.Contains(markup, expected) {
 			t.Errorf("feed is missing %q: %s", expected, markup)
 		}

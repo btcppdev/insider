@@ -26,7 +26,7 @@ func (server *Server) sendEmailTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(user.Email) == "" {
-		http.Error(w, "Your Bitcoin++ account needs a verified primary email.", http.StatusUnprocessableEntity)
+		http.Error(w, "Your bitcoin++ account needs a verified primary email.", http.StatusUnprocessableEntity)
 		return
 	}
 	publication = publicationForEditing(publication)

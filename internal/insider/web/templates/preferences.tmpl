@@ -11,13 +11,14 @@
   {{else}}
     {{if .PreferencePage.Notice}}<p class="subscriber-notice" role="status">{{.PreferencePage.Notice}}</p>{{end}}
     <div class="subscriber-heading">
-      <p>Control exactly which Bitcoin++ Insider publications reach <b>{{.PreferencePage.Email}}</b>. Unchecked streams stay off.</p>
+      <p>Control exactly which bitcoin++ Insider publications reach <b>{{.PreferencePage.Email}}</b>. Unchecked streams stay off.</p>
       <div><strong>{{.PreferencePage.ActiveCount}}</strong><span>active streams</span></div>
     </div>
     <form class="preference-form" method="post" action="/preferences/{{.PreferencePage.Token}}">
       <input type="hidden" name="snapshot" value="{{.PreferencePage.Snapshot}}">
       <fieldset class="stream-choices">
         <legend>Publications</legend>
+        <p class="preference-delivery-help">“Each new post” sends a separate email for every post. “Weekly digest” collects that stream’s new posts into one weekly roundup.</p>
         <div class="preference-selection" data-stream-selection hidden>
           <button type="button" data-select-streams="all">Select all</button>
           <button type="button" data-select-streams="none">Clear selection</button>
@@ -30,7 +31,7 @@
             <span><b>{{.Definition.Name}}</b><small>{{.Definition.Description}}</small></span>
             <em data-stream-selection-label>{{if eq .Preference.Status "subscribed"}}Selected{{else}}Not selected{{end}}</em>
           </label>
-          {{if .Definition.AllowDigest}}<div class="delivery-choice"><span>Delivery</span><label><input type="radio" name="delivery.{{.Definition.ID}}" value="as_published" {{if ne .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> As published</label><label><input type="radio" name="delivery.{{.Definition.ID}}" value="weekly_digest" {{if eq .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> Weekly digest</label></div>{{else}}<div class="delivery-choice delivery-choice--fixed"><span>Schedule</span><b>As published</b></div>{{end}}
+          {{if .Definition.AllowDigest}}<div class="delivery-choice"><span>Delivery</span><label><input type="radio" name="delivery.{{.Definition.ID}}" value="as_published" {{if ne .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> Each new post</label><label><input type="radio" name="delivery.{{.Definition.ID}}" value="weekly_digest" {{if eq .Preference.DeliveryMode "weekly_digest"}}checked{{end}}> Weekly digest</label></div>{{else}}<div class="delivery-choice delivery-choice--fixed"><span>Delivery</span><b>Each new post</b></div>{{end}}
         </article>
         {{end}}
       </fieldset>

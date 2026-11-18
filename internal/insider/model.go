@@ -16,6 +16,8 @@ const (
 	KindPost    ContentKind = "post"
 	KindPodcast ContentKind = "podcast"
 	KindVideo   ContentKind = "video"
+	// KindDigest is a generated email campaign, never a public archive entry.
+	KindDigest ContentKind = "digest"
 )
 
 type PublicationStatus string
@@ -54,7 +56,7 @@ type Author struct {
 	ProfileURL string
 }
 
-// PublicAccessCredit is the public Bitcoin++ identity attached to a
+// PublicAccessCredit is the public bitcoin++ identity attached to a
 // reader-funded release. Payment and settlement evidence live in shared
 // commerce; this is the deliberately public, presentation-safe snapshot.
 type PublicAccessCredit struct {
@@ -106,7 +108,8 @@ type Publication struct {
 	EmailSubject                 string
 	EmailPreview                 string
 	EmailSendAt                  *time.Time
-	PermanentPaywallAcknowledged bool `json:"-"`
+	DigestLinks                  map[string]string `json:"-"`
+	PermanentPaywallAcknowledged bool              `json:"-"`
 }
 
 func (p *Publication) Validate() error {
@@ -119,15 +122,23 @@ func (p *Publication) Validate() error {
 	if strings.TrimSpace(p.Slug) == "" {
 		return errors.New("slug is required")
 	}
-	if p.Kind != KindArticle && p.Kind != KindPost && p.Kind != KindPodcast && p.Kind != KindVideo {
+	if p.Kind != KindArticle && p.Kind != KindPost && p.Kind != KindPodcast && p.Kind != KindVideo && p.Kind != KindDigest {
 		return fmt.Errorf("unsupported content kind %q", p.Kind)
+	}
+	if p.Kind == KindDigest {
+		if p.Status != StatusPublished || p.Access != AccessPublic || len(p.Destinations) != 1 || p.Destinations[0] != DestinationEmail || len(p.EmailStreams) != 1 {
+			return errors.New("weekly digests must be finalized email-only campaigns")
+		}
+		if err := validateRecipientSelection(p.EmailStreams, DeliveryWeeklyDigest); err != nil {
+			return err
+		}
 	}
 	if p.Access != AccessPublic && p.Access != AccessSubscribers && p.Access != AccessMembers {
 		return fmt.Errorf("unsupported access level %q", p.Access)
 	}
 	if p.PublicAccessCredit != nil {
 		if strings.TrimSpace(p.PublicAccessCredit.PersonID) == "" {
-			return errors.New("public access credit requires a Bitcoin++ person ID")
+			return errors.New("public access credit requires a bitcoin++ person ID")
 		}
 		if strings.TrimSpace(p.PublicAccessCredit.Name) == "" {
 			return errors.New("public access credit requires a display name")
@@ -135,7 +146,7 @@ func (p *Publication) Validate() error {
 	}
 	for _, credit := range p.PublicAccessCredits {
 		if strings.TrimSpace(credit.PersonID) == "" {
-			return errors.New("public access credits require Bitcoin++ person IDs")
+			return errors.New("public access credits require bitcoin++ person IDs")
 		}
 		if strings.TrimSpace(credit.Name) == "" {
 			return errors.New("public access credits require display names")
@@ -155,7 +166,7 @@ func (p *Publication) Validate() error {
 		return fmt.Errorf("unsupported publication series %q", p.Series)
 	}
 	if len(p.Authors) == 0 || strings.TrimSpace(p.Authors[0].PersonID) == "" {
-		return errors.New("at least one Bitcoin++ author is required")
+		return errors.New("at least one bitcoin++ author is required")
 	}
 	if p.Kind == KindPodcast {
 		if p.Media == nil || p.Media.URL == "" || p.Media.MIMEType == "" || p.Media.Bytes <= 0 {
@@ -314,7 +325,7 @@ func (p *Publication) AccessExplanation(now time.Time) string {
 		return "Early access now; this publication enters the open archive on " + p.PublicAt.Format("Jan 2, 2006") + "."
 	}
 	if p.Access == AccessSubscribers {
-		return "Free for email readers who choose to receive Bitcoin++ Insider."
+		return "Free for email readers who choose to receive bitcoin++ Insider."
 	}
 	return "Member-funded reporting supports the original research and editorial work behind this publication."
 }

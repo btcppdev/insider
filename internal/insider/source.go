@@ -47,7 +47,7 @@ func (server *Server) articleMarkdown(w http.ResponseWriter, r *http.Request) {
 	if !canRead {
 		source = MemberPreviewText(publication.Markdown, MemberPreviewPercent)
 		if source != "" {
-			source += "\n\n[Continue reading on Bitcoin++ Insider](" + strings.TrimRight(server.config.BaseURL, "/") + "/p/" + url.PathEscape(publication.Slug) + ")"
+			source += "\n\n[Continue reading on bitcoin++ Insider](" + strings.TrimRight(server.config.BaseURL, "/") + "/p/" + url.PathEscape(publication.Slug) + ")"
 		}
 	}
 	document := clonePublication(publication)

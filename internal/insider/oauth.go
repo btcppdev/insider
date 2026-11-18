@@ -52,7 +52,7 @@ func NewSessionManager(secure bool) *SessionManager {
 
 func (manager *SessionManager) StartOAuth(w http.ResponseWriter, r *http.Request, config OAuthConfig) error {
 	if config.ClientID == "" {
-		return errors.New("Bitcoin++ OAuth client is not configured")
+		return errors.New("bitcoin++ OAuth client is not configured")
 	}
 	state, verifier, attemptID := secureRandom(32), secureRandom(48), secureRandom(32)
 	attempt := oauthAttempt{State: state, Verifier: verifier, ReturnTo: safeReturnTo(r.URL.Query().Get("return_to")), ExpiresAt: manager.now().Add(10 * time.Minute)}
@@ -163,11 +163,11 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("load Bitcoin++ profile: %w", err)
+		return nil, fmt.Errorf("load bitcoin++ profile: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("load Bitcoin++ profile: %s", response.Status)
+		return nil, fmt.Errorf("load bitcoin++ profile: %s", response.Status)
 	}
 	var payload struct {
 		Data struct {
@@ -185,7 +185,7 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("decode Bitcoin++ profile: %w", err)
+		return nil, fmt.Errorf("decode bitcoin++ profile: %w", err)
 	}
 	photo := resolveRemoteURL(baseURL, payload.Data.Photo)
 	profileURL := resolveRemoteURL(baseURL, payload.Data.ProfileURL)

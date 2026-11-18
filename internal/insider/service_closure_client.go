@@ -17,7 +17,7 @@ type ClosureClient struct {
 	HTTPClient *http.Client
 }
 
-var ErrServiceClosure = errors.New("Bitcoin++ returned invalid or unavailable service closure status")
+var ErrServiceClosure = errors.New("bitcoin++ returned invalid or unavailable service closure status")
 
 type ServiceClosure struct {
 	Service  string     `json:"service"`
@@ -25,7 +25,7 @@ type ServiceClosure struct {
 	ClosesAt *time.Time `json:"closesAt"`
 }
 
-// ServiceClosure reads public timing from the configured Bitcoin++ origin. It
+// ServiceClosure reads public timing from the configured bitcoin++ origin. It
 // needs no account token or client secret. Callers must retain a learned cutoff
 // across failed fetches; a failed request never means the service has reopened.
 func (c *ClosureClient) ServiceClosure(ctx context.Context, service string, now time.Time) (*ServiceClosure, error) {

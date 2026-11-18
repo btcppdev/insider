@@ -54,7 +54,7 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 		content = MemberPreviewText(publication.Markdown, MemberPreviewPercent)
 		tags = append(tags, []string{"access", string(effectiveAccess)})
 		if canonicalURL != "" {
-			content += "\n\nRead the full story on Bitcoin++ Insider: " + canonicalURL
+			content += "\n\nRead the full story on bitcoin++ Insider: " + canonicalURL
 		}
 	}
 	return NostrEvent{Kind: 30023, CreatedAt: publication.UpdatedAt.Unix(), Content: content, Tags: tags}
@@ -227,13 +227,13 @@ func (publisher *Publisher) campaignPayload(publication *Publication, delivery *
 		bodyMarkdown = MemberPreviewText(publication.Markdown, MemberPreviewPercent) +
 			"\n\n[Continue reading as an Insider member](" + canonicalURL + ")"
 	} else if !strings.Contains(bodyMarkdown, canonicalURL) {
-		bodyMarkdown += "\n\n[Read on Bitcoin++ Insider](" + canonicalURL + ")"
+		bodyMarkdown += "\n\n[Read on bitcoin++ Insider](" + canonicalURL + ")"
 	}
 	payload := campaignRequest{
 		PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey,
 		Series: string(publication.Series), Access: string(publication.Access), Subject: subject,
 		PreviewText: preview, BodyMarkdown: bodyMarkdown, CanonicalURL: canonicalURL,
-		Streams: append([]string(nil), publication.EmailStreams...), DeliveryMode: "as_published",
+		Streams: append([]string(nil), audience.Streams...), DeliveryMode: string(audience.DeliveryMode),
 		SendAt: delivery.AvailableAt.UTC(), AudienceFrozenAt: audience.FrozenAt.UTC(), SuppressedCount: audience.Suppressed,
 	}
 	articleLinkExpiry := audience.FrozenAt.Add(14 * 24 * time.Hour)
@@ -258,8 +258,15 @@ func (publisher *Publisher) campaignPayload(publication *Publication, delivery *
 		if from != nil {
 			for _, recipient := range payload.Recipients {
 				body := strings.ReplaceAll(payload.BodyMarkdown, payload.CanonicalURL, recipient.ArticleURL)
+				if publication.Kind == KindDigest {
+					for canonical, id := range publication.DigestLinks {
+						token := signedSubscriberLink(secret, subscriberLinkArticle, recipient.SubscriberID, id, articleLinkExpiry)
+						link := strings.TrimRight(publisher.BaseURL, "/") + "/auth/subscriber?token=" + url.QueryEscape(token)
+						body = strings.ReplaceAll(body, "]("+canonical+")", "]("+link+")")
+					}
+				}
 				text := payload.Subject + "\n\n" + body + "\n\nManage your subscription: " + recipient.PreferencesURL
-				rendered := "<!doctype html><html><body><div style=\"display:none;max-height:0;overflow:hidden\">" + html.EscapeString(payload.PreviewText) + "</div><h1>" + html.EscapeString(payload.Subject) + "</h1>" + string(RenderMarkdown(body)) + "<p><a href=\"" + html.EscapeString(recipient.ArticleURL) + "\">Read on Bitcoin++ Insider</a></p><p>You received this from Bitcoin++ Insider. <a href=\"" + html.EscapeString(recipient.PreferencesURL) + "\">Manage subscription</a>.</p><img alt=\"\" width=\"1\" height=\"1\" src=\"" + html.EscapeString(recipient.OpenTrackingURL) + "\"></body></html>"
+				rendered := "<!doctype html><html><body><div style=\"display:none;max-height:0;overflow:hidden\">" + html.EscapeString(payload.PreviewText) + "</div><h1>" + html.EscapeString(payload.Subject) + "</h1>" + string(RenderMarkdown(body)) + "<p><a href=\"" + html.EscapeString(recipient.ArticleURL) + "\">Read on bitcoin++ Insider</a></p><p>You received this from bitcoin++ Insider. <a href=\"" + html.EscapeString(recipient.PreferencesURL) + "\">Manage subscription</a>.</p><img alt=\"\" width=\"1\" height=\"1\" src=\"" + html.EscapeString(recipient.OpenTrackingURL) + "\"></body></html>"
 				payload.Jobs = append(payload.Jobs, directMailerJob{JobKey: campaignJobKey(delivery.ID, recipient.SubscriberID), To: recipient.Email, From: from.Address, FromName: from.Name, Domain: publisher.Mailer.Domain, Subject: payload.Subject, Text: text, HTML: rendered, SendAt: payload.SendAt.Unix(), UnsubscribeURL: recipient.UnsubscribeURL})
 			}
 		}
@@ -305,6 +312,9 @@ func (publisher *Publisher) deliverWebhook(ctx context.Context, publication *Pub
 }
 
 func (publisher *Publisher) canonicalURL(publication *Publication) string {
+	if publication.Kind == KindDigest {
+		return strings.TrimRight(publisher.BaseURL, "/") + "/"
+	}
 	return strings.TrimRight(publisher.BaseURL, "/") + "/p/" + publication.Slug
 }
 
@@ -378,13 +388,13 @@ func RenderEmail(publication *Publication, recommendations []*Publication, baseU
 	const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Publication.Title}}</title></head>
 <body style="margin:0;background:#f3f0e8;color:#171711;font-family:Arial,sans-serif"><div style="display:none;max-height:0;overflow:hidden">{{.Publication.Dek}}</div>
 <table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="640" style="width:100%;max-width:640px;background:#fff"><tr><td style="padding:24px 36px;border-top:8px solid #f2a900">
-<p style="font:800 18px/1 monospace;letter-spacing:.12em">BITCOIN++ <span style="color:#b66e00">INSIDER</span></p>
+<p style="font:800 18px/1 monospace;letter-spacing:.12em">bitcoin++ <span style="color:#b66e00">INSIDER</span></p>
 <h1 style="font:800 42px/1.05 Georgia,serif;margin:48px 0 12px">{{.Publication.Title}}</h1><p style="font-size:19px;line-height:1.5;color:#5b594f">{{.Publication.Dek}}</p>
 <p style="font-size:13px;text-transform:uppercase;letter-spacing:.08em">By {{range $i, $a := .Publication.Authors}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</p>
 <div style="font:17px/1.7 Georgia,serif">{{.Body}}</div>
 {{if .Recommendations}}<hr style="border:0;border-top:1px solid #ddd8ca;margin:40px 0"><h2 style="font:700 24px Georgia,serif">Keep reading</h2>{{range .Recommendations}}<p><a style="color:#171711;font-weight:bold" href="{{$.BaseURL}}/p/{{.Slug}}">{{.Title}}</a><br><span style="color:#6d695e">{{.Dek}}</span></p>{{end}}{{end}}
 <p style="margin-top:48px"><a href="{{.CanonicalURL}}" style="background:#171711;color:#fff;text-decoration:none;padding:12px 18px;display:inline-block">Read &amp; share on Insider →</a></p>
-<p style="font-size:11px;color:#77746a;margin-top:48px">You received this from Bitcoin++ Insider. <a href="{{.UnsubscribeURL}}">Manage subscription</a>.</p>
+<p style="font-size:11px;color:#77746a;margin-top:48px">You received this from bitcoin++ Insider. <a href="{{.UnsubscribeURL}}">Manage subscription</a>.</p>
 {{if .OpenToken}}<img alt="" width="1" height="1" src="{{.BaseURL}}/o/{{.OpenToken}}.gif" style="display:block;border:0">{{end}}</td></tr></table></td></tr></table></body></html>`
 	tmpl, err := template.New("email").Parse(document)
 	if err != nil {
@@ -523,7 +533,7 @@ func ArticleFeed(publications []*Publication, baseURL string) ([]byte, time.Time
 			Description:      rssCDATA{Value: `bitcoin++ is an international bitcoin dev conference series. "Insider Edition" is our newsroom covering what's happening in and across the bitcoin++ universe and beyond.`},
 			Link:             baseURL,
 			Image:            rssChannelImage{URL: baseURL + "/static/podcast-artwork.svg", Title: "bitcoin++'s Insider Edition", Link: baseURL},
-			Generator:        "Bitcoin++ Insider",
+			Generator:        "bitcoin++ Insider",
 			Self:             rssAtomLink{Href: baseURL + "/feed", Rel: "self", Type: "application/rss+xml"},
 			Copyright:        rssCDATA{Value: "btcplusplus LLC"},
 			Language:         rssCDATA{Value: "en"},
@@ -545,7 +555,7 @@ func ArticleFeed(publications []*Publication, baseURL string) ([]byte, time.Time
 		body := string(RenderMarkdown(publication.Markdown))
 		if publication.EffectiveAccess(time.Now().UTC()) != AccessPublic {
 			body = string(RenderMemberPreview(publication.Markdown, MemberPreviewPercent))
-			body += `<p><a href="` + template.HTMLEscapeString(link) + `">Continue reading on Bitcoin++ Insider →</a></p>`
+			body += `<p><a href="` + template.HTMLEscapeString(link) + `">Continue reading on bitcoin++ Insider →</a></p>`
 		}
 		item := articleItem{
 			Title: rssCDATA{Value: publication.Title}, Description: rssCDATA{Value: publication.Dek}, Link: link,
@@ -601,7 +611,7 @@ func coverMIMEType(value string) string {
 }
 
 func PodcastFeed(publications []*Publication, baseURL, artworkURL string) ([]byte, error) {
-	feed := podcastRSS{Version: "2.0", ITunes: "http://www.itunes.com/dtds/podcast-1.0.dtd", Content: "http://purl.org/rss/1.0/modules/content/", Channel: podcastChannel{Title: "Bitcoin++ Insider", Link: baseURL, Description: "Reporting and conversations from the Bitcoin developer ecosystem.", Language: "en-us", Explicit: "false", Image: podcastImage{Href: artworkURL}}}
+	feed := podcastRSS{Version: "2.0", ITunes: "http://www.itunes.com/dtds/podcast-1.0.dtd", Content: "http://purl.org/rss/1.0/modules/content/", Channel: podcastChannel{Title: "bitcoin++ Insider", Link: baseURL, Description: "Reporting and conversations from the Bitcoin developer ecosystem.", Language: "en-us", Explicit: "false", Image: podcastImage{Href: artworkURL}}}
 	for _, publication := range publications {
 		if publication.Kind != KindPodcast || publication.Status != StatusPublished || publication.EffectiveAccess(time.Now().UTC()) != AccessPublic || publication.Media == nil {
 			continue

@@ -81,6 +81,11 @@ type Server struct {
 }
 
 type pageData struct {
+	StoryBoard          *storyBoardPage
+	Story               *StoryCard
+	Studio              *studioPage
+	Calendar            *publicationCalendar
+	DigestSchedules     []digestScheduleView
 	YouTubeConnection   *YouTubeConnection
 	YouTubeConfigured   bool
 	YouTubeChannelID    string
@@ -245,6 +250,21 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /preferences/{token}", server.subscriberPreferences)
 	mux.HandleFunc("POST /preferences/{token}", server.updateSubscriberPreferences)
 	mux.HandleFunc("GET /studio", server.studio)
+	mux.HandleFunc("GET /studio/calendar", server.calendar)
+	mux.HandleFunc("GET /studio/calendar/publications/{id}", server.calendarPublication)
+	mux.HandleFunc("POST /studio/calendar/publications/{id}", server.saveCalendarPublication)
+	mux.HandleFunc("GET /studio/calendar/digests/{stream}", server.calendarDigest)
+	mux.HandleFunc("POST /studio/calendar/digests/{stream}", server.saveCalendarDigest)
+	mux.HandleFunc("GET /studio/board", server.storyBoard)
+	mux.HandleFunc("GET /studio/board/new", server.storyDetails)
+	mux.HandleFunc("GET /studio/board/{id}", server.storyDetails)
+	mux.HandleFunc("POST /studio/board", server.saveStoryForm)
+	mux.HandleFunc("POST /studio/board/{id}", server.saveStoryForm)
+	mux.HandleFunc("POST /studio/board/{id}/draft", server.createStoryDraftForm)
+	mux.HandleFunc("POST /studio/board/{id}/move", server.moveStoryForm)
+	mux.HandleFunc("GET /studio/digests", server.digestSettings)
+	mux.HandleFunc("POST /studio/digests", server.saveDigestSettings)
+	mux.HandleFunc("POST /studio/digests/{id}/cancel", server.cancelDigest)
 	mux.HandleFunc("GET /studio/youtube", server.youtubeSettings)
 	mux.HandleFunc("POST /studio/youtube/connect", server.connectYouTube)
 	mux.HandleFunc("POST /studio/youtube/disconnect", server.disconnectYouTube)
@@ -320,6 +340,9 @@ func (server *Server) publishDue(ctx context.Context) {
 		if publication.Status == StatusPublished {
 			server.logger.Printf("publication %s is live with a durable delivery outbox", publication.ID)
 		}
+	}
+	if err := server.store.GenerateWeeklyDigests(ctx, time.Now().UTC(), server.config.BaseURL); err != nil {
+		server.logger.Printf("generate weekly digests: %v", err)
 	}
 	configured := server.publisher.ConfiguredDestinations()
 	if server.youtube != nil && server.youtube.Config.Enabled() {
@@ -770,12 +793,12 @@ func (server *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
-	// Bitcoin++ supplies identity and a verified primary email. Insider owns
+	// bitcoin++ supplies identity and a verified primary email. Insider owns
 	// newsletter consent, so linking the local subscriber record never changes
 	// a stream from never_selected/unsubscribed to subscribed.
 	if user.Email != "" {
 		if subscriber, subscriberErr := server.store.GetOrCreateSubscriber(r.Context(), user.Email, user.PersonID); subscriberErr != nil {
-			server.logger.Printf("link Bitcoin++ identity to Insider subscriber: %v", subscriberErr)
+			server.logger.Printf("link bitcoin++ identity to Insider subscriber: %v", subscriberErr)
 		} else {
 			user.Subscriber = subscriber.Active(time.Now().UTC())
 		}
@@ -821,26 +844,6 @@ func (server *Server) demoSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/?notice="+url.QueryEscape("Check your inbox to confirm your Insider subscription."), http.StatusSeeOther)
-}
-
-func (server *Server) studio(w http.ResponseWriter, r *http.Request) {
-	user := server.requireWriter(w, r)
-	if user == nil {
-		return
-	}
-	items, err := server.store.List(r.Context(), true)
-	if err != nil {
-		server.internalError(w, err)
-		return
-	}
-	visible := make([]*Publication, 0, len(items))
-	for _, publication := range items {
-		if user.CanViewPublication(publication) {
-			visible = append(visible, publication)
-		}
-	}
-	items = visible
-	server.render(w, r, "studio.tmpl", pageData{Title: "Studio", Publications: items, User: user, Notice: r.URL.Query().Get("notice")})
 }
 
 func (server *Server) newPublication(w http.ResponseWriter, r *http.Request) {
@@ -935,6 +938,10 @@ func (server *Server) editPublication(w http.ResponseWriter, r *http.Request) {
 	publication, err := server.store.GetByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if publication.Kind == KindDigest {
+		server.renderDigest(w, r, publication, user)
 		return
 	}
 	deliveries, _ := server.store.Deliveries(r.Context(), publication.ID)
@@ -1442,7 +1449,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			data.BodyClass = "article-page"
 		case "search.tmpl":
 			data.BodyClass = "search-page-body"
-		case "studio.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl", "youtube.tmpl":
+		case "studio.tmpl", "calendar.tmpl", "editor.tmpl", "earnings.tmpl", "access_grants.tmpl", "youtube.tmpl", "digests.tmpl", "digest.tmpl", "board.tmpl", "story.tmpl":
 			data.BodyClass = "studio-page"
 		}
 	}
@@ -1465,6 +1472,13 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
 	funcs := template.FuncMap{
+		"storyDeadline": storyDeadline,
+		"storySchedule": func(at *time.Time) string {
+			if at == nil {
+				return ""
+			}
+			return at.In(server.location).Format("Jan 2 · 3:04 PM MST")
+		},
 		"safeHTML": func(value string) template.HTML { return template.HTML(value) },
 		"date": func(value *time.Time) string {
 			if value == nil {
@@ -1558,7 +1572,13 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 func (server *Server) requireWriter(w http.ResponseWriter, r *http.Request) *User {
 	user, _ := server.sessions.Current(r)
 	if user == nil {
-		http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
+		destination := "/auth/login"
+		if r.Method == http.MethodGet {
+			if returnTo := safeReturnTo(r.URL.RequestURI()); returnTo != "" {
+				destination += "?return_to=" + url.QueryEscape(returnTo)
+			}
+		}
+		http.Redirect(w, r, destination, http.StatusSeeOther)
 		return nil
 	}
 	if !user.CanWrite() {

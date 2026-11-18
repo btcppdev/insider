@@ -105,9 +105,9 @@ func allowedBitcoinPlusPlusContextURL(raw string, base *url.URL) (*url.URL, stri
 	kind := ""
 	switch {
 	case strings.HasPrefix(path, "/whois/") && len(strings.TrimPrefix(path, "/whois/")) > 0:
-		kind = "Bitcoin++ profile"
+		kind = "bitcoin++ profile"
 	case strings.HasPrefix(path, "/watch/") && len(strings.TrimPrefix(path, "/watch/")) > 0 && !strings.HasSuffix(path, "/status"):
-		kind = "Bitcoin++ talk"
+		kind = "bitcoin++ talk"
 	default:
 		return nil, "", false
 	}
@@ -144,7 +144,7 @@ func (server *Server) fetchArticleContextLink(ctx context.Context, link articleC
 		return link, false
 	}
 	request.Header.Set("Accept", "text/html,application/xhtml+xml")
-	request.Header.Set("User-Agent", "Bitcoin++ Insider link preview")
+	request.Header.Set("User-Agent", "bitcoin++ Insider link preview")
 
 	client := *server.httpClient
 	if client.Timeout <= 0 || client.Timeout > 3*time.Second {
@@ -269,7 +269,7 @@ func compactContextText(value string, maximum int) string {
 
 func contextLinkFallbackTitle(target *url.URL, kind string) string {
 	value := target.Path
-	if kind == "Bitcoin++ profile" {
+	if kind == "bitcoin++ profile" {
 		value = strings.TrimPrefix(value, "/whois/")
 	} else {
 		value = strings.TrimPrefix(value, "/watch/")
@@ -279,8 +279,8 @@ func contextLinkFallbackTitle(target *url.URL, kind string) string {
 }
 
 func contextLinkFallbackDescription(kind string) string {
-	if kind == "Bitcoin++ profile" {
+	if kind == "bitcoin++ profile" {
 		return "Community profile, projects, and talk archive."
 	}
-	return "A talk or workshop from the Bitcoin++ archive."
+	return "A talk or workshop from the bitcoin++ archive."
 }

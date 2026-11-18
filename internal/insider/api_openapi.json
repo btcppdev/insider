@@ -99,7 +99,8 @@
                 "article",
                 "post",
                 "podcast",
-                "video"
+                "video",
+                "digest"
               ]
             }
           },
@@ -1570,6 +1571,413 @@
           }
         }
       }
+    },
+    "/api/v1/stories": {
+      "get": {
+        "summary": "List story cards, including all existing posts; newest first",
+        "operationId": "listStories",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:read",
+        "parameters": [
+          {
+            "name": "stage",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "idea",
+                "assigned",
+                "draft",
+                "in_review",
+                "scheduled",
+                "published"
+              ]
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "Exact display name, person ID, or me."
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "false",
+                "true",
+                "all"
+              ],
+              "default": "false"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessStoryList"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a private story idea or assignment",
+        "operationId": "createStory",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:write",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/SuccessStory"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stories/{id}": {
+      "get": {
+        "summary": "Read a story card and linked publication status",
+        "operationId": "getStory",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idParameter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessStory"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Edit planning metadata, assignment, deadline, or archive state",
+        "operationId": "updateStory",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idParameter"
+          },
+          {
+            "$ref": "#/components/parameters/StoryIfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessStory"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryPatch"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stories/{id}/draft": {
+      "post": {
+        "summary": "Atomically create one linked draft owned by the caller; private planning stays on the card",
+        "operationId": "createStoryDraft",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/idParameter"
+          },
+          {
+            "$ref": "#/components/parameters/StoryIfMatch"
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/SuccessStory"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2072,7 +2480,8 @@
               "article",
               "post",
               "podcast",
-              "video"
+              "video",
+              "digest"
             ]
           },
           "series": {
@@ -2985,6 +3394,228 @@
         "required": [
           "items"
         ]
+      },
+      "StoryPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "assignee_id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional planning identity; never grants author or contributor rights."
+          },
+          "due_date": {
+            "type": "string",
+            "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
+            "description": "Calendar date YYYY-MM-DD, or empty to clear. Separate from publish_at."
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "idea",
+              "assigned"
+            ],
+            "description": "Only unlinked pitches can move manually. A linked article controls its own stage."
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StoryCreate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoryPatch"
+          },
+          {
+            "required": [
+              "title"
+            ]
+          }
+        ]
+      },
+      "Story": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "assignee_id": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Optional planning identity; never grants author or contributor rights."
+          },
+          "due_date": {
+            "type": "string",
+            "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$",
+            "description": "Calendar date YYYY-MM-DD, or empty to clear. Separate from publish_at."
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "idea",
+              "assigned",
+              "draft",
+              "in_review",
+              "scheduled",
+              "published"
+            ]
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Planning metadata revision. Use etag for conditional writes."
+          },
+          "etag": {
+            "type": "string",
+            "description": "Quoted opaque version; includes the linked publication version. Send verbatim as If-Match."
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "links": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "title",
+                  "status",
+                  "updated_at",
+                  "publish_at",
+                  "has_pending_revision"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "draft",
+                      "in_review",
+                      "scheduled",
+                      "published"
+                    ]
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "publish_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "has_pending_revision": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "brief",
+          "notes",
+          "assignee",
+          "assignee_id",
+          "due_date",
+          "stage",
+          "archived",
+          "id",
+          "version",
+          "etag",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at",
+          "links",
+          "publication"
+        ]
+      },
+      "StoryList": {
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Story"
+            }
+          },
+          "next": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {
@@ -3487,6 +4118,76 @@
             }
           }
         }
+      },
+      "SuccessStory": {
+        "description": "Story board response; private to reporters and editors.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "Present for a single story. Send verbatim in If-Match for updates or draft creation."
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "data",
+                "meta"
+              ],
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/Story"
+                },
+                "meta": {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "SuccessStoryList": {
+        "description": "Story board response; private to reporters and editors.",
+        "headers": {
+          "ETag": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "Present for a single story. Send verbatim in If-Match for updates or draft creation."
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "data",
+                "meta"
+              ],
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/StoryList"
+                },
+                "meta": {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {
@@ -3517,6 +4218,15 @@
             "pending"
           ]
         }
+      },
+      "StoryIfMatch": {
+        "name": "If-Match",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Exact ETag from this story, including quotes. Stale writes return 412; missing versions return 428."
       }
     }
   }

@@ -1,18 +1,19 @@
-# Bitcoin++ Insider
+# bitcoin++ Insider
 
 The first-party publishing home for `insider.btcpp.dev`. One Markdown source becomes a web story, a formatted email, a Nostr long-form event, an X announcement, and—when audio is attached—a podcast episode.
 
 This repository is an executable first vertical slice, not a static mockup. It includes:
 
 - public home, article, member-gated article, archive search, and share surfaces, preserving Substack-style `/p/{slug}` article URLs;
-- a newsroom-style front page with a Bitcoin++ headline ticker and a muted autoplay player sourced only from public Video publications;
+- a newsroom-style front page with a bitcoin++ headline ticker and a muted autoplay player sourced only from public Video publications;
 - automatic 1200 × 630 JPEG link previews for articles, dispatches, videos, podcasts, and the homepage, with Open Graph/X metadata and a private saved-preview panel in the editor;
 - server-rendered 15% previews (or an explicit editor cut) for protected articles, with no hidden full-body or media payload;
 - editor-configured public-release campaigns where $2.10 article unlocks and attributed $210 annual memberships count toward a transparent, permanent open-access target;
 - a role-gated editorial studio: reporters edit all posts and schedule their own, contributors edit assigned posts with approval for changes to scheduled or published content, and editors manage all posts;
+- a shared reporter/editor story board at `/studio/board`: capture ideas, assign people and draft deadlines, keep private reporting notes, create linked drafts, and track review/scheduling/publication automatically; the same planning workflow is available at `/api/v1/stories`;
 - a [scoped editorial API](docs/editorial-api.md) for reporter/editor drafts, proposed revisions, schedules, Markdown exports and aggregate analytics, with optimistic concurrency and an OpenAPI contract;
 - a [subscriber API](docs/subscriber-api.md) for account-owned membership and renewal status, retry-safe renewal cancellation, versioned newsletter preferences and payment receipts;
-- Bitcoin++ OAuth Authorization Code + PKCE sign-in, persistent Postgres sessions, and automatic profile bylines;
+- bitcoin++ OAuth Authorization Code + PKCE sign-in, persistent Postgres sessions, and automatic profile bylines;
 - fixed-term membership and explicitly consented recurring Stripe checkout, billing status, and cancel-at-period-end management;
 - editor asset uploads with automatic Markdown insertion for images, video, audio, and documents;
 - explicit X-post embeds with canonical fallback links for email and script-blocked browsers;
@@ -25,13 +26,20 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - related-story recommendations;
 - PostgreSQL persistence with weighted full-text and typo-tolerant search;
 - private, append-only author earnings preferences, including a prospective 100% OpenSats direction for the future revenue-share program;
-- a dedicated shared-mailer handoff with background provider-result reporting, native X announcements, and exact NIP-23 events approved through the Bitcoin++ managed Bunker with per-relay retries.
+- a dedicated shared-mailer handoff with background provider-result reporting, native X announcements, and exact NIP-23 events approved through the bitcoin++ managed Bunker with per-relay retries.
 
 The app runs with an in-memory fixture store by default. Set `INSIDER_DATABASE_URL` to enable Postgres and automatic migrations. Transactional confirmations, editorial test messages, payment receipts, and receipt adjustments are durably queued in Insider before the shared mail transport is contacted; the scheduler leases and retries those jobs with stable idempotency keys.
 
+The story board uses migration `009_story_board.sql` to backfill existing posts
+and create a card automatically for each new post. Story planning is private to
+reporters and editors. Linked stages follow the real publication status; board
+assignment never grants scheduling or contributor permissions. See the
+[story API contract](docs/editorial-api.md#shared-story-board) for filters,
+conditional updates, draft creation, and archive controls.
+
 Link-preview images are rendered in Go with embedded fonts, so deployment needs no browser or external image service. Published stories expose `/p/{slug}/social.jpg`; the homepage uses `/social/site.jpg`. Metadata includes a version derived from public headline, summary, artwork URL, format, byline, and date. Pending revisions stay private, and unpublished posts return 404 even after an image was cached. Cover images support JPEG, PNG, WebP, and the first GIF frame; absent, unsupported, or unreachable artwork gets a branded fallback. Remote fetches have byte/pixel/time limits and reject private-network destinations. Changing the renderer requires bumping `socialCardDesign` to refresh sharing URLs.
 
-The target product boundary keeps the entire reader relationship at `insider.btcpp.dev`: Insider owns content, effective membership, paid and policy access grants, one-time article access, campaigns and a synchronized email-preference projection. Bitcoin++ owns central email contacts and scoped newsletter preferences, and supplies identity and shared commerce. New Insider signups create or link a bitcoin++ account after email confirmation, with the existing default avatar. The central passwordless preference page is for management without signing in, not accountless signup. See [email directory integration](docs/email-directory.md). Its private account dashboard receives only a minimal projection with an explicit `none`/`free`/`paid` subscriber tier and coarse `subscribed`/`not_subscribed` newsletter status. Public `/whois` recognition uses separate badges issued by the Bitcoin++ Insider organization and independently accepted or added by the person; badges never authorize content. See [the shared billing boundary](docs/billing.md) and [current integration setup and limits](docs/integrations.md).
+The target product boundary keeps the entire reader relationship at `insider.btcpp.dev`: Insider owns content, effective membership, paid and policy access grants, one-time article access, campaigns and a synchronized email-preference projection. bitcoin++ owns central email contacts and scoped newsletter preferences, and supplies identity and shared commerce. New Insider signups create or link a bitcoin++ account after email confirmation, with the existing default avatar. The central passwordless preference page is for management without signing in, not accountless signup. See [email directory integration](docs/email-directory.md). Its private account dashboard receives only a minimal projection with an explicit `none`/`free`/`paid` subscriber tier and coarse `subscribed`/`not_subscribed` newsletter status. Public `/whois` recognition uses separate badges issued by the bitcoin++ Insider organization and independently accepted or added by the person; badges never authorize content. See [the shared billing boundary](docs/billing.md) and [current integration setup and limits](docs/integrations.md).
 
 For protected stories, “Set preview end” inserts `<!--insider-preview-->` at the editor cursor. The server uses that boundary only when valid content exists on both sides; otherwise the publication cannot be saved. Stories without it use the safe 15% default. A breaking/security story cannot be scheduled or published as permanently member-only until an editor explicitly acknowledges that policy choice; setting a later public release removes the requirement.
 
@@ -74,7 +82,7 @@ just build
 ## Beta deployment
 
 `beta.btcpp.dev` follows the same Docker-free DigitalOcean pattern as the
-Bitcoin++ accounts service: OpenTofu provisions a Droplet, protected data
+bitcoin++ accounts service: OpenTofu provisions a Droplet, protected data
 volume, firewall, and DNS record; `nixos-anywhere` installs the pinned NixOS
 system; later releases are immutable Nix closures activated over SSH. The host
 runs one Insider process behind nginx/ACME and a local PostgreSQL 18 service.
@@ -88,7 +96,7 @@ required credentials, GitHub Actions release setup, backups, and the eventual
 
 ## Production configuration
 
-Register a confidential OAuth client in the Bitcoin++ account dashboard. Use
+Register a confidential OAuth client in the bitcoin++ account dashboard. Use
 `https://beta.btcpp.dev/auth/callback` for beta and
 `https://insider.btcpp.dev/auth/callback` after cutover. Copy `.env.example`,
 generate a random `SESSION_SECRET`, disable demo mode, and configure:
@@ -109,7 +117,7 @@ BTCPP_COMMERCE_TOKEN=...
 # Separate inbound secret used by shared commerce when it reports verified settlement.
 INSIDER_COMMERCE_FULFILLMENT_TOKEN=...
 MAILER_ENDPOINT=https://mailer.example.com
-MAILER_FROM="Bitcoin++ Insider <insider@example.com>"
+MAILER_FROM="bitcoin++ Insider <insider@example.com>"
 MAILER_DOMAIN=example.com
 MAILER_SECRET=...
 BTCPP_PROJECTION_ENDPOINT=https://btcpp.dev/api/internal/insider/subscriber-projections
@@ -125,7 +133,7 @@ SPACES_SECRET=...
 NOSTR_BUNKER_URI=bunker://...
 # Generate this independent NIP-46 client identity with `make nostr-client-key`.
 NOSTR_CLIENT_SECRET=...
-# Hex pubkey of the intended Bitcoin++ Insider organization identity.
+# Hex pubkey of the intended bitcoin++ Insider organization identity.
 NOSTR_PUBLISHER_PUBKEY=...
 NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol
 # Optional OAuth 2.0 user token with tweet.write, tweet.read and users.read.
@@ -155,15 +163,61 @@ The newest published, open-access Video publication supplies the front-page vide
 
 For direct YouTube publishing, attach an original video to a **public Video** post and select **YouTube** in “Publish to.” An editor connects the separate Insider channel at `/studio/youtube`. Uploading begins when the story publishes; YouTube remains private until processing completes, then publishes through the same delivery queue. Studio retains the video link and resumable upload progress. See [YouTube setup](docs/integrations.md#youtube) for configuration. Audio-only podcast conversion and the [V2 Shorts editor](docs/roadmap.md#v2-shorts-editor) are separate work.
 
-When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles show a Lightning tip control. Compatible wallets such as Alby are detected through native WebLN, but permission and payment are requested only after a reader click. Invoice creation and verified settlement remain behind the authenticated Bitcoin++ endpoint; the browser receives no OpenNode or future Core Lightning credentials.
+Studio's Publications desk (`/studio`) has searchable All, In progress, Drafts,
+In review, Upcoming, Published, and Digests views. Upcoming shows web publication
+and separate email times in the editorial timezone, including future email sends
+for stories already on the website. Contributors see only assigned stories.
 
-`BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in Bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year fixed terms at `/account`. With `INSIDER_RECURRING_MEMBERSHIP_ENABLED=true`, readers can explicitly choose automatic card renewal and manage cancellation on Insider. See [integration configuration](docs/integrations.md) for shared lifecycle delivery and rollout requirements.
+The publication calendar (`/studio/calendar`) offers month, week, and agenda
+views, with search, destination filters, date navigation, and an in-app schedule
+editor. Each card names one destination: Website, Email, Nostr, X, YouTube, or
+Podcast RSS. Only selected destinations appear, plus the canonical website and
+the automatic RSS feed for public podcasts. Emails with a separate send time get
+their own slot. YouTube slots indicate upload start, with publication following
+processing. Completed external sends use delivery evidence; canceled sends are
+omitted, and queued retries use their next attempt time. All times use the
+editorial timezone. Enabled weekly digest schedules appear as recurring email
+slots using the scheduler's daylight-saving rules; empty weeks may be skipped.
+On phones, the month overview is paired with a readable agenda. Calendar access
+uses the same reporter/editor and assigned-contributor permissions as the list.
+Click a card to inspect delivery status, change website/email times and selected
+destinations, or return a scheduled post to draft. Editors can change any story's
+schedule; reporters can change their own. Published posts and pending revisions
+open read-only details. Changes requiring a new Nostr signature must explicitly
+be saved for approval, removing the active schedule until approved and scheduled
+again in the full editor. Calendar saves check CSRF and the current version.
+Recurring slots let editors change or pause all future weekly rounds; generated
+campaigns retain their existing schedules. Without JavaScript, cards link to the
+full editor or digest settings.
+
+Editors configure automatic weekly roundups at `/studio/digests`; reporters can
+view the schedules. Each eligible stream (Deep dives, Interviews, Podcasts) has
+its own enabled switch, weekday, and send time. Schedules start paused, with
+Friday at 09:00 as the suggested setting. The same scheduler that publishes posts
+generates each digest and queues its email atomically. A digest includes titles,
+public summaries, access labels, and links for published posts selected for email
+in that stream. It never copies article bodies, protected media, or pending edits.
+Subscriber-only story links preserve passwordless subscriber access.
+
+`as_published` means **Each new post** in the reader preferences: one email per
+post, at its configured send time. `weekly_digest` readers instead receive their
+stream's weekly roundup. Empty weeks are skipped; downtime produces one catch-up
+roundup. Disabling a recurring schedule stops future generation; a queued digest
+can be canceled separately from its details page. Existing audience freezing,
+unsubscribe, account erasure, retries, reporting, and provider suppression apply.
+Digests appear in Studio and the editorial API as read-only `kind=digest` records,
+but never in the public archive, search, RSS, or public article URLs. Migration
+`008_weekly_digests.sql` adds recurring schedules and the email-only digest kind.
+
+When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles show a Lightning tip control. Compatible wallets such as Alby are detected through native WebLN, but permission and payment are requested only after a reader click. Invoice creation and verified settlement remain behind the authenticated bitcoin++ endpoint; the browser receives no OpenNode or future Core Lightning credentials.
+
+`BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year fixed terms at `/account`. With `INSIDER_RECURRING_MEMBERSHIP_ENABLED=true`, readers can explicitly choose automatic card renewal and manage cancellation on Insider. See [integration configuration](docs/integrations.md) for shared lifecycle delivery and rollout requirements.
 
 Every accepted settlement stores canonical provider facts as a private Insider receipt, sends an Insider Edition-branded transactional email without an editorial open tracker, and exposes a printable receipt from `/account`. The merchant name is supplied by shared commerce configuration rather than invented by the editorial application. Lightning receipts retain the settled sat amount and USD quote time. Receipt delivery never changes newsletter consent.
 
 Editors can enable a reader-funded release for a member article in Studio. The launch price for an individual article is fixed at $2.10; the public-release target is the greatest of ten $210 annual memberships, 1,000 article purchases, or documented production cost plus 25%. Each qualifying purchase is appended to Insider's campaign ledger; crossing the target changes the canonical publication to public atomically and it is never silently re-locked after a reversal. The companion shared-commerce checkout and verified Stripe/OpenNode settlement dispatch are implemented in the isolated `btcpp.dev` worktree. Production still requires secrets, full refund/reversal handling, and a staging payment rehearsal. Demo mode settles these actions locally for UI testing.
 
-Writers can record a private, versioned preference at `/studio/earnings` to retain their future eligible earnings or direct 100% to OpenSats. This records intent only: the author revenue percentage, accrual ledger, charity verification, and payouts are V2 work. Every future accrual must snapshot the active instruction so later changes are not retroactive. Bitcoin++ remains responsible for verified payees, payout rails, tax documentation, withholding, and reporting; the setting makes no promise about the author's tax treatment or eligibility for a charitable deduction.
+Writers can record a private, versioned preference at `/studio/earnings` to retain their future eligible earnings or direct 100% to OpenSats. This records intent only: the author revenue percentage, accrual ledger, charity verification, and payouts are V2 work. Every future accrual must snapshot the active instruction so later changes are not retroactive. bitcoin++ remains responsible for verified payees, payout rails, tax documentation, withholding, and reporting; the setting makes no promise about the author's tax treatment or eligibility for a charitable deduction.
 
 
 Insider creates and verifies recipient-specific opaque article links against its local stream consent, producing a one-hour free-subscriber session only while a stream targeted by that publication remains subscribed. The URL contains no email or person ID, expires after 14 days, and can never grant member access.
@@ -190,7 +244,7 @@ Transactional mail goes directly to the shared mailer queue using `MAILER_ENDPOI
 is the HTTPS origin without an API path; HTTP is allowed only for loopback tests.
 Queue acknowledgement means accepted for delivery, not delivered to the inbox.
 The durable local outbox retries with the same message identity after an ambiguous
-response. The removed Bitcoin++ transactional relay is no longer supported.
+response. The removed bitcoin++ transactional relay is no longer supported.
 Campaigns also use direct mailer jobs and `/job-status` reporting. Recipient
 suppression is checked through `/recipient-status`; the old campaign and audience
 relay settings are removed. Editor cancellation after queue acceptance uses a durable suppression outbox.

@@ -1,0 +1,10 @@
+{{define "content"}}
+<section class="editor-shell digest-detail"><a class="back-link" href="/studio?status=digests">← Weekly digests</a>
+  <header class="studio-heading"><div><p class="eyebrow">Generated email roundup</p><h1>{{.Publication.Title}}</h1><p>{{.Publication.Dek}}</p></div></header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+  <div class="digest-delivery">{{range .Deliveries}}<p><b>Email:</b> {{.Status}} · {{.Attempts}} attempts{{if .LastError}} · {{.LastError}}{{end}}</p>{{end}}<p>{{.Stats.Recipients}} accepted recipients · {{.Stats.Delivered}} delivered</p></div>
+  {{if .User.CanEdit}}<form method="post" action="/studio/digests/{{.Publication.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--outline" type="submit">Cancel remaining delivery</button></form>{{end}}
+  <div class="digest-preview">{{safeHTML .Publication.HTML}}</div>
+  <p>This is an email-only roundup. Its contents are fixed when the weekly job runs.</p><a href="/studio/digests">Manage weekly schedule →</a>
+</section>
+{{end}}

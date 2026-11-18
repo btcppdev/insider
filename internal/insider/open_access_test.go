@@ -264,7 +264,7 @@ func TestOpenAccessFulfillmentRequiresServiceAuthAndOpensPublication(t *testing.
 		ResourceID: publication.ID, ContributionPublicationID: publication.ID, SourceReference: "order-item-1",
 		OrderPublicID: "order-public-1", PersonID: "reader-1", BuyerEmail: "reader@example.test",
 		Description: "Open this article for everyone", Provider: "stripe", ProviderReference: "cs_1",
-		MerchantName: "Bitcoin++ Test Merchant", AmountCents: campaign.TargetCents, Currency: "USD",
+		MerchantName: "bitcoin++ Test Merchant", AmountCents: campaign.TargetCents, Currency: "USD",
 		QuotedAt: time.Now().UTC().Add(-time.Minute), OccurredAt: time.Now().UTC(),
 	}
 	body, _ := json.Marshal(payload)
@@ -325,8 +325,8 @@ func TestArticleSettlementCreatesLocalReaderGrant(t *testing.T) {
 		EventID: "article-settlement-1", EventKind: OpenAccessSettled, ProductCode: openAccessArticleProduct,
 		ResourceID: publication.ID, ContributionPublicationID: publication.ID, SourceReference: "article-order-item-1",
 		OrderPublicID: "order-public-2", PersonID: user.PersonID, BuyerEmail: "reader@example.test",
-		Description: "Bitcoin++ Insider article unlock", Provider: "opennode", ProviderReference: "charge-2",
-		MerchantName: "Bitcoin++ Test Merchant", AmountCents: DefaultArticleUnlockCents, SettledSats: 210,
+		Description: "bitcoin++ Insider article unlock", Provider: "opennode", ProviderReference: "charge-2",
+		MerchantName: "bitcoin++ Test Merchant", AmountCents: DefaultArticleUnlockCents, SettledSats: 210,
 		Currency: "USD", QuotedAt: time.Now().UTC().Add(-time.Minute), OccurredAt: time.Now().UTC(),
 	}
 	body, _ := json.Marshal(payload)
@@ -374,8 +374,8 @@ func TestMembershipReversalCreatesLinkedAdjustmentReceipt(t *testing.T) {
 				settlement := openAccessFulfillmentPayload{
 					EventID: "stripe:settlement-one", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct,
 					SourceReference: "service-purchase:membership-one", OrderPublicID: "order-membership-one",
-					PersonID: "reader-membership-one", BuyerEmail: "reader@example.test", Description: "Bitcoin++ Insider one-month membership",
-					Provider: provider, ProviderReference: "pi_membership_one", MerchantName: "Bitcoin++ Test Merchant",
+					PersonID: "reader-membership-one", BuyerEmail: "reader@example.test", Description: "bitcoin++ Insider one-month membership",
+					Provider: provider, ProviderReference: "pi_membership_one", MerchantName: "bitcoin++ Test Merchant",
 					AmountCents: MonthlyMembershipCents + 175, TaxCents: 175, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now,
 					AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0),
 				}
@@ -460,7 +460,7 @@ func testReceiptMailer(t *testing.T) *httptest.Server {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode receipt email: %v", err)
 		}
-		if !strings.HasPrefix(request.JobKey, "insider:insider-receipt:") || !strings.HasPrefix(request.Subject, "Your Bitcoin++ Insider receipt") {
+		if !strings.HasPrefix(request.JobKey, "insider:insider-receipt:") || !strings.HasPrefix(request.Subject, "Your bitcoin++ Insider receipt") {
 			t.Errorf("receipt request = %#v", request)
 		}
 		if strings.Contains(request.HTML, "/o/") || strings.Contains(request.HTML, "open.gif") {

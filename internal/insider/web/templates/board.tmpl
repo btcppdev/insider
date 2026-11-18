@@ -1,0 +1,39 @@
+{{define "content"}}
+<section class="story-desk" data-story-board data-csrf="{{.CSRF}}">
+  <nav class="desk-nav" aria-label="Editorial workspace"><a href="/studio">Publications</a><a href="/studio/calendar">Calendar</a><a href="/studio/board" aria-current="page">Story board</a><a href="/studio/digests">Weekly digests</a></nav>
+  <header class="story-board-heading"><div><p class="eyebrow">The editorial pipeline</p><h1>Story board<span>.</span></h1><p>Plan, assign, and follow stories through publication.</p></div><a href="/studio/board/new" class="button" data-new-story>New idea <span aria-hidden="true">＋</span></a></header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+  <form class="board-filters" action="/studio/board" method="get">
+    <div class="board-search"><label for="board-q">Find a story</label><input type="search" name="q" id="board-q" value="{{.StoryBoard.Query}}" placeholder="Search pitches, notes, or people"></div>
+    <div><label for="board-assignee">Assigned to</label><select name="assignee" id="board-assignee"><option value="">Everyone</option><option value="me" {{if eq .StoryBoard.Assignee "me"}}selected{{end}}>Me</option>{{range .StoryBoard.People}}<option {{if eq $.StoryBoard.Assignee .}}selected{{end}}>{{.}}</option>{{end}}</select></div>
+    <div><label for="board-archive">Show</label><select name="archived" id="board-archive"><option value="false">Active stories</option><option value="true" {{if eq .StoryBoard.Archived "true"}}selected{{end}}>Archived stories</option><option value="all" {{if eq .StoryBoard.Archived "all"}}selected{{end}}>Everything</option></select></div>
+    <button class="button button--secondary">Apply</button><a href="/studio/board" class="board-reset">Reset</a>
+  </form>
+  <div class="board-context"><span>{{.StoryBoard.Total}} stories</span><span>Draft → Published follows the article’s status.</span></div>
+  <p class="board-message" role="status" aria-live="polite" data-board-message hidden></p>
+  <div class="story-board" role="region" aria-label="Story stages; scroll horizontally to see all columns" tabindex="0">
+    {{range .StoryBoard.Columns}}<section class="story-lane story-lane--{{.ID}}" aria-labelledby="lane-{{.ID}}" data-story-lane="{{.ID}}">
+      <header><h2 id="lane-{{.ID}}">{{.Name}}</h2><span aria-label="{{len .Cards}} stories">{{len .Cards}}</span></header>
+      <div class="story-lane-cards" role="region" aria-label="{{.Name}} stories" tabindex="0">{{range .Cards}}<article class="board-card {{if .Archived}}board-card--archived{{end}}" {{if not .Publication}}draggable="true"{{end}} data-board-card="{{.ID}}" data-version="{{.ETag}}" data-stage="{{.Stage}}">
+        <div class="board-card-top"><span>{{if .Publication}}{{.StageLabel}}{{else}}Pitch{{end}}</span>{{if .Archived}}<span>Archived</span>{{else if not .Publication}}<span class="story-grip" aria-hidden="true">⠿</span>{{end}}</div>
+        <h3><a href="/studio/board/{{.ID}}">{{if .Publication}}{{.Publication.Title}}{{else}}{{.Title}}{{end}}</a></h3>
+        {{if .Brief}}<p class="board-card-brief">{{.Brief}}</p>{{end}}
+        <div class="board-card-person">{{if .Assignee}}<span class="story-avatar" aria-hidden="true">{{initials .Assignee}}</span><span>{{.Assignee}}</span>{{else}}<span class="story-unassigned">Unassigned</span>{{end}}</div>
+        {{if .DueDate}}<p class="story-due">Due <time datetime="{{.DueDate}}">{{storyDeadline .}}</time></p>{{end}}
+        {{if .Publication}}{{if .Publication.PublishAt}}{{if eq .Publication.Status "scheduled"}}<p class="story-due">Scheduled · {{storySchedule .Publication.PublishAt}}</p>{{end}}{{end}}{{if .Publication.HasPendingRevision}}<p class="story-revision">Changes awaiting review</p>{{end}}{{end}}
+        <footer><a href="/studio/board/{{.ID}}">Details <span aria-hidden="true">↗</span></a>{{if .Publication}}<a href="/studio/articles/{{.Publication.ID}}/edit">Open article →</a>{{else}}<a href="/studio/board/{{.ID}}#story-actions">Start draft →</a>{{end}}</footer>
+      </article>{{else}}<div class="story-lane-empty">{{if eq .ID "idea"}}The next story starts here.{{else if eq .ID "assigned"}}Give an idea an owner.{{else if eq .ID "draft"}}Turn a pitch into a draft.{{else if eq .ID "in_review"}}Stories ready for another set of eyes.{{else if eq .ID "scheduled"}}Queued for publication.{{else}}The finished work.{{end}}</div>{{end}}</div>
+    </section>{{end}}
+  </div>
+  <dialog id="new-story-dialog" class="story-dialog" aria-labelledby="new-story-title">
+    <div class="story-dialog-heading"><div><p class="eyebrow">Capture the spark</p><h2 id="new-story-title">New story idea</h2></div><button type="button" class="story-dialog-close" data-close-story aria-label="Close new story">×</button></div>
+    <form method="post" action="/studio/board" class="story-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return_board" value="1"><input type="hidden" name="stage" value="idea">
+      <label>Working title<input name="title" required maxlength="500" placeholder="What’s the story?" autofocus></label>
+      <label>The pitch<textarea name="brief" rows="4" maxlength="10000" placeholder="The angle, why it matters, and what we want to find out."></textarea></label>
+      <div class="story-form-pair"><label>Assignee<input name="assignee" list="board-people" maxlength="200" placeholder="Leave open or name someone"></label><label>Draft deadline<input type="date" name="due_date"></label></div>
+      <datalist id="board-people">{{range .StoryBoard.People}}<option value="{{.}}">{{end}}</datalist>
+      <button class="button" type="submit">Add to board →</button>
+    </form>
+  </dialog>
+</section>
+{{end}}

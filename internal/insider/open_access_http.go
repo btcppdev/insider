@@ -128,7 +128,7 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 	http.Redirect(w, r, checkoutURL.String(), http.StatusSeeOther)
 }
 
-// openAccessFulfillmentPayload is sent only by Bitcoin++ shared commerce after
+// openAccessFulfillmentPayload is sent only by bitcoin++ shared commerce after
 // provider settlement or reversal has been verified. Browser redirects never
 // carry enough authority to unlock an article.
 type openAccessFulfillmentPayload struct {
@@ -194,7 +194,7 @@ func (server *Server) createOpenAccessCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if strings.TrimSpace(user.PersonID) == "" {
-		http.Error(w, "Reconnect your Bitcoin++ account before starting checkout.", http.StatusForbidden)
+		http.Error(w, "Reconnect your bitcoin++ account before starting checkout.", http.StatusForbidden)
 		return
 	}
 	if !server.validCSRF(r) {
@@ -228,7 +228,7 @@ func (server *Server) createOpenAccessCheckout(w http.ResponseWriter, r *http.Re
 	var publicCredit *PublicAccessCredit
 	if r.FormValue("public_attribution") == "yes" {
 		if strings.TrimSpace(user.PersonID) == "" || strings.TrimSpace(user.Name) == "" {
-			http.Error(w, "Your Bitcoin++ profile needs a public display name before it can be credited.", http.StatusBadRequest)
+			http.Error(w, "Your bitcoin++ profile needs a public display name before it can be credited.", http.StatusBadRequest)
 			return
 		}
 		publicCredit = &PublicAccessCredit{

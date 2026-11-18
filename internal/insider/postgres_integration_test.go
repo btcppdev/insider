@@ -143,7 +143,7 @@ func TestPostgresStandaloneMembershipAndReceiptIntegration(t *testing.T) {
 	receipt := &Receipt{
 		SourceReference: event.SourceReference, OrderPublicID: "order-" + suffix, PersonID: event.PersonID,
 		BuyerEmail: suffix + "@example.test", ProductCode: event.ProductCode, Description: "Insider one-month membership",
-		Provider: "stripe", ProviderReference: "cs_" + suffix, MerchantName: "Bitcoin++ Test Merchant",
+		Provider: "stripe", ProviderReference: "cs_" + suffix, MerchantName: "bitcoin++ Test Merchant",
 		AmountCents: event.AmountCents, Currency: "USD", QuotedAt: now.Add(-time.Minute), PaidAt: now,
 		AccessEndsAt: &event.AccessEndsAt,
 	}

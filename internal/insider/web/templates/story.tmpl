@@ -1,0 +1,19 @@
+{{define "content"}}
+<section class="story-detail">
+  <a class="back-link" href="/studio/board">← Story board</a>
+  <header class="story-detail-heading"><p class="eyebrow">{{if .Story.ID}}Story planning{{else}}Capture the spark{{end}}</p><h1>{{if .Story.ID}}{{.Story.Title}}{{else}}New story idea{{end}}</h1>{{if .Story.Publication}}<p class="story-linked-status">{{.Story.StageLabel}} · <a href="/studio/articles/{{.Story.Publication.ID}}/edit">{{.Story.Publication.Title}} ↗</a></p>{{end}}</header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="notice notice--error" role="alert">{{.FormError}}</div>{{end}}
+  <form method="post" action="/studio/board{{if .Story.ID}}/{{.Story.ID}}{{end}}" class="story-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Story.ID}}<input type="hidden" name="version" value="{{.Story.ETag}}">{{end}}
+    <label>Working title<input name="title" value="{{.Story.Title}}" required maxlength="500"></label>
+    <label>The pitch<textarea name="brief" rows="4" maxlength="10000" placeholder="The angle, why it matters, and what we want to find out.">{{.Story.Brief}}</textarea></label>
+    <div class="story-form-pair"><label>Assignee<input name="assignee" value="{{.Story.Assignee}}" list="story-people" maxlength="200" placeholder="Name the person responsible" data-story-assignee><button type="button" class="story-assign-me" data-assign-me="{{.User.Name}}">Assign to me</button></label><label>Draft deadline<input type="date" name="due_date" value="{{.Story.DueDate}}"><small>A planning deadline, separate from publication time.</small></label></div>
+    <datalist id="story-people">{{range .StoryBoard.People}}<option value="{{.}}">{{end}}</datalist>
+    {{if not .Story.Publication}}<label>Stage<select name="stage"><option value="idea" {{if eq .Story.Stage "idea"}}selected{{end}}>Idea</option><option value="assigned" {{if eq .Story.Stage "assigned"}}selected{{end}}>Assigned</option></select></label>{{end}}
+    <label>Reporting notes<textarea name="notes" rows="8" maxlength="50000" placeholder="Sources, research links, interview plans, and next steps.">{{.Story.Notes}}</textarea><small>Private to the editorial team. Notes stay on this card.</small></label>
+    {{if .Story.ID}}<label class="story-archive"><input type="checkbox" name="archived" value="1" {{if .Story.Archived}}checked{{end}}> Archive this card</label>{{end}}
+    <div class="story-form-actions"><button class="button">{{if .Story.ID}}Save changes{{else}}Add idea{{end}} →</button><a href="/studio/board">Back to board</a></div>
+  </form>
+  {{if .Story.ID}}<section class="story-next" id="story-actions">{{if .Story.Publication}}<div><h2>Keep the story moving.</h2><p>Review, schedule, and publish in the article editor. This card follows along automatically.</p></div><a class="button" href="/studio/articles/{{.Story.Publication.ID}}/edit">Open article →</a>{{else if not .Story.Archived}}<div><h2>Ready to write?</h2><p>Create a draft using the saved working title. It starts with your byline; the assignment and reporting notes stay on this card.</p></div><form method="post" action="/studio/board/{{.Story.ID}}/draft"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{.Story.ETag}}"><button class="button">Create draft →</button></form>{{else}}<p>Restore this card to start a draft.</p>{{end}}</section>{{end}}
+</section>
+{{end}}

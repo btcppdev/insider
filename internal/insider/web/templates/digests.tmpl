@@ -1,0 +1,15 @@
+{{define "content"}}
+<section class="editor-shell digest-settings"><a class="back-link" href="/studio/calendar">← Publication calendar</a>
+  <header class="studio-heading"><div><p class="eyebrow">Recurring email</p><h1>Weekly digests</h1><p>One roundup per stream, sent automatically at the weekly time you choose.</p></div></header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+  <p>Each roundup includes newly published posts selected for email in that stream. Readers receive it only if they chose <b>Weekly digest</b>. Empty weeks are skipped.</p>
+  <p>Times use {{.EditorialTimezone}}. Missed sends are combined into one catch-up roundup. Pauses and unsubscribe choices are checked before delivery.</p>
+  <div class="digest-schedules">{{range .DigestSchedules}}
+    <form method="post" action="/studio/digests" class="digest-schedule">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="stream" value="{{.Stream}}"><input type="hidden" name="version" value="{{.Version}}">
+      <div><h2>{{.Name}}</h2>{{if .Enabled}}<p class="digest-next">Next send: <time datetime="{{.NextSendAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.NextLocal}}</time></p>{{else}}<p class="digest-next">Schedule paused</p>{{end}}</div>
+      {{if $.User.CanEdit}}<fieldset><legend class="sr-only">{{.Name}} schedule</legend><label class="digest-toggle"><input type="checkbox" name="enabled" value="1" {{if .Enabled}}checked{{end}}> Send automatically each week</label><div class="digest-clock"><label>Day<select name="weekday">{{range .Days}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Name}}</option>{{end}}</select></label><label>Time<input name="time" type="time" value="{{.Clock}}" required></label></div><button class="button" type="submit">Save schedule</button></fieldset>{{else}}<p>An editor can change this schedule.</p>{{end}}
+    </form>{{end}}
+  </div><p><a href="/studio?status=digests">View generated digests and delivery status →</a></p>
+</section>
+{{end}}

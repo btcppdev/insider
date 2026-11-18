@@ -19,8 +19,8 @@ func TestReceiptPageIsBrandedPrintableAndAccountPrivate(t *testing.T) {
 	receipt := &Receipt{
 		SourceReference: "service-purchase:one", OrderPublicID: "order-public-one", PersonID: "person-1",
 		BuyerEmail: "reader@example.test", ProductCode: monthlyMembershipProduct,
-		Description: "Bitcoin++ Insider one-month membership", Provider: "opennode", ProviderReference: "charge-one",
-		MerchantName: "Bitcoin++ Test Merchant", AmountCents: MonthlyMembershipCents, SettledSats: 21_000,
+		Description: "bitcoin++ Insider one-month membership", Provider: "opennode", ProviderReference: "charge-one",
+		MerchantName: "bitcoin++ Test Merchant", AmountCents: MonthlyMembershipCents, SettledSats: 21_000,
 		Currency: "USD", QuotedAt: now.Add(-time.Minute), PaidAt: now,
 	}
 	if _, err := store.SaveReceipt(context.Background(), receipt); err != nil {
@@ -34,7 +34,7 @@ func TestReceiptPageIsBrandedPrintableAndAccountPrivate(t *testing.T) {
 	response := httptest.NewRecorder()
 	server.Routes().ServeHTTP(response, request)
 	body := html.UnescapeString(response.Body.String())
-	if response.Code != http.StatusOK || !strings.Contains(body, "Bitcoin++ Test Merchant") || !strings.Contains(body, "21000 sats") || !strings.Contains(body, "data-print-receipt") {
+	if response.Code != http.StatusOK || !strings.Contains(body, "bitcoin++ Test Merchant") || !strings.Contains(body, "21000 sats") || !strings.Contains(body, "data-print-receipt") {
 		t.Fatalf("receipt page = %d: %s", response.Code, response.Body.String())
 	}
 	otherCookie := httptest.NewRecorder()
@@ -54,8 +54,8 @@ func TestReceiptAdjustmentsAreAppendOnlyAndVisible(t *testing.T) {
 	receipt := &Receipt{
 		SourceReference: "service-purchase:adjusted", OrderPublicID: "order-public-adjusted", PersonID: "person-adjusted",
 		BuyerEmail: "adjusted@example.test", ProductCode: openAccessArticleProduct,
-		Description: "Bitcoin++ Insider article unlock", Provider: "stripe", ProviderReference: "pi_original",
-		MerchantName: "Bitcoin++ Test Merchant", AmountCents: DefaultArticleUnlockCents,
+		Description: "bitcoin++ Insider article unlock", Provider: "stripe", ProviderReference: "pi_original",
+		MerchantName: "bitcoin++ Test Merchant", AmountCents: DefaultArticleUnlockCents,
 		Currency: "USD", QuotedAt: now.Add(-time.Minute), PaidAt: now,
 	}
 	if created, err := store.SaveReceipt(context.Background(), receipt); err != nil || !created {

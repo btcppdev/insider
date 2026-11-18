@@ -15,6 +15,13 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	Stories(context.Context) ([]*StoryCard, error)
+	Story(context.Context, string) (*StoryCard, error)
+	SaveStory(context.Context, *StoryCard, *User, string) error
+	CreateStoryDraft(context.Context, string, *User, string) (*StoryCard, error)
+	WeeklyDigestSchedules(context.Context) ([]WeeklyDigestSchedule, error)
+	SaveWeeklyDigestSchedule(context.Context, *WeeklyDigestSchedule, int64, time.Time) error
+	GenerateWeeklyDigests(context.Context, time.Time, string) error
 	DueCampaignReports(context.Context, time.Time) ([]*Delivery, error)
 	MergeMailerResults(context.Context, []directMailerResult) ([]directMailerResult, error)
 	AcceptBillingLifecycle(context.Context, BillingLifecycleEvent, string) error
@@ -90,6 +97,8 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	stories                   map[string]*StoryCard
+	digestSchedules           map[string]WeeklyDigestSchedule
 	youtubeConnection         *YouTubeConnection
 	youtubeUploads            map[string]YouTubeUpload
 	xPosts                    map[string]XPost
@@ -153,6 +162,7 @@ func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	}
 	for _, publication := range publications {
 		store.publications[publication.ID] = clonePublication(publication)
+		store.ensureStoryLocked(publication)
 	}
 	return store
 }
@@ -162,7 +172,7 @@ func (s *MemoryStore) List(_ context.Context, includeDrafts bool) ([]*Publicatio
 	defer s.mu.RUnlock()
 	items := make([]*Publication, 0, len(s.publications))
 	for _, publication := range s.publications {
-		if includeDrafts || publication.Status == StatusPublished {
+		if includeDrafts || (publication.Status == StatusPublished && publication.Kind != KindDigest) {
 			items = append(items, clonePublication(publication))
 		}
 	}
@@ -174,7 +184,7 @@ func (s *MemoryStore) GetBySlug(_ context.Context, slug string) (*Publication, e
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, publication := range s.publications {
-		if publication.Slug == slug {
+		if publication.Slug == slug && publication.Kind != KindDigest {
 			return clonePublication(publication), nil
 		}
 	}
@@ -246,6 +256,7 @@ func (s *MemoryStore) saveLocked(publication *Publication) {
 	}
 	publication.UpdatedAt = now
 	s.publications[publication.ID] = clonePublication(publication)
+	s.ensureStoryLocked(publication)
 }
 
 func (s *MemoryStore) Search(ctx context.Context, query string, limit int) ([]*Publication, error) {
@@ -426,10 +437,10 @@ func (s *MemoryStore) ClaimDeliveries(_ context.Context, worker string, now time
 	}
 	var candidates []candidate
 	for publicationID, deliveries := range s.deliveries {
-		if !memoryWebPublished(deliveries) {
+		publication := s.publications[publicationID]
+		if !memoryWebPublished(deliveries) && (publication == nil || publication.Kind != KindDigest || publication.Status != StatusPublished) {
 			continue
 		}
-		publication := s.publications[publicationID]
 		for index, delivery := range deliveries {
 			claimable := delivery.Status == DeliveryPending || delivery.Status == DeliveryFailed ||
 				(delivery.Status == DeliveryProcessing && delivery.LeaseUntil != nil && !delivery.LeaseUntil.After(now))
@@ -566,6 +577,12 @@ func clonePublication(publication *Publication) *Publication {
 		return nil
 	}
 	clone := *publication
+	if publication.DigestLinks != nil {
+		clone.DigestLinks = make(map[string]string)
+		for key, value := range publication.DigestLinks {
+			clone.DigestLinks[key] = value
+		}
+	}
 	clone.Tags = append([]string(nil), publication.Tags...)
 	clone.Authors = append([]Author(nil), publication.Authors...)
 	clone.Contributors = append([]Author(nil), publication.Contributors...)
@@ -636,9 +653,15 @@ func cloneTags(tags [][]string) [][]string {
 	return clone
 }
 
-func plannedDeliveries(publication *Publication, now time.Time) []*Delivery {
+// publicationDestinations is shared by the outbox and editorial schedule so
+// automatic podcast feeds and selected distribution channels stay in agreement.
+func publicationDestinations(publication *Publication, now time.Time) []Destination {
 	destinations := []Destination{DestinationWeb}
 	seen := map[Destination]bool{DestinationWeb: true}
+	if publication.Kind == KindDigest {
+		destinations = nil
+		seen = map[Destination]bool{}
+	}
 	for _, destination := range publication.Destinations {
 		if !destination.Valid() || seen[destination] {
 			continue
@@ -652,6 +675,11 @@ func plannedDeliveries(publication *Publication, now time.Time) []*Delivery {
 	if publication.Kind == KindPodcast && publication.EffectiveAccess(now) == AccessPublic && !seen[DestinationPodcast] {
 		destinations = append(destinations, DestinationPodcast)
 	}
+	return destinations
+}
+
+func plannedDeliveries(publication *Publication, now time.Time) []*Delivery {
+	destinations := publicationDestinations(publication, now)
 	deliveries := make([]*Delivery, 0, len(destinations))
 	for _, destination := range destinations {
 		availableAt := now

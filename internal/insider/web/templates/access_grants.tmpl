@@ -15,10 +15,10 @@
         <option value="complimentary" {{if eq .AccessGrantPage.Form.GrantType "complimentary"}}selected{{end}}>Complimentary access</option>
         <option value="trial" {{if eq .AccessGrantPage.Form.GrantType "trial"}}selected{{end}}>Trial</option>
         <option value="substack_paid_through" {{if eq .AccessGrantPage.Form.GrantType "substack_paid_through"}}selected{{end}}>Substack paid-through import</option>
-        <option value="ticket_bundle" {{if eq .AccessGrantPage.Form.GrantType "ticket_bundle"}}selected{{end}}>Bitcoin++ ticket benefit</option>
+        <option value="ticket_bundle" {{if eq .AccessGrantPage.Form.GrantType "ticket_bundle"}}selected{{end}}>bitcoin++ ticket benefit</option>
         <option value="contributor" {{if eq .AccessGrantPage.Form.GrantType "contributor"}}selected{{end}}>Contributor benefit</option>
       </select></label>
-      <label>Bitcoin++ person ID<input name="person_id" value="{{.AccessGrantPage.Form.PersonID}}" required autocomplete="off" placeholder="Exact account person ID"></label>
+      <label><span class="brand-name">bitcoin++</span> person ID<input name="person_id" value="{{.AccessGrantPage.Form.PersonID}}" required autocomplete="off" placeholder="Exact account person ID"></label>
       <label>Benefit<select name="benefit" required>
         <option value="membership" {{if eq .AccessGrantPage.Form.Benefit "membership"}}selected{{end}}>Insider membership</option>
         <option value="article" {{if eq .AccessGrantPage.Form.Benefit "article"}}selected{{end}}>One article</option>

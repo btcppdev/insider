@@ -17,10 +17,10 @@ func TestExtractArticleContextLinksRecognizesOnlyBitcoinPlusPlusProfilesAndTalks
 	if len(links) != 2 {
 		t.Fatalf("context links = %#v, want one profile and one talk", links)
 	}
-	if links[0].URL != "https://btcpp.dev/whois/alice" || links[0].Kind != "Bitcoin++ profile" || links[0].Title != "Alice" {
+	if links[0].URL != "https://btcpp.dev/whois/alice" || links[0].Kind != "bitcoin++ profile" || links[0].Title != "Alice" {
 		t.Errorf("profile link = %#v", links[0])
 	}
-	if links[1].URL != "https://btcpp.dev/watch/talk-1" || links[1].Kind != "Bitcoin++ talk" {
+	if links[1].URL != "https://btcpp.dev/watch/talk-1" || links[1].Kind != "bitcoin++ talk" {
 		t.Errorf("talk link = %#v", links[1])
 	}
 }

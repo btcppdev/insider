@@ -26,7 +26,7 @@ func TestSubCentRefundFulfillmentAndReceipt(t *testing.T) {
 	defer mailer.Close()
 	server := NewServer(ServerConfig{CommerceFulfillmentToken: "fulfillment-secret", MailerFrom: "Insider <insider@example.test>", MailerDomain: "example.test", MailerSecret: "fixture", MailerEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	payload := openAccessFulfillmentPayload{EventID: "opennode:subcent-paid", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct, SourceReference: "purchase:subcent", OrderPublicID: "order-subcent", PersonID: "reader-subcent", BuyerEmail: "reader@example.test", Description: "Insider membership", Provider: "opennode", ProviderReference: "charge-subcent", MerchantName: "Bitcoin++", AmountCents: MonthlyMembershipCents, SettledSats: 1000000, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now, AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0)}
+	payload := openAccessFulfillmentPayload{EventID: "opennode:subcent-paid", EventKind: OpenAccessSettled, ProductCode: monthlyMembershipProduct, SourceReference: "purchase:subcent", OrderPublicID: "order-subcent", PersonID: "reader-subcent", BuyerEmail: "reader@example.test", Description: "Insider membership", Provider: "opennode", ProviderReference: "charge-subcent", MerchantName: "bitcoin++", AmountCents: MonthlyMembershipCents, SettledSats: 1000000, Currency: "USD", QuotedAt: now.Add(-time.Minute), OccurredAt: now, AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0)}
 	post := func(payload openAccessFulfillmentPayload) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, _ := json.Marshal(payload)

@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-const socialCardDesign = "insider-1"
+const socialCardDesign = "insider-2"
 const socialCardWidth, socialCardHeight = 1200, 630
 const socialImageLimit = 8 << 20
 

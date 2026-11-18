@@ -23,11 +23,11 @@ let
 in
 {
   options.services.btcpp-insider = {
-    enable = lib.mkEnableOption "Bitcoin++ Insider";
+    enable = lib.mkEnableOption "bitcoin++ Insider";
     package = lib.mkOption {
       type = lib.types.package;
       default = defaultPackage;
-      description = "The Bitcoin++ Insider server package.";
+      description = "The bitcoin++ Insider server package.";
     };
     listen = lib.mkOption {
       type = lib.types.str;
@@ -42,7 +42,7 @@ in
     bitcoinPlusPlusURL = lib.mkOption {
       type = lib.types.str;
       default = "https://btcpp.dev";
-      description = "Bitcoin++ identity, billing, profile, and mailing-list origin.";
+      description = "bitcoin++ identity, billing, profile, and mailing-list origin.";
     };
     environmentFile = lib.mkOption {
       type = lib.types.path;
@@ -84,7 +84,7 @@ in
     users.groups.btcpp-insider = { };
 
     systemd.services.btcpp-insider = {
-      description = "Bitcoin++ Insider publishing platform";
+      description = "bitcoin++ Insider publishing platform";
       wantedBy = [ "multi-user.target" ];
       after = [
         "network-online.target"

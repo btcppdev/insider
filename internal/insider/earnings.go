@@ -59,7 +59,7 @@ func DefaultAuthorEarningsPreference(personID string) *AuthorEarningsPreference 
 
 func (preference *AuthorEarningsPreference) Validate() error {
 	if preference == nil || strings.TrimSpace(preference.PersonID) == "" {
-		return errors.New("earnings preference requires a Bitcoin++ person ID")
+		return errors.New("earnings preference requires a bitcoin++ person ID")
 	}
 	switch preference.Destination {
 	case EarningsToAuthor:

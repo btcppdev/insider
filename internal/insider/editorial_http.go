@@ -132,7 +132,7 @@ func (server *Server) applyContributorAssignments(r *http.Request, publication *
 	for _, id := range ids {
 		person, ok := known[id]
 		if !ok {
-			return errors.New("choose contributors from the Bitcoin++ directory")
+			return errors.New("choose contributors from the bitcoin++ directory")
 		}
 		if !seen[id] {
 			assigned = append(assigned, person)

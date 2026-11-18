@@ -42,12 +42,12 @@ type SubstackEpisodeMapping struct {
 }
 
 type SubstackImportConfig struct {
-	Authors          []SubstackAuthorMapping            `json:"authors"`
-	DefaultAuthor    *Author                            `json:"default_author,omitempty"`
-	Sections         map[string]PublicationSeries       `json:"sections,omitempty"`
-	Episodes         map[string]SubstackEpisodeMapping  `json:"episodes,omitempty"`
-	Streams          []string                           `json:"streams,omitempty"`
-	SubscriberPeople map[string]string                  `json:"subscriber_people,omitempty"`
+	Authors          []SubstackAuthorMapping           `json:"authors"`
+	DefaultAuthor    *Author                           `json:"default_author,omitempty"`
+	Sections         map[string]PublicationSeries      `json:"sections,omitempty"`
+	Episodes         map[string]SubstackEpisodeMapping `json:"episodes,omitempty"`
+	Streams          []string                          `json:"streams,omitempty"`
+	SubscriberPeople map[string]string                 `json:"subscriber_people,omitempty"`
 }
 
 type SubstackImportIssue struct {
@@ -111,26 +111,26 @@ type SubstackImportSummary struct {
 }
 
 type SubstackImportReport struct {
-	Mode            string                 `json:"mode"`
-	Source          string                 `json:"source"`
-	PostsCSV        string                 `json:"posts_csv,omitempty"`
-	SubscribersCSV  string                 `json:"subscribers_csv,omitempty"`
-	GeneratedAt     time.Time              `json:"generated_at"`
-	Blocking        bool                   `json:"blocking"`
-	Summary         SubstackImportSummary  `json:"summary"`
-	Issues          []SubstackImportIssue  `json:"issues"`
-	Applied         *SubstackImportResult  `json:"applied,omitempty"`
+	Mode           string                `json:"mode"`
+	Source         string                `json:"source"`
+	PostsCSV       string                `json:"posts_csv,omitempty"`
+	SubscribersCSV string                `json:"subscribers_csv,omitempty"`
+	GeneratedAt    time.Time             `json:"generated_at"`
+	Blocking       bool                  `json:"blocking"`
+	Summary        SubstackImportSummary `json:"summary"`
+	Issues         []SubstackImportIssue `json:"issues"`
+	Applied        *SubstackImportResult `json:"applied,omitempty"`
 }
 
 type SubstackImportResult struct {
-	PostsCreated               int `json:"posts_created"`
-	PostsReplayed              int `json:"posts_replayed"`
-	SubscribersCreated         int `json:"subscribers_created"`
-	SubscribersReplayed        int `json:"subscribers_replayed"`
-	LegacyMembershipsRecorded  int `json:"legacy_memberships_recorded"`
-	LegacyMembershipsResolved  int `json:"legacy_memberships_resolved"`
-	LegacyMembershipsPending   int `json:"legacy_memberships_pending"`
-	LegacyMembershipsExpired   int `json:"legacy_memberships_expired"`
+	PostsCreated              int `json:"posts_created"`
+	PostsReplayed             int `json:"posts_replayed"`
+	SubscribersCreated        int `json:"subscribers_created"`
+	SubscribersReplayed       int `json:"subscribers_replayed"`
+	LegacyMembershipsRecorded int `json:"legacy_memberships_recorded"`
+	LegacyMembershipsResolved int `json:"legacy_memberships_resolved"`
+	LegacyMembershipsPending  int `json:"legacy_memberships_pending"`
+	LegacyMembershipsExpired  int `json:"legacy_memberships_expired"`
 }
 
 func (plan *SubstackImportPlan) Blocking() bool {
@@ -295,7 +295,7 @@ func normalizeSubstackImportConfig(config SubstackImportConfig) (SubstackImportC
 	for email, personID := range config.SubscriberPeople {
 		email, personID = normalizeEmail(email), strings.TrimSpace(personID)
 		if email == "" || personID == "" {
-			return config, errors.New("subscriber_people entries need a valid email and Bitcoin++ person ID")
+			return config, errors.New("subscriber_people entries need a valid email and bitcoin++ person ID")
 		}
 		cleanPeople[email] = personID
 	}
@@ -320,7 +320,7 @@ func normalizeImportedAuthor(author Author) Author {
 
 func validateImportedAuthor(author Author) error {
 	if author.PersonID == "" || author.Name == "" || author.PublicID == "" || author.ProfileURL == "" {
-		return errors.New("Bitcoin++ person_id, public_id, name, and profile_url are required")
+		return errors.New("bitcoin++ person_id, public_id, name, and profile_url are required")
 	}
 	return nil
 }
@@ -381,7 +381,9 @@ func (plan *SubstackImportPlan) planPosts(ctx context.Context, archive substackA
 
 func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceID string, config SubstackImportConfig) (*Publication, string, []SubstackImportIssue) {
 	var issues []SubstackImportIssue
-	issue := func(severity, field, message string) { issues = append(issues, SubstackImportIssue{Severity: severity, ObjectKind: "post", SourceID: sourceID, Field: field, Message: message}) }
+	issue := func(severity, field, message string) {
+		issues = append(issues, SubstackImportIssue{Severity: severity, ObjectKind: "post", SourceID: sourceID, Field: field, Message: message})
+	}
 	title, slug := strings.TrimSpace(importField(row, "title")), strings.TrimSpace(importField(row, "slug"))
 	if title == "" {
 		issue("error", "title", "post title is empty")
@@ -763,7 +765,7 @@ func resolveSubstackAuthors(row importCSVRow, sourceID string, config SubstackIm
 			}
 		}
 		if matched == nil {
-			issues = append(issues, SubstackImportIssue{Severity: "error", ObjectKind: "post", SourceID: sourceID, Field: "bylines", Message: fmt.Sprintf("no Bitcoin++ author mapping for Substack byline id=%q handle=%q name=%q", candidate.ID, candidate.Handle, candidate.Name)})
+			issues = append(issues, SubstackImportIssue{Severity: "error", ObjectKind: "post", SourceID: sourceID, Field: "bylines", Message: fmt.Sprintf("no bitcoin++ author mapping for Substack byline id=%q handle=%q name=%q", candidate.ID, candidate.Handle, candidate.Name)})
 			continue
 		}
 		if !seen[matched.PersonID] {
@@ -889,7 +891,10 @@ func importChecksum(value any) ([sha256.Size]byte, error) {
 }
 
 func planPostHTMLFile(names []string, sourceID, slug string) string {
-	type match struct{ name string; score int }
+	type match struct {
+		name  string
+		score int
+	}
 	var matches []match
 	for _, name := range names {
 		if !strings.EqualFold(filepath.Ext(name), ".html") && !strings.EqualFold(filepath.Ext(name), ".htm") {
@@ -951,7 +956,9 @@ type directorySubstackArchive struct {
 	names []string
 }
 
-func (archive *directorySubstackArchive) Names() []string { return append([]string(nil), archive.names...) }
+func (archive *directorySubstackArchive) Names() []string {
+	return append([]string(nil), archive.names...)
+}
 func (archive *directorySubstackArchive) Read(name string, maximum int64) ([]byte, error) {
 	clean := filepath.Clean(filepath.FromSlash(name))
 	if clean == "." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {

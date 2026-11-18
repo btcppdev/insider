@@ -132,6 +132,11 @@ Supported delivery modes are `as_published` and `weekly_digest`; a digest can be
 chosen only where `allows_digest` is true. Changing frequency alone never opts
 someone in. Other streams and the existing pause remain unchanged.
 
+`as_published` is labeled **Each new post** in reader preferences: one email per
+post at its configured email time. `weekly_digest` collects eligible posts into
+one roundup per stream, on the recurring schedule configured by an editor at
+`/studio/digests`. Empty weeks are skipped.
+
 Pause email with `{"paused_until":"2027-01-20T21:00:00Z"}`, using a future time
 within one year, or resume with `{"paused_until":null}`. This pauses newsletter
 delivery, not paid membership or billing. Turn off all streams with

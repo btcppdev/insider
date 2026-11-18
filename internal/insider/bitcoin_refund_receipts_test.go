@@ -36,7 +36,7 @@ func TestBitcoinRefundReceiptStores(t *testing.T) {
 				if err := store.ApplyMembershipEvent(ctx, settled); err != nil {
 					t.Fatal(err)
 				}
-				receipt := &Receipt{SourceReference: settled.SourceReference, OrderPublicID: "order:" + id, PersonID: settled.PersonID, BuyerEmail: "reader@example.test", ProductCode: settled.ProductCode, Description: "Membership", Provider: "opennode", ProviderReference: "charge:" + id, MerchantName: "Bitcoin++", AmountCents: settled.AmountCents, SettledSats: 1001, Currency: "USD", QuotedAt: now, PaidAt: now}
+				receipt := &Receipt{SourceReference: settled.SourceReference, OrderPublicID: "order:" + id, PersonID: settled.PersonID, BuyerEmail: "reader@example.test", ProductCode: settled.ProductCode, Description: "Membership", Provider: "opennode", ProviderReference: "charge:" + id, MerchantName: "bitcoin++", AmountCents: settled.AmountCents, SettledSats: 1001, Currency: "USD", QuotedAt: now, PaidAt: now}
 				if _, err := store.SaveReceipt(ctx, receipt); err != nil {
 					t.Fatal(err)
 				}

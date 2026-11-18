@@ -16,6 +16,22 @@ func TestRenderMarkdownSkipsRawHTML(t *testing.T) {
 	}
 }
 
+func TestRenderMarkdownTableRetainsSemanticsInKeyboardScrollableRegion(t *testing.T) {
+	rendered := string(RenderMarkdown("| Network | Capacity |\n| --- | ---: |\n| **Lightning** | 210 |\n\nAfter the table."))
+	for _, expected := range []string{
+		`<div class="table-scroll" role="region" aria-label="Data table" tabindex="0"><table>`,
+		"<thead>", "<th>Network</th>", "<tbody>", "<strong>Lightning</strong>",
+		"</table></div>\n", "<p>After the table.</p>",
+	} {
+		if !strings.Contains(rendered, expected) {
+			t.Fatalf("table lost accessible structure %q: %s", expected, rendered)
+		}
+	}
+	if strings.Count(rendered, "<table>") != 1 || strings.Count(rendered, "</table>") != 1 {
+		t.Fatalf("unbalanced table rendering: %s", rendered)
+	}
+}
+
 func TestRenderMarkdownHonorsFencedCodeLanguages(t *testing.T) {
 	rendered := string(RenderMarkdown("```diff\n-old default\n+new default\n```\n\n```cpp\nint main() { return 0; }\n```"))
 	for _, expected := range []string{
@@ -108,7 +124,7 @@ func TestRenderMarkdownEmbedsUploadedVideoAndAudio(t *testing.T) {
 	rendered := string(RenderMarkdown(`![Demo clip](https://cdn.example/demo.mp4 "video")
 
 ![Episode](https://cdn.example/episode.mp3 "audio")`))
-	if !strings.Contains(rendered, `<video controls`) || !strings.Contains(rendered, `src="https://cdn.example/demo.mp4"`) {
+	if !strings.Contains(rendered, `<video controls playsinline`) || !strings.Contains(rendered, `src="https://cdn.example/demo.mp4"`) {
 		t.Fatalf("video was not embedded: %s", rendered)
 	}
 	if !strings.Contains(rendered, `<audio controls`) || !strings.Contains(rendered, `src="https://cdn.example/episode.mp3"`) {
@@ -145,11 +161,11 @@ func TestRenderMarkdownDoesNotEmbedUntrustedOrOrdinaryXLinks(t *testing.T) {
 }
 
 func TestRenderMarkdownEmbedsYouTubeVideoWithEmailFallback(t *testing.T) {
-	rendered := string(RenderMarkdown(`[Bitcoin++ talk](https://youtu.be/M7lc1UVf-VE?t=42 "youtube-embed")`))
+	rendered := string(RenderMarkdown(`[bitcoin++ talk](https://youtu.be/M7lc1UVf-VE?t=42 "youtube-embed")`))
 	if !strings.Contains(rendered, `<iframe class="youtube-embed__player"`) || !strings.Contains(rendered, `src="https://www.youtube-nocookie.com/embed/M7lc1UVf-VE"`) {
 		t.Fatalf("YouTube video was not embedded with the privacy-enhanced player: %s", rendered)
 	}
-	if !strings.Contains(rendered, `href="https://www.youtube.com/watch?v=M7lc1UVf-VE"`) || !strings.Contains(rendered, `Bitcoin++ talk ↗`) {
+	if !strings.Contains(rendered, `href="https://www.youtube.com/watch?v=M7lc1UVf-VE"`) || !strings.Contains(rendered, `bitcoin++ talk ↗`) {
 		t.Fatalf("YouTube embed is missing its canonical email fallback: %s", rendered)
 	}
 }

@@ -178,6 +178,14 @@ func newMarkdownParser() *parser.Parser {
 }
 
 func renderEmbeddedContent(w io.Writer, node ast.Node, entering bool) (ast.WalkStatus, bool) {
+	if _, ok := node.(*ast.Table); ok {
+		if entering {
+			_, _ = io.WriteString(w, `<div class="table-scroll" role="region" aria-label="Data table" tabindex="0"><table>`)
+		} else {
+			_, _ = io.WriteString(w, "</table></div>\n")
+		}
+		return ast.GoToNext, true
+	}
 	if codeBlock, ok := node.(*ast.CodeBlock); ok && len(codeBlock.Info) > 0 {
 		return renderFencedCodeBlock(w, codeBlock, entering)
 	}
@@ -214,7 +222,11 @@ func renderEmbeddedContent(w io.Writer, node ast.Node, entering bool) (ast.WalkS
 	}
 	escapedURL := html.EscapeString(destination)
 	escapedLabel := html.EscapeString(label)
-	_, _ = fmt.Fprintf(w, `<span class="embedded-media embedded-media--%s"><%s controls preload="metadata" src="%s" aria-label="%s"><a href="%s">Open %s</a></%s><span class="embedded-media__caption">%s</span></span>`, kind, kind, escapedURL, escapedLabel, escapedURL, escapedLabel, kind, escapedLabel)
+	inline := ""
+	if kind == "video" {
+		inline = " playsinline"
+	}
+	_, _ = fmt.Fprintf(w, `<span class="embedded-media embedded-media--%s"><%s controls%s preload="metadata" src="%s" aria-label="%s"><a href="%s">Open %s</a></%s><span class="embedded-media__caption">%s</span></span>`, kind, kind, inline, escapedURL, escapedLabel, escapedURL, escapedLabel, kind, escapedLabel)
 	return ast.SkipChildren, true
 }
 

@@ -54,7 +54,7 @@ func (store *PostgresStore) GetOrCreateSubscriber(ctx context.Context, email, pe
 		}
 
 		if personID != "" && currentPersonID != "" && currentPersonID != personID {
-			return nil, errors.New("email is already linked to another Bitcoin++ account")
+			return nil, errors.New("email is already linked to another bitcoin++ account")
 		}
 		if personID != "" && currentPersonID == "" {
 			if err := ensureSubscriberPersonAvailable(ctx, tx, subscriberID, personID); err != nil {
@@ -95,7 +95,7 @@ func ensureSubscriberPersonAvailable(ctx context.Context, tx pgx.Tx, subscriberI
 	var existing string
 	err := tx.QueryRow(ctx, `SELECT id::text FROM insider_subscribers WHERE person_id=$1 FOR UPDATE`, personID).Scan(&existing)
 	if err == nil && existing != subscriberID {
-		return errors.New("Bitcoin++ account is already linked to another Insider subscriber")
+		return errors.New("bitcoin++ account is already linked to another Insider subscriber")
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err

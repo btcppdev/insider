@@ -93,7 +93,7 @@ func renderSocialCard(data socialCardData, cover image.Image) ([]byte, error) {
 	c.rect(0, 0, 1200, 630, cardInk)
 	c.rect(0, 0, 1200, 7, cardOrange)
 	xdraw.CatmullRom.Scale(c.RGBA, image.Rect(52, 33, 276, 113), fonts.logo, fonts.logo.Bounds(), draw.Over, nil)
-	c.text("THE INSIDE SCOOP FROM BITCOIN++", fonts.mono, 16, 330, 81, cardMuted)
+	c.text("THE INSIDE SCOOP FROM bitcoin++", fonts.mono, 16, 330, 81, cardMuted)
 	label := strings.ToUpper(socialKindLabel(data.Kind))
 	c.rect(988, 49, 160, 40, cardOrange)
 	c.center(label, fonts.mono, 19, 1068, 77, cardInk)

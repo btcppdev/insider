@@ -52,4 +52,9 @@ Cover images should remain intelligible after mild desaturation and contrast tre
 
 ## Voice
 
+Always write **bitcoin++** with a lowercase **b**, including at the start of a
+sentence, in headings, metadata, emails, feeds, and image captions. Uppercase
+register styles must preserve the lowercase brand name; use the `brand-name`
+class when the surrounding label is uppercase.
+
 Labels are terse and factual: `ENTRY`, `FORMAT`, `ACCESS`, `CANONICAL`, `SYNDICATION`. Headlines stay human and editorial. Never fabricate verification, liveness, block height, relay count, readership, or other telemetry just to make a page look technical.

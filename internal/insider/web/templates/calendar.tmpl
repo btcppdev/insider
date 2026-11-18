@@ -1,0 +1,92 @@
+{{define "content"}}
+<section class="calendar-desk">
+  <nav class="calendar-workspace" aria-label="Editorial workspace"><a href="/studio">Publications</a><a href="/studio/calendar" aria-current="page">Calendar</a>{{if .User.CanReport}}<a href="/studio/board">Story board</a><a href="/studio/digests">Weekly digests</a>{{end}}</nav>
+  <header class="calendar-heading"><div><p class="eyebrow">The publishing rhythm</p><h1>Publication calendar<span>.</span></h1><p>See what’s going out, and when.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span aria-hidden="true">＋</span></a>{{end}}</header>
+  {{if .Notice}}<p class="calendar-notice" role="status">{{.Notice}}</p>{{end}}
+  {{with .Calendar}}
+  <div class="calendar-toolbar">
+    <div class="calendar-navigation"><a class="calendar-today" href="{{.TodayURL}}">Today</a><a class="calendar-arrow" href="{{.PreviousURL}}" aria-label="Previous {{if eq .View "week"}}week{{else}}month{{end}}">←</a><a class="calendar-arrow" href="{{.NextURL}}" aria-label="Next {{if eq .View "week"}}week{{else}}month{{end}}">→</a><h2 id="calendar-period">{{.Label}}</h2></div>
+    <nav class="calendar-modes" aria-label="Calendar view">{{range .Modes}}<a href="{{.URL}}" {{if .Active}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+  </div>
+  <details class="calendar-filter-panel" {{if or .Query .Channel}}open{{end}}><summary>Search &amp; date filters{{if .Query}}<span>“{{.Query}}”</span>{{end}}{{if .Channel}}<span>{{.ChannelLabel}}</span>{{end}}</summary>
+  <form class="calendar-filters" method="get" action="/studio/calendar">
+    <input type="hidden" name="view" value="{{.View}}">
+    <div class="calendar-search"><label for="calendar-search">Find a publication</label><input id="calendar-search" name="q" type="search" placeholder="Search titles, summaries, or tags" value="{{.Query}}"></div>
+    <div><label for="calendar-channel">Destination</label><select id="calendar-channel" name="channel"><option value="">All destinations</option>{{range .Channels}}<option value="{{.Value}}" {{if .Active}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+    <div><label for="calendar-date">Jump to date</label><input id="calendar-date" type="date" name="date" min="1900-01-01" max="9998-12-31" value="{{.Date}}" required></div>
+    <button class="button button--secondary">Apply</button>
+  </form></details>
+  <div class="calendar-context"><p><b>{{.Count}}</b> {{if eq .Count 1}}channel entry{{else}}channel entries{{end}} · Times in <strong>{{$.EditorialTimezone}}</strong></p><a href="{{.ListURL}}">Upcoming list →</a></div>
+  <div class="calendar-grid calendar-grid--{{.View}}" aria-labelledby="calendar-period">
+    <div class="calendar-weekday" aria-hidden="true">Mon</div><div class="calendar-weekday" aria-hidden="true">Tue</div><div class="calendar-weekday" aria-hidden="true">Wed</div><div class="calendar-weekday" aria-hidden="true">Thu</div><div class="calendar-weekday" aria-hidden="true">Fri</div><div class="calendar-weekday" aria-hidden="true">Sat</div><div class="calendar-weekday" aria-hidden="true">Sun</div>
+    {{range .Days}}<section class="calendar-day {{if not .InPeriod}}calendar-day--outside{{end}} {{if .Today}}calendar-day--today{{end}}" aria-label="{{.Date.Format "Monday, January 2, 2006"}}">
+      <header><a href="{{.URL}}" aria-label="View week of {{.Date.Format "January 2, 2006"}}" {{if .Today}}aria-current="date"{{end}}><span class="calendar-day-month">{{.Date.Format "Jan"}}</span> {{.Date.Day}}</a><span class="calendar-day-count">{{if .Events}}{{len .Events}}<span class="sr-only"> entries</span>{{end}}</span></header>
+      <div class="calendar-day-events">{{range .GridEvents}}{{template "calendar-event" .}}{{end}}{{if .More}}<a class="calendar-more" href="{{.URL}}">+ {{.More}} more<span class="sr-only"> on {{.Date.Format "January 2"}}; view week</span></a>{{end}}</div>
+      <div class="calendar-day-dots" aria-hidden="true">{{range .Events}}<i class="calendar-dot--{{.Channel}}"></i>{{end}}</div>
+    </section>{{end}}
+  </div>
+  {{if eq .Count 0}}<div class="calendar-empty"><h3>{{if .Query}}No matching publications.{{else}}Room for the next story.{{end}}</h3><p>{{if or .Query .Channel}}Try another date or change the filters.{{else}}Nothing is on the calendar for this {{if eq .View "week"}}week{{else}}month{{end}}. Schedule a story from its editor to see it here.{{end}}</p></div>{{end}}
+  <div class="calendar-agenda calendar-agenda--{{.View}}" aria-label="{{.Label}} agenda">
+    {{range .Agenda}}<section class="calendar-agenda-day {{if .Today}}calendar-agenda-day--today{{end}}"><h3><time datetime="{{.Date.Format "2006-01-02"}}">{{.Date.Format "Mon, Jan 2"}}</time>{{if .Today}}<span>Today</span>{{end}}</h3><div>{{range .Events}}{{template "calendar-event" .}}{{else}}<p class="calendar-free-day">Nothing scheduled.</p>{{end}}</div></section>{{end}}
+  </div>
+  <footer class="calendar-notes"><div class="calendar-legend" aria-label="Calendar legend">{{range .Channels}}<span><i class="calendar-dot--{{.Value}}"></i> {{.Label}}</span>{{end}}</div><p>Each entry is one destination. Open it to review or change its schedule. Social publishing starts after the website version is live.{{if .HasRecurring}} Weekly digest slots appear in advance; empty weeks are skipped.{{end}}</p></footer>
+  {{end}}
+</section>
+<dialog class="calendar-editor" id="calendar-editor" aria-labelledby="calendar-editor-title">
+  <div class="calendar-editor-top"><span class="eyebrow">Schedule details</span><button type="button" class="calendar-editor-close" aria-label="Close schedule details" data-calendar-close>×</button></div>
+  <h2 id="calendar-editor-title" tabindex="-1">Loading schedule…</h2>
+  <p class="calendar-editor-subtitle" data-calendar-subtitle></p>
+  <p class="calendar-editor-error" role="alert" tabindex="-1" data-calendar-error hidden></p>
+  <button class="calendar-reload" type="button" data-calendar-reload hidden>Reload details</button>
+  <div data-calendar-content hidden>
+    <p class="calendar-editor-reason" data-calendar-reason hidden></p>
+    <form data-calendar-form method="post">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="version">
+      <input type="hidden" name="return_to">
+      <div class="calendar-editor-columns" data-calendar-publication>
+        <fieldset class="calendar-editor-fields" data-calendar-post-fields>
+          <legend>Publication timing</legend>
+          <p class="calendar-editor-hint">Times in <strong data-calendar-timezone></strong>.</p>
+          <label for="calendar-publish-at">Website publication</label>
+          <input id="calendar-publish-at" type="datetime-local" name="publish_at" required>
+          <div data-calendar-email-time>
+            <label for="calendar-email-at">Email send time <span>(optional)</span></label>
+            <input id="calendar-email-at" type="datetime-local" name="email_send_at">
+            <p class="calendar-editor-hint">Leave blank to send with the website publication.</p>
+          </div>
+          <h3>Publish to</h3>
+          <div class="calendar-destination-options" data-calendar-destinations></div>
+          <p class="calendar-editor-hint">Selected social channels start after the website goes live.</p>
+        </fieldset>
+        <section class="calendar-current-schedule" aria-label="Current schedule">
+          <h3>Current schedule</h3><p class="calendar-editor-hint">Saved times and delivery status</p>
+          <ul data-calendar-deliveries></ul>
+        </section>
+      </div>
+      <fieldset class="calendar-editor-fields" data-calendar-digest-fields hidden disabled>
+        <legend>Weekly email schedule</legend>
+        <p class="calendar-editor-hint">Changes apply to every future roundup in <strong data-calendar-timezone></strong>. Already generated emails keep their current schedule.</p>
+        <div class="calendar-weekly-fields"><div><label for="calendar-digest-day">Day of the week</label><select name="weekday" id="calendar-digest-day"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></div><div><label for="calendar-digest-time">Send at</label><input id="calendar-digest-time" name="time" type="time" required></div></div>
+        <label class="calendar-destination-option"><input type="checkbox" name="enabled" value="1"> Automatically send weekly</label>
+        <p class="calendar-editor-hint">Empty weeks are skipped. Uncheck to pause future rounds.</p>
+      </fieldset>
+      <p class="calendar-nostr-note" data-calendar-nostr-note hidden>A new Bunker approval is needed for this Nostr event. Saving removes the current schedule and opens the editor for approval. Schedule the story again after approving.</p>
+      <div class="calendar-editor-actions"><button class="button" type="submit" name="action" value="reschedule" data-calendar-save>Save schedule</button><button class="button button--secondary" type="submit" name="action" value="unschedule" formnovalidate data-calendar-unschedule>Return to draft</button></div>
+      <p class="calendar-editor-hint" data-calendar-unschedule-hint>Returning to draft removes all destinations from the publication schedule.</p>
+    </form>
+    <footer class="calendar-editor-footer"><a href="/studio" data-calendar-full-editor>Open full editor →</a><button type="button" data-calendar-close>Done</button></footer>
+  </div>
+</dialog>
+{{end}}
+
+{{define "calendar-event"}}
+<a class="calendar-event calendar-event--{{.Channel}} {{if .Recurring}}calendar-event--recurring{{end}} {{if .Overdue}}calendar-event--overdue{{end}}" href="{{.URL}}" title="{{.Title}}" data-status="{{.Status}}" data-calendar-edit="{{.EditURL}}" data-calendar-channel="{{.Label}}">
+  <span class="calendar-event-time"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "3:04 PM MST"}}</time>{{if .Recurring}}<span aria-label="Recurring">↻</span>{{end}}</span>
+  <span class="calendar-event-title">{{.Title}}</span>
+  <span class="calendar-event-meta"><b class="calendar-channel"><span class="sr-only">Destination: </span>{{.Label}}</b><span>{{.Kind}}</span></span>
+  <span class="calendar-event-status">{{.Status}}</span>
+  {{if .TimingNote}}<span class="calendar-event-timing-note">{{.TimingNote}}</span>{{end}}
+  {{if .Authors}}<span class="calendar-event-author">{{.Authors}}</span>{{end}}
+</a>
+{{end}}

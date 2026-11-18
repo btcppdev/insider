@@ -1,6 +1,6 @@
 # Shared refund integration
 
-Bitcoin++ commerce owns original payment evidence, refunds, approved access
+bitcoin++ commerce owns original payment evidence, refunds, approved access
 decisions and payout accounting. Insider receives authenticated financial facts
 and keeps receipt presentation records plus its own reading-access grants.
 Ordinary cancellation does not generate a refund. Permanent-closure Bitcoin
@@ -38,7 +38,7 @@ Public-access contribution reversals remain a separate reviewed workflow.
 
 ## Local verification — September 29, 2026
 
-- Shared Bitcoin++ branch: `codex/alerts-current` in
+- Shared bitcoin++ branch: `codex/alerts-current` in
   `/Users/niftynei/dev/notifs/target/btcpp-alerts-current`.
 - Website branch: `codex/shared-refund-receipts`, based on Insider `main`.
 - Fresh Insider database: `insider_refund_receipts_20260929` on local port 55483.

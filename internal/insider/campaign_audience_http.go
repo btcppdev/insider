@@ -15,7 +15,11 @@ func (server *Server) freezeCampaignAudience(ctx context.Context, publication *P
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	eligible, err := server.store.EligibleSubscribers(ctx, publication.EmailStreams, DeliveryAsPublished, delivery.AvailableAt)
+	mode := DeliveryAsPublished
+	if publication.Kind == KindDigest {
+		mode = DeliveryWeeklyDigest
+	}
+	eligible, err := server.store.EligibleSubscribers(ctx, publication.EmailStreams, mode, time.Now().UTC())
 	if err != nil {
 		return nil, fmt.Errorf("resolve local Insider consent: %w", err)
 	}
@@ -31,7 +35,7 @@ func (server *Server) freezeCampaignAudience(ctx context.Context, publication *P
 	}
 	audience := &CampaignAudience{
 		DeliveryID: delivery.ID, PublicationID: publication.ID, IdempotencyKey: delivery.IdempotencyKey,
-		Streams: append([]string(nil), publication.EmailStreams...), DeliveryMode: DeliveryAsPublished,
+		Streams: append([]string(nil), publication.EmailStreams...), DeliveryMode: mode,
 		Recipients: resolved, Suppressed: len(candidates) - len(resolved), FrozenAt: time.Now().UTC(),
 	}
 	return server.store.FreezeCampaignAudience(ctx, audience)

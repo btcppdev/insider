@@ -2,9 +2,9 @@
 
 ## Ownership boundary
 
-`btcpp.dev` remains the system of record for people, OAuth identity, public profiles, and global editorial roles. Shared Bitcoin++ infrastructure may retain provider credentials, financial records, delivery addresses, and global mail suppression. Insider is the product authority: it owns publications, schedules, rendered content, memberships, access grants, one-time article access, newsletter consent and streams, notification preferences, subscriber tokens, syndication state, search documents, and content analytics.
+`btcpp.dev` remains the system of record for people, OAuth identity, public profiles, and global editorial roles. Shared bitcoin++ infrastructure may retain provider credentials, financial records, delivery addresses, and global mail suppression. Insider is the product authority: it owns publications, schedules, rendered content, memberships, access grants, one-time article access, newsletter consent and streams, notification preferences, subscriber tokens, syndication state, search documents, and content analytics.
 
-That boundary prevents a second identity system without giving the account website ownership of the Insider relationship. Insider checks identity and global roles returned by Bitcoin++ OAuth, stores the stable Bitcoin++ person ID plus a display snapshot for durable bylines, and loads access and subscription state from its own database. Article-specific collaborators and administrative grants are local Insider records.
+That boundary prevents a second identity system without giving the account website ownership of the Insider relationship. Insider checks identity and global roles returned by bitcoin++ OAuth, stores the stable bitcoin++ person ID plus a display snapshot for durable bylines, and loads access and subscription state from its own database. Article-specific collaborators and administrative grants are local Insider records.
 
 Reporters can view and edit all posts, but can schedule and publish only their own. Contributors can access only assigned posts and cannot schedule or publish. Their edits to scheduled or published content remain private revisions until a reporter or editor approves them; approval of a scheduled revision returns it to review for rescheduling. Assignment checks and optimistic version checks run under the same database lock as editorial saves.
 
@@ -29,15 +29,15 @@ Reporters can view and edit all posts, but can schedule and publish only their o
                  ▲
                  │ verified fulfillment events
         ┌────────┴─────────────────────────┐
-        │ shared Bitcoin++ commerce        │
+        │ shared bitcoin++ commerce        │
         │ orders · payments · refunds      │
         │ Stripe · OpenNode · future CLN   │
         └──────────────────────────────────┘
 ```
 
-All reader-facing membership, billing, newsletter, notification, and purchase controls are rendered at `insider.btcpp.dev/account`. Insider calls commerce and delivery infrastructure server to server; the private Bitcoin++ account dashboard only shows the projected `none`/`free`/`paid` subscriber tier, coarse newsletter status, and a “Manage on Insider” link. Paid tier and newsletter consent remain independent.
+All reader-facing membership, billing, newsletter, notification, and purchase controls are rendered at `insider.btcpp.dev/account`. Insider calls commerce and delivery infrastructure server to server; the private bitcoin++ account dashboard only shows the projected `none`/`free`/`paid` subscriber tier, coarse newsletter status, and a “Manage on Insider” link. Paid tier and newsletter consent remain independent.
 
-The status projection never makes subscription information public. The Insider organization inside Bitcoin++ issues explicit free- or paid-subscriber badges, and each person independently accepts or adds a badge through the Bitcoin++ badge system before it appears on `/whois`. Badges are public recognition, not authorization evidence.
+The status projection never makes subscription information public. The Insider organization inside bitcoin++ issues explicit free- or paid-subscriber badges, and each person independently accepts or adds a badge through the bitcoin++ badge system before it appears on `/whois`. Badges are public recognition, not authorization evidence.
 
 ## Publication workflow
 
@@ -53,11 +53,11 @@ For an unauthenticated reader or a signed-in reader without access, the article 
 
 Breaking and security tags create a second editorial guardrail. A permanently member-only story with one of those tags cannot be scheduled or published until an editor persists an explicit acknowledgement; setting `public_at` makes it a timed early-access story and removes that requirement.
 
-Member responses use `Cache-Control: private, no-store`, `Vary: Cookie`, and `X-Robots-Tag: noarchive`. Insider grants access from its local audited access records: any active membership grant or an active entitlement for the exact publication ID is sufficient. Grants may come from verified commerce, a manual complimentary term, a promotion/trial, a legacy Substack import, or a Bitcoin++ ticket/contributor benefit. The optional one-time checkout link is produced only when the commerce handoff is configured.
+Member responses use `Cache-Control: private, no-store`, `Vary: Cookie`, and `X-Robots-Tag: noarchive`. Insider grants access from its local audited access records: any active membership grant or an active entitlement for the exact publication ID is sufficient. Grants may come from verified commerce, a manual complimentary term, a promotion/trial, a legacy Substack import, or a bitcoin++ ticket/contributor benefit. The optional one-time checkout link is produced only when the commerce handoff is configured.
 
 The boundary also applies to public discovery and syndication. Protected body text is excluded from the public search index. Generic outbound webhooks and NIP-23 events receive only the same preview plus a canonical continuation link; public podcast RSS omits protected enclosures. Insider creates a frozen, consent-aware recipient snapshot and hands it to a separate authenticated shared-mail delivery contract. Public and free-subscriber campaigns receive their full authorized body, while member campaigns receive only the preview and member continuation link. The generic publication webhook always stays public-safe.
 
-A verified public-access fulfillment appends a campaign event, creates any buyer article/membership grant, and updates campaign progress in one transaction. Crossing the target permanently changes the article's effective access. Each contributor may opt into a presentation-safe Bitcoin++ identity snapshot; centralized labels show one named/private contributor directly or aggregate a collective release as `Open access · Funded by N readers`, while the article page carries the full opted-in contributor roll. Public credit is distinct from authorship, subscriber status, and Bitcoin++ organization badges.
+A verified public-access fulfillment appends a campaign event, creates any buyer article/membership grant, and updates campaign progress in one transaction. Crossing the target permanently changes the article's effective access. Each contributor may opt into a presentation-safe bitcoin++ identity snapshot; centralized labels show one named/private contributor directly or aggregate a collective release as `Open access · Funded by N readers`, while the article page carries the full opted-in contributor roll. Public credit is distinct from authorship, subscriber status, and bitcoin++ organization badges.
 
 ## Email and analytics
 
@@ -96,7 +96,7 @@ The general feed keeps the existing publication title, description, ownership fi
 
 ## Nostr
 
-Public articles produce NIP-23 kind `30023` addressable events containing canonical Markdown. The stable `d` tag is the Insider slug; edits reuse it. Member articles instead emit the server-generated 15% preview, an `access=members` tag, and the canonical continuation URL. When Nostr delivery is selected, Insider freezes the public-safe event at scheduling time and asks the authorized editor to approve that exact event through the Bitcoin++ managed NIP-46 signer. Insider verifies and stores the returned signed event; the outbound worker publishes it to configured relays only when `publish_at` arrives. Any relevant edit or schedule change invalidates the signature and requires approval again. The organization signing key never enters Insider. Images remain canonical CDN assets and may additionally emit NIP-94 metadata.
+Public articles produce NIP-23 kind `30023` addressable events containing canonical Markdown. The stable `d` tag is the Insider slug; edits reuse it. Member articles instead emit the server-generated 15% preview, an `access=members` tag, and the canonical continuation URL. When Nostr delivery is selected, Insider freezes the public-safe event at scheduling time and asks the authorized editor to approve that exact event through the bitcoin++ managed NIP-46 signer. Insider verifies and stores the returned signed event; the outbound worker publishes it to configured relays only when `publish_at` arrives. Any relevant edit or schedule change invalidates the signature and requires approval again. The organization signing key never enters Insider. Images remain canonical CDN assets and may additionally emit NIP-94 metadata.
 
 Partial relay acceptance remains retryable; subsequent attempts preserve acknowledgements and contact only the remaining relays for the same signed event.
 
@@ -113,7 +113,7 @@ Postgres stores a weighted English `tsvector`: title (A), summary and topics (B)
 - Raw HTML in Markdown is skipped; pages re-render from Markdown rather than trusting stored HTML.
 - X embeds accept only HTTPS status URLs on an allowlist of X/Twitter hosts and use the widget's reduced-tracking flag. The privacy policy must still disclose the request to X.
 - YouTube embeds accept only HTTPS video URLs from allowlisted YouTube hosts and use Privacy Enhanced Mode. The privacy policy must still disclose that playing or loading an embed can contact YouTube.
-- Lightning invoices come from the server-side Bitcoin++ adapter. Wallet permission is user-initiated, invoice links are reconstructed from validated BOLT11 strings, and browser-reported payment results do not grant credit.
+- Lightning invoices come from the server-side bitcoin++ adapter. Wallet permission is user-initiated, invoice links are reconstructed from validated BOLT11 strings, and browser-reported payment results do not grant credit.
 - Insider resolves email recipients and uses a service-authenticated shared-mail delivery endpoint. X uses a native user-authorized API client or a separate authenticated, public-safe webhook. Native attempts persist before sending, and ambiguous results require review to avoid duplicate posts. Nostr uses an exact event approved through the managed Bunker and direct, receipt-recorded relay publication; the organization signing key never enters Insider.
 - `DEMO_MODE` must be false in production.
 - Postgres-backed deployments persist hashed session tokens and single-use OAuth PKCE attempts across replicas and deploys. Logout and account deletion revoke durable sessions; OAuth access/refresh tokens are not retained. Demo sessions remain process-local.

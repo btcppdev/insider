@@ -25,8 +25,9 @@ are never followed with a credential.
 **Deploy the companion bitcoin++ scope/identity changes before this Insider
 release.** They add the five scopes below, their personal-token/OAuth controls,
 and `GET /api/v1/me/insider`. The companion work is on branch
-`codex/insider-editorial-api` in the bitcoin++ repository. No new Insider secret,
-OAuth browser-login scope, database column or migration is required.
+`codex/insider-editorial-api` in the bitcoin++ repository. The core editorial API
+needs no new Insider secret or browser-login scope. The shared story board adds
+Insider migration `009_story_board.sql` and reuses these same API scopes.
 
 | Token scope | Allows |
 | --- | --- |
@@ -48,6 +49,12 @@ A token can have any subset of these scopes. A normal editorial integration need
 analytics. Editorial endpoints expose no subscriber lists, individual reader
 activity, billing details or provider credentials. Separate subscriber endpoints
 allow a token owner to read their own billing information and receipts.
+
+Generated weekly digests also appear in publication listings (`kind=digest`).
+They are read-only email campaign records: source, preview, delivery status, and
+aggregate analytics are available, while creation, revision, and scheduling use
+the editor-controlled recurring schedules at `/studio/digests`. They have no
+public article URL. `kind=digest` is a listing filter, not a writable post type.
 
 ## Routes
 
@@ -72,6 +79,62 @@ not its slug. Changes to an existing publication require `If-Match`.
 | `GET /publications/{id}/source.md` | Portable Markdown with metadata front matter |
 | `GET /publications/{id}/deliveries` | Destination status, attempts and completion times |
 | `GET /publications/{id}/analytics` | Persisted aggregate web/email counters |
+
+### Shared story board
+
+`/studio/board` is shared by all reporters and editors. Every post automatically
+gets a card, including existing posts and new posts created through the API.
+Weekly digest campaigns are excluded. Contributors and readers cannot access
+these planning records.
+
+| Method and path | Scope | Purpose |
+| --- | --- | --- |
+| `GET /stories` | `insider:read` | Search and filter the shared board |
+| `POST /stories` | `insider:write` | Capture a pitch or assignment |
+| `GET /stories/{id}` | `insider:read` | Read planning details and linked article status |
+| `PATCH /stories/{id}` | `insider:write` | Edit metadata, assignment, deadline, or archive/restore |
+| `POST /stories/{id}/draft` | `insider:write` | Create one linked draft from a saved pitch; send `{}` |
+
+Writable fields are `title` (required on creation), `brief`, `notes`, `assignee`
+(display name), optional `assignee_id` (person ID for tracking), `due_date`
+(`YYYY-MM-DD`), `stage`, and `archived`. Clear text/date fields with `""`, not
+`null`. Assigning a person without an explicit stage moves an unlinked pitch to
+`assigned`; clearing the assignment returns it to `idea`. Setting `assignee`
+without `assignee_id` clears the old ID. Names may be entered freely; they are
+planning labels, not verified identity records or permission grants.
+
+Unlinked cards can move between `idea` and `assigned`; Assigned requires a name.
+Creating a draft retains the card's pitch, notes, deadline, and assignment, uses
+the working title, and makes the authenticated caller its author. The private
+pitch and notes are not copied into public article fields. Conversion is atomic:
+concurrent requests create exactly one draft and keep one card. A retry after an
+uncertain response should GET the card and use its existing `publication` link.
+
+Linked cards derive their stage from the article: `draft`, `in_review`,
+`scheduled`, or `published`. Use the existing publication review/scheduling API
+to advance it. Changing card metadata does not change the article or its byline;
+the linked `publication.title` is the current article title. Archiving only hides
+the card from the active board; it does not cancel or unpublish the article.
+
+PATCH and draft creation require the card's quoted `ETag` in `If-Match`.
+Each card also includes `etag` for list clients. This version covers both planning
+metadata and the linked article version; re-fetch after a `412` conflict.
+The integer `version` counts planning edits only. Existing API scope verification
+and role revocation apply without new bitcoin++ scopes or companion changes.
+
+List filters: `stage`, `assignee` (exact display name, ID, or `me`), `q` (title,
+pitch, notes, assignee), and `archived=false|true|all` (default `false`). Use
+`limit=1..100` (default 50) and follow `data.next`; results are ordered newest
+first by creation time and ID. Pagination is not a snapshot.
+
+```json
+{
+  "title": "Who supplies liquidity to new Lightning nodes?",
+  "brief": "Interview operators about the first month of a new node.",
+  "assignee": "Reporter name",
+  "due_date": "2026-12-01"
+}
+```
 
 ### Listings and metadata
 

@@ -109,7 +109,7 @@ resource "digitalocean_volume" "insider_beta_data" {
   name                    = "btcpp-insider-beta-data"
   size                    = var.data_volume_size_gib
   initial_filesystem_type = "ext4"
-  description             = "Persistent PostgreSQL data for the Bitcoin++ Insider beta"
+  description             = "Persistent PostgreSQL data for the bitcoin++ Insider beta"
 
   lifecycle {
     prevent_destroy = true

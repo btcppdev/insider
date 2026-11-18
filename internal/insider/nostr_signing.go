@@ -79,7 +79,7 @@ func (signer *BunkerNostrSigner) Sign(ctx context.Context, event NostrEvent, onA
 		onAuthorization = func(string) {}
 	}
 	client := nip46.NewBunker(ctx, signer.clientSecret, parsed.HostPubKey, parsed.Relays, pool, onAuthorization)
-	metadata, _ := json.Marshal(map[string]string{"name": "Bitcoin++ Insider", "url": signer.applicationURL})
+	metadata, _ := json.Marshal(map[string]string{"name": "bitcoin++ Insider", "url": signer.applicationURL})
 	if _, err := client.RPC(ctx, "connect", []string{parsed.HostPubKey.Hex(), parsed.Secret, "sign_event:30023", string(metadata)}); err != nil {
 		return nil, fmt.Errorf("connect to Bunker: %w", err)
 	}

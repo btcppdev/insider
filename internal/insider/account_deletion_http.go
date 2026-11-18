@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// accountEvent accepts the shared Bitcoin++ deletion contract. A durable pending
-// event is deliberately not a completion acknowledgement: Bitcoin++ requires 204
+// accountEvent accepts the shared bitcoin++ deletion contract. A durable pending
+// event is deliberately not a completion acknowledgement: bitcoin++ requires 204
 // and will keep retrying until all local and remote erasure is complete.
 func (server *Server) accountEvent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

@@ -66,7 +66,7 @@
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFr8aa8zxjV5lL23wR6j9/lLqPT3VjNEWYIUmN/detiF";
   };
   systemd.services.btcpp-insider-mailer-tunnel = {
-    description = "Encrypted connection to the shared Bitcoin++ mailer";
+    description = "Encrypted connection to the shared bitcoin++ mailer";
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];

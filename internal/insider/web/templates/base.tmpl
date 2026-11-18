@@ -25,15 +25,19 @@
   {{if .Published}}<meta property="article:published_time" content="{{.Published}}">{{end}}
   {{end}}
   <link rel="alternate" type="application/rss+xml" title="bitcoin++'s Insider Edition" href="/feed">
-  <link rel="alternate" type="application/rss+xml" title="Bitcoin++ Insider Podcast" href="/podcast/feed.xml">
-  <link rel="stylesheet" href="/static/app.css?v=preferences-select-all-1">
+  <link rel="alternate" type="application/rss+xml" title="bitcoin++ Insider Podcast" href="/podcast/feed.xml">
+  <link rel="stylesheet" href="/static/app.css?v=brand-case-1">
   <link rel="stylesheet" href="/static/editor-assets.css?v=embed-dialogs-1">
-  <script src="/static/app.js?v=embed-dialogs-1" defer></script>
+  <script src="/static/app.js?v=brand-case-1" defer></script>
+  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
+  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=edit-3">{{end}}
+  {{if .Calendar}}<script src="/static/calendar.js?v=edit-1" defer></script>{{end}}
+  <link rel="stylesheet" href="/static/mobile.css?v=1">
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
 <body class="{{.BodyClass}}">
   {{if .TickerPublications}}
-  <div class="site-ticker" aria-label="Latest Bitcoin++ Insider headlines">
+  <div class="site-ticker" aria-label="Latest bitcoin++ Insider headlines">
     <span class="site-ticker__label">bitcoin++</span>
     <span class="site-ticker__edition">INSIDER</span>
     <div class="site-ticker__viewport"><div class="site-ticker__track">
@@ -41,13 +45,16 @@
       <div class="site-ticker__items" aria-hidden="true">{{range .TickerPublications}}<a href="/p/{{.Slug}}" tabindex="-1"><em>{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
     </div></div>
   </div>
-  {{else}}<div class="protocol-strip" aria-hidden="true"><span>BITCOIN++ / INDEPENDENT EDITION</span><span>OPEN WEB · READER SUPPORTED · NIP-23</span></div>{{end}}
+  {{else}}<div class="protocol-strip" aria-hidden="true"><span>bitcoin++ / INDEPENDENT EDITION</span><span>OPEN WEB · READER SUPPORTED · NIP-23</span></div>{{end}}
   <header class="site-header">
     <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a>
     <nav class="site-nav" aria-label="Main navigation">
-      <a href="/">Stories</a><a href="/podcast/feed.xml">Podcast</a><a href="/search">Search</a>
-      {{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
+      {{template "site-navigation" .}}
     </nav>
+    <details class="mobile-menu">
+      <summary>Menu <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M2 4h14M2 9h14M2 14h14" stroke="currentColor" stroke-width="1.5"/></svg></summary>
+      <nav aria-label="Mobile navigation">{{template "site-navigation" .}}</nav>
+    </details>
   </header>
   <main>
     {{if .ServiceClosesAt}}<section class="service-closure" role="status" aria-label="Service closure">
@@ -64,3 +71,8 @@
   </footer>
 </body>
 </html>{{end}}
+
+{{define "site-navigation"}}
+<a href="/">Stories</a><a href="/podcast/feed.xml">Podcast</a><a href="/search">Search</a>
+{{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
+{{end}}

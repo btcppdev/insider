@@ -1,7 +1,7 @@
 # Membership, login, email and social integrations
 
 Deployed to `https://beta.btcpp.dev` on November 16, 2026. The beta connects to
-Bitcoin++ OAuth, the central email directory, shared membership management, and
+bitcoin++ OAuth, the central email directory, shared membership management, and
 the shared mailer through an encrypted SSH tunnel. The existing "btc++ insider
 edition" Bunker identity has authorized its dedicated NIP-46 client.
 
@@ -90,7 +90,7 @@ cookie tokens are stored as hashes; access/refresh tokens are not retained.
 Logout revokes the shared record, and account deletion removes linked sessions.
 Session duration remains one hour; OAuth attempts expire after ten minutes.
 
-Register the correct `/auth/callback` origin with Bitcoin++ and configure
+Register the correct `/auth/callback` origin with bitcoin++ and configure
 `BTCPP_OAUTH_CLIENT_ID` and `BTCPP_OAUTH_CLIENT_SECRET`. Demo mode remains local
 only. Memory storage is also local only.
 

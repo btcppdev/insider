@@ -5,7 +5,7 @@
   <header class="article-header">
     <div class="story-meta"><span>{{.Publication.Kind}}</span><span>{{seriesLabel .Publication}}</span><span>{{readingTime .Publication}} min read</span><span>{{.AccessLabel}}</span></div>
     <h1>{{.Publication.Title}}</h1><p class="article-dek">{{.Publication.Dek}}</p>
-    <div class="article-byline">{{range .Publication.Authors}}{{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="avatar avatar--large">{{initials .Name}}</span>{{end}}<div><p>By {{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p><time>Published {{date $.Publication.PublishedAt}}</time></div>{{end}}</div>
+    <div class="article-byline">{{range .Publication.Authors}}<div class="article-author">{{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="avatar avatar--large">{{initials .Name}}</span>{{end}}<div><p>By {{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p><time>Published {{date $.Publication.PublishedAt}}</time></div></div>{{end}}</div>
   </header>
   <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy"><b>{{.AccessLabel}}</b><span>{{.AccessExplanation}}</span>{{if .Publication.PublicAt}}{{if ne .ArticleAccess "public"}}<time>Public release: {{date .Publication.PublicAt}}</time>{{end}}{{end}}</aside>
   {{if .OpenAccessCampaign}}
@@ -20,7 +20,7 @@
         {{if .OpenAccessCheckout}}<form class="open-access-actions" method="post" action="/p/{{.Publication.Slug}}/open-access/checkout">
           <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
           <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
-          <label class="open-access-credit"><input type="checkbox" name="public_attribution" value="yes"> Credit my Bitcoin++ profile if this article opens</label>
+          <label class="open-access-credit"><input type="checkbox" name="public_attribution" value="yes"> Credit my bitcoin++ profile if this article opens</label>
           <div>
             {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="article_unlock">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</button>{{end}}
             {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="annual_membership">Join for a year · {{formatUSD 21000}}</button>{{end}}
@@ -56,7 +56,7 @@
         </section>
       </div>
       {{else}}
-      {{if .Publication.Media}}{{if eq .Publication.Kind "video"}}<video class="article-video" controls preload="metadata" poster="{{.Publication.CoverURL}}" src="{{.Publication.Media.URL}}"><a href="{{.Publication.Media.URL}}">Open the video</a></video>{{else}}<audio class="audio-player" controls preload="metadata" src="{{.Publication.Media.URL}}"></audio>{{end}}{{end}}
+      {{if .Publication.Media}}{{if eq .Publication.Kind "video"}}<video class="article-video" controls playsinline preload="metadata" poster="{{.Publication.CoverURL}}" src="{{.Publication.Media.URL}}"><a href="{{.Publication.Media.URL}}">Open the video</a></video>{{else}}<audio class="audio-player" controls preload="metadata" src="{{.Publication.Media.URL}}"></audio>{{end}}{{end}}
       <div class="prose">{{safeHTML .Publication.HTML}}</div>
       {{end}}
       <footer class="article-footer"><div class="tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div><div class="share"><span>Share this story</span><button data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share ↗</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a></div></footer>
@@ -65,7 +65,7 @@
         <div class="article-support__intro">
           <p class="eyebrow">Value for value</p>
           <h2>Send some signal back.</h2>
-          <p>Tip this story over Lightning. Bitcoin++ records the support against this byline and verifies settlement before calling it paid.</p>
+          <p>Tip this story over Lightning. bitcoin++ records the support against this byline and verifies settlement before calling it paid.</p>
           <p class="tip-provider" data-tip-provider>Checking for a WebLN wallet…</p>
         </div>
         <div class="tip-controls">
@@ -105,7 +105,7 @@
 	        {{end}}
 	      </div>{{end}}
 	      <div class="article-context__links">
-	        <span>Related on bitcoin++</span>
+	        <span>Related on <span class="brand-name">bitcoin++</span></span>
 	        <a href="{{.BitcoinPlusPlusURL}}/events"><b>Talks &amp; workshops</b><em>Browse the archive ↗</em></a>
 	      </div>
 	      {{if .Publication.Tags}}<div class="article-context__topics"><span>Follow the thread</span><div>{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div></div>{{end}}
