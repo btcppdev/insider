@@ -1,6 +1,7 @@
 {{define "content"}}
-  <div class="studio-main">{{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
-    <header class="studio-heading"><div><p class="eyebrow">Editorial desk</p><h1>Publications</h1><p class="studio-description">Drafts, reviews, and upcoming sends in one place.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span>＋</span></a>{{end}}</header>
+  <div class="studio-panel">
+    <header class="studio-page-heading"><div><p class="eyebrow">Editorial desk</p><h1>Publications<span aria-hidden="true">.</span></h1><p class="studio-description">Drafts, reviews, and upcoming sends in one place.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span>＋</span></a>{{end}}</header>
+    {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
     <nav class="studio-layout-switch" aria-label="Publication view"><a href="/studio" aria-current="page">List</a><a href="/studio/calendar">Calendar</a></nav>
     <div class="studio-overview"><a href="/studio?status=in_progress"><strong>{{.Studio.InProgress}}</strong> In progress</a><a href="/studio?status=scheduled"><strong>{{.Studio.Scheduled}}</strong> Upcoming sends</a><a href="/studio?status=published"><strong>{{.Studio.Published}}</strong> Published</a></div>
     <form class="studio-search" method="get" action="/studio"><input type="hidden" name="status" value="{{.Studio.Status}}"><label for="studio-search">Find a publication</label><div><input id="studio-search" name="q" type="search" value="{{.Studio.Query}}" placeholder="Search titles, summaries, or tags"><button class="button" type="submit">Search</button></div></form>

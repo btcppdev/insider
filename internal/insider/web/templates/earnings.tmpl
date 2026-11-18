@@ -1,8 +1,8 @@
 {{define "content"}}
-  <div class="studio-main earnings-page">
+  <div class="studio-panel earnings-page">
+    <header class="studio-page-heading"><div><p class="eyebrow">Private author settings</p><h1>Earnings &amp; giving<span aria-hidden="true">.</span></h1><p>Choose where future article earnings go.</p></div></header>
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
-    <header class="studio-heading"><div><p class="eyebrow">Private author settings</p><h1>Earnings &amp; giving</h1></div></header>
-    <div class="earnings-intro"><h2>Choose where future article earnings go.</h2><p>This preference applies prospectively when Insider's author-revenue program launches. It does not move money today, change past accruals, or make a promise about anyone's tax treatment.</p></div>
+    <div class="earnings-intro"><p>This preference applies prospectively when Insider's author-revenue program launches. It does not move money today, change past accruals, or make a promise about anyone's tax treatment.</p></div>
     <form class="earnings-form" method="post" action="/studio/earnings">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label class="earnings-choice"><input type="radio" name="destination" value="author" {{if eq .EarningsPreference.Destination "author"}}checked{{end}}><span><b>Pay my eligible balance to me</b><small>Payouts remain locked until bitcoin++ confirms the required payee documentation and destination.</small></span></label>

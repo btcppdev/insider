@@ -29,11 +29,11 @@
   <link rel="stylesheet" href="/static/app.css?v=brand-case-1">
   <link rel="stylesheet" href="/static/editor-assets.css?v=embed-dialogs-1">
   <script src="/static/app.js?v=studio-nav-1" defer></script>
-  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=studio-nav-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
-  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=studio-nav-1">{{end}}
+  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=studio-style-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
+  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=studio-style-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=edit-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=1">
-  {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=1">{{end}}
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=2">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
 <body class="{{.BodyClass}}">

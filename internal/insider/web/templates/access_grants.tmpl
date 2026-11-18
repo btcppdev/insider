@@ -1,9 +1,8 @@
 {{define "content"}}
-  <div class="studio-main access-grants-page">
+  <div class="studio-panel access-grants-page">
+    <header class="studio-page-heading"><div><p class="eyebrow">Audited policy access</p><h1>Access grants<span aria-hidden="true">.</span></h1><p>Grant access without inventing a payment.</p></div></header>
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
-    <header class="studio-heading"><div><p class="eyebrow">Audited policy access</p><h1>Access grants</h1></div></header>
     <div class="access-grants-intro">
-      <h2>Grant access without inventing a payment.</h2>
       <p>Use this desk for complimentary access, trials, imported Substack paid-through terms, ticket bundles, and contributor benefits. Each grant records who created it, why it exists, its source reference, and its exact term. It never creates a Stripe/OpenNode payment or receipt.</p>
       <aside><b>Commerce boundary</b><span>Paid memberships and $2.10 article purchases appear in the history below, but only verified settlement and reversal events may change them.</span></aside>
     </div>

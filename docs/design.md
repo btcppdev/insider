@@ -27,6 +27,7 @@ The editorial studio deliberately inverts to warm paper (`#f3f0e7`) and dark ink
 
 ## Components
 
+- **Studio pages** share the publication calendar's layout through `studio-panel` and `studio-page-heading`: the same page gutters, 800-weight Montserrat title, monospace eyebrow, Helvetica description, and vertical spacing. Keep these rules in `studio.css`; new editorial pages should not define separate page-title sizes or outer padding. Lists, settings, and cards use the same interface type scale, while article and email previews retain their publication formatting.
 - The **headline ticker** is a slim black register above the main navigation, shared visually with `btcpp.dev`. On the front page it carries real recent headlines and their access labels; on inner pages a static protocol register names the edition and open distribution formats. It must never pretend to display live status.
 - The supplied white **bitcoin++ Insider Edition** lockup is the authoritative publication mark. Preserve its proportions and framed construction; place it on black and do not reconstruct it from live text. The compact `++` cipher remains available as a secondary graphic device, not as a replacement logo.
 - **Registers and ledgers** use compact uppercase monospace type, thin rules, and real publication metadata. The eight-character entry code is a deterministic SHA-256-derived display identifier for a slug, not a security claim or canonical content hash.
