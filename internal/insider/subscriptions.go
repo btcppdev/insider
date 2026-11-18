@@ -370,6 +370,14 @@ func (store *MemoryStore) SubscriberByPreferenceToken(_ context.Context, tokenHa
 }
 
 func (store *MemoryStore) SaveSubscriberPreferences(_ context.Context, subscriberID string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time) error {
+	return store.saveSubscriberPreferences(subscriberID, preferences, pausedUntil, source, now, nil)
+}
+
+func (store *MemoryStore) SaveSubscriberPreferencesVersioned(_ context.Context, personID, subscriberID, version string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time) error {
+	return store.saveSubscriberPreferences(subscriberID, preferences, pausedUntil, source, now, &subscriberPreferenceGuard{PersonID: personID, Version: version})
+}
+
+func (store *MemoryStore) saveSubscriberPreferences(subscriberID string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time, guard *subscriberPreferenceGuard) error {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	subscriber := store.subscribers[subscriberID]
@@ -378,6 +386,9 @@ func (store *MemoryStore) SaveSubscriberPreferences(_ context.Context, subscribe
 	}
 	if _, deleted := store.accountDeletions[subscriber.PersonID]; deleted {
 		return ErrAccountDeleted
+	}
+	if err := guard.check(subscriber); err != nil {
+		return err
 	}
 	if err := validatePreferenceSet(preferences); err != nil {
 		return err

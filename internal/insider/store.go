@@ -68,6 +68,7 @@ type Store interface {
 	RevokePolicyAccessGrant(context.Context, string, string, string, time.Time) (bool, error)
 	HasPaidAccess(context.Context, string, string, time.Time) (bool, error)
 	HasMembershipAccess(context.Context, string, time.Time) (bool, error)
+	MembershipGrantsByPerson(context.Context, string) ([]*AccessGrant, error)
 	AuthorEarningsPreference(context.Context, string) (*AuthorEarningsPreference, error)
 	SaveAuthorEarningsPreference(context.Context, *AuthorEarningsPreference) error
 	NostrSigning(context.Context, string) (*NostrSigning, error)
@@ -80,6 +81,7 @@ type Store interface {
 	ConfirmSubscription(context.Context, []byte, time.Time) (*Subscriber, error)
 	SubscriberByPreferenceToken(context.Context, []byte, time.Time) (*Subscriber, error)
 	SaveSubscriberPreferences(context.Context, string, []SubscriptionPreference, *time.Time, string, time.Time) error
+	SaveSubscriberPreferencesVersioned(context.Context, string, string, string, []SubscriptionPreference, *time.Time, string, time.Time) error
 	EligibleSubscribers(context.Context, []string, DeliveryMode, time.Time) ([]*Subscriber, error)
 	CampaignAudience(context.Context, string) (*CampaignAudience, error)
 	FreezeCampaignAudience(context.Context, *CampaignAudience) (*CampaignAudience, error)

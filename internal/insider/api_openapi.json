@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "bitcoin++ Insider Editorial API",
+    "title": "bitcoin++ Insider API",
     "version": "1.0.0",
-    "description": "Reporter/editor access through bitcoin++ personal or OAuth bearer tokens. Current roles and scopes are verified for every request. All content responses are private and uncached. Mutations of existing publications require If-Match. One pending revision is supported per post; approving scheduled changes requires scheduling again. All dates use RFC 3339 with an explicit timezone. No immediate-publish, delete, mass-mail or reader-data endpoint is exposed."
+    "description": "Editorial workflows and subscriber self-service using bitcoin++ scoped bearer tokens. Current scope and account access are verified for every request. Editorial endpoints require a reporter/editor role; subscriber endpoints operate only on the token owner. All responses are private and uncached. Publication and preference updates use If-Match. Renewal cancellation requires the reviewed billing fields and a UUID Idempotency-Key."
   },
   "servers": [
     {
@@ -1226,6 +1226,350 @@
           }
         }
       }
+    },
+    "/api/v1/me/subscription": {
+      "get": {
+        "operationId": "getMyInsiderSubscription",
+        "summary": "View your membership access and renewal status",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:subscriber:read",
+        "description": "Only the token owner\u2019s account. No editorial role is required. Query parameters are not accepted.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessSubscriberSubscription"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/me/subscription/cancel": {
+      "post": {
+        "operationId": "cancelMyInsiderRenewal",
+        "summary": "Cancel renewal using a reviewed subscription and stable request key",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:subscriber:write",
+        "description": "Only the token owner\u2019s account. No editorial role is required. Query parameters are not accepted. Billing validates ownership, revision and period. Pending, review and uncertain outcomes do not confirm cancellation. Already-paid access is preserved.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessCancellationResult"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "202": {
+            "$ref": "#/components/responses/SuccessCancellationResult"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancellationRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Use one fresh UUID per cancellation instruction. Retry the identical body with this same key after a pending or uncertain response."
+          }
+        ]
+      }
+    },
+    "/api/v1/me/preferences": {
+      "get": {
+        "operationId": "getMyInsiderPreferences",
+        "summary": "Read your newsletter choices and pause",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:subscriber:read",
+        "description": "Only the token owner\u2019s account. No editorial role is required. Query parameters are not accepted.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessSubscriberPreferences"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateMyInsiderPreferences",
+        "summary": "Change your newsletter choices with a version check",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:subscriber:write",
+        "description": "Only the token owner\u2019s account. No editorial role is required. Query parameters are not accepted.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessSubscriberPreferences"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriberPreferencesPatch"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The exact ETag from GET preferences. Ownership and version are checked again inside the save transaction."
+          }
+        ]
+      }
+    },
+    "/api/v1/me/receipts": {
+      "get": {
+        "operationId": "getMyInsiderReceipts",
+        "summary": "Read your payment receipts and adjustments",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:subscriber:read",
+        "description": "Only the token owner\u2019s account. No editorial role is required. Query parameters are not accepted. Returns the complete account history without pagination. Printable receipt URLs require browser login.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SuccessSubscriberReceipts"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2148,6 +2492,499 @@
             }
           }
         }
+      },
+      "CancellationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkout_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_code": {
+            "type": "string",
+            "enum": [
+              "insider.membership.monthly",
+              "insider.membership.annual"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "checkout_id",
+          "product_code",
+          "revision",
+          "period_end"
+        ]
+      },
+      "SubscriberBilling": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "renews_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "can_cancel": {
+            "type": "boolean"
+          },
+          "cancellation": {
+            "$ref": "#/components/schemas/CancellationRequest"
+          }
+        },
+        "required": [
+          "plan",
+          "state",
+          "cancel_at_period_end",
+          "period_end",
+          "renews_at",
+          "can_cancel"
+        ]
+      },
+      "SubscriberSubscription": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "none",
+              "free",
+              "paid"
+            ]
+          },
+          "access": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "ends_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "paid_through": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "basis": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "plans": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "monthly",
+                    "annual"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "active",
+              "ends_at",
+              "paid_through",
+              "basis",
+              "plans"
+            ]
+          },
+          "billing_availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "none",
+              "not_configured",
+              "unavailable"
+            ]
+          },
+          "billing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubscriberBilling"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "account_id",
+          "as_of",
+          "tier",
+          "access",
+          "billing_availability",
+          "billing",
+          "links"
+        ]
+      },
+      "SubscriberPreferences": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "paused_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "streams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "insider.last-week-in-bitcoin",
+                    "insider.bitcoin-core",
+                    "insider.deep-dives",
+                    "insider.interviews",
+                    "insider.podcasts",
+                    "insider.friday-show"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "never_selected",
+                    "subscribed",
+                    "unsubscribed"
+                  ]
+                },
+                "delivery_mode": {
+                  "type": "string",
+                  "enum": [
+                    "as_published",
+                    "weekly_digest"
+                  ]
+                },
+                "allows_digest": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "status",
+                "delivery_mode",
+                "allows_digest"
+              ]
+            }
+          }
+        },
+        "required": [
+          "version",
+          "paused_until",
+          "paused",
+          "streams"
+        ]
+      },
+      "SubscriberPreferencesPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "streams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "insider.last-week-in-bitcoin",
+                    "insider.bitcoin-core",
+                    "insider.deep-dives",
+                    "insider.interviews",
+                    "insider.podcasts",
+                    "insider.friday-show"
+                  ]
+                },
+                "subscribed": {
+                  "type": "boolean"
+                },
+                "delivery_mode": {
+                  "type": "string",
+                  "enum": [
+                    "as_published",
+                    "weekly_digest"
+                  ]
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "anyOf": [
+                {
+                  "required": [
+                    "subscribed"
+                  ]
+                },
+                {
+                  "required": [
+                    "delivery_mode"
+                  ]
+                }
+              ]
+            },
+            "maxItems": 6
+          },
+          "unsubscribe_all": {
+            "type": "boolean",
+            "description": "Use true by itself to explicitly opt out of all six streams and clear the pause."
+          },
+          "paused_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null resumes email. Otherwise a future instant no more than one year ahead."
+          }
+        },
+        "required": [],
+        "description": "Change only supplied choices. Duplicate stream IDs and combinations of unsubscribe_all: true with other changes are rejected. At least one change is required."
+      },
+      "CancellationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "review"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "support_required": {
+            "type": "boolean"
+          },
+          "subscription": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "state",
+          "confirmed",
+          "retryable",
+          "support_required",
+          "subscription"
+        ]
+      },
+      "SubscriberReceiptAdjustment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount_satoshis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "adjusted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "number",
+          "amount_cents",
+          "amount_satoshis",
+          "currency",
+          "reason",
+          "adjusted_at"
+        ]
+      },
+      "SubscriberReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "product_code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "merchant_name": {
+            "type": "string"
+          },
+          "payment_method": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "opennode"
+            ]
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tax_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refunded_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_paid_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settled_sats": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "paid_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "access_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriberReceiptAdjustment"
+            }
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "product_code",
+          "description",
+          "merchant_name",
+          "payment_method",
+          "amount_cents",
+          "tax_cents",
+          "refunded_cents",
+          "net_paid_cents",
+          "settled_sats",
+          "currency",
+          "paid_at",
+          "access_ends_at",
+          "adjustments",
+          "url"
+        ]
+      },
+      "SubscriberReceipts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriberReceipt"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
       }
     },
     "responses": {
@@ -2291,7 +3128,7 @@
         }
       },
       "Error503": {
-        "description": "Identity service unavailable.",
+        "description": "Identity or billing service unavailable; an unconfirmed cancellation must be retried with the same instruction and key.",
         "content": {
           "application/json": {
             "schema": {
@@ -2511,6 +3348,142 @@
           "Retry-After": {
             "schema": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "SuccessSubscriberSubscription": {
+        "description": "Successful response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/SubscriberSubscription"
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "request_id"
+                  ]
+                }
+              },
+              "required": [
+                "data",
+                "meta"
+              ]
+            }
+          }
+        }
+      },
+      "SuccessSubscriberPreferences": {
+        "description": "Successful response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/SubscriberPreferences"
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "request_id"
+                  ]
+                }
+              },
+              "required": [
+                "data",
+                "meta"
+              ]
+            }
+          }
+        },
+        "headers": {
+          "ETag": {
+            "description": "Send the exact quoted value in If-Match when updating preferences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SuccessCancellationResult": {
+        "description": "Successful response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/CancellationResult"
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "request_id"
+                  ]
+                }
+              },
+              "required": [
+                "data",
+                "meta"
+              ]
+            }
+          }
+        }
+      },
+      "SuccessSubscriberReceipts": {
+        "description": "Successful response.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/SubscriberReceipts"
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "request_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "request_id"
+                  ]
+                }
+              },
+              "required": [
+                "data",
+                "meta"
+              ]
             }
           }
         }

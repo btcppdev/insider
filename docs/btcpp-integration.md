@@ -29,6 +29,8 @@ Return these with the existing `roles` array from `GET /api/v1/me`. Do not add a
 
 The [editorial API](editorial-api.md) adds operation scopes `insider:read`, `insider:write`, `insider:review`, `insider:schedule` and `insider:analytics`. Bitcoin++ personal tokens and OAuth grants must explicitly include the requested scope. Insider verifies each request through `GET /api/v1/me/insider?scope=…`, which returns the token owner's current ID, name, roles, verified scope and granted scopes without email data. This companion endpoint and the token/consent controls must ship before enabling clients against Insider's `/api/v1`. Browser sign-in continues to use its existing scopes.
 
+Subscriber API clients separately request `insider:subscriber:read` (their own subscription, email choices and receipts) and/or `insider:subscriber:write` (their own renewal cancellation and email choices). These also use `/api/v1/me/insider?scope=…`, without requiring an editorial role. Existing editorial grants do not acquire subscriber permissions automatically. See [the subscriber API](subscriber-api.md).
+
 Insider requests the existing `identity:self:read` and `profile:self:read` scopes. The private profile response supplies stable identity and byline fields:
 
 ```json

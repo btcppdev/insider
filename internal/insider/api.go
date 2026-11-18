@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	apiRead      = "insider:read"
-	apiWrite     = "insider:write"
-	apiReview    = "insider:review"
-	apiSchedule  = "insider:schedule"
-	apiAnalytics = "insider:analytics"
+	apiRead            = "insider:read"
+	apiWrite           = "insider:write"
+	apiReview          = "insider:review"
+	apiSchedule        = "insider:schedule"
+	apiAnalytics       = "insider:analytics"
+	apiSubscriberRead  = "insider:subscriber:read"
+	apiSubscriberWrite = "insider:subscriber:write"
 )
 
 type apiPrincipal struct {
@@ -41,6 +43,11 @@ func (server *Server) editorialAPIRoutes() http.Handler {
 	mux.HandleFunc("GET /api/v1/{$}", server.apiIndex)
 	mux.HandleFunc("GET /api/v1/openapi.json", server.apiOpenAPI)
 	mux.HandleFunc("GET /api/v1/me", server.withAPIScope(apiRead, server.apiMe))
+	mux.HandleFunc("GET /api/v1/me/subscription", server.withSubscriberAPIScope(apiSubscriberRead, server.apiSubscription))
+	mux.HandleFunc("POST /api/v1/me/subscription/cancel", server.withSubscriberAPIScope(apiSubscriberWrite, server.apiCancelSubscription))
+	mux.HandleFunc("GET /api/v1/me/preferences", server.withSubscriberAPIScope(apiSubscriberRead, server.apiPreferences))
+	mux.HandleFunc("PATCH /api/v1/me/preferences", server.withSubscriberAPIScope(apiSubscriberWrite, server.apiUpdatePreferences))
+	mux.HandleFunc("GET /api/v1/me/receipts", server.withSubscriberAPIScope(apiSubscriberRead, server.apiReceipts))
 	mux.HandleFunc("GET /api/v1/publications", server.withAPIScope(apiRead, server.apiListPublications))
 	mux.HandleFunc("POST /api/v1/publications", server.withAPIScope(apiWrite, server.apiCreatePublication))
 	mux.HandleFunc("GET /api/v1/publications/{id}", server.withAPIScope(apiRead, server.apiGetPublication))
@@ -84,6 +91,14 @@ func (server *Server) editorialAPIRoutes() http.Handler {
 }
 
 func (server *Server) withAPIScope(scope string, next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return server.withAPIIdentity(scope, true, next)
+}
+
+func (server *Server) withSubscriberAPIScope(scope string, next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return server.withAPIIdentity(scope, false, next)
+}
+
+func (server *Server) withAPIIdentity(scope string, editorial bool, next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		auth := strings.Fields(r.Header.Get("Authorization"))
 		if len(auth) != 2 || !strings.EqualFold(auth[0], "Bearer") || len(auth[1]) > 4096 {
@@ -109,7 +124,7 @@ func (server *Server) withAPIScope(scope string, next func(http.ResponseWriter, 
 			return
 		}
 		user := &User{Author: Author{PersonID: principal.ID, Name: principal.Name}, Roles: principal.Roles}
-		if !user.CanReport() {
+		if editorial && !user.CanReport() {
 			apiError(w, http.StatusForbidden, "editorial_role_required", "An Insider reporter or editor role is required.")
 			return
 		}
@@ -262,7 +277,7 @@ func (server *Server) apiMe(w http.ResponseWriter, r *http.Request, user *User) 
 }
 
 func (server *Server) apiIndex(w http.ResponseWriter, r *http.Request) {
-	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider Editorial API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics}})
+	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "subscription": "/api/v1/me/subscription", "preferences": "/api/v1/me/preferences", "receipts": "/api/v1/me/receipts", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics, apiSubscriberRead, apiSubscriberWrite}})
 }
 
 func apiInvalid(w http.ResponseWriter, err error) {

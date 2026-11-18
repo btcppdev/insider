@@ -5,6 +5,9 @@ and podcasts from scripts or another editor. The base path is `/api/v1` on the
 Insider host. `GET /api/v1` provides discovery; `GET /api/v1/openapi.json` serves
 the OpenAPI 3.1 contract.
 
+Subscribers can manage their own account through the [subscriber API](subscriber-api.md),
+using separate scopes that do not require editorial roles.
+
 ## Authentication and release dependency
 
 Create a personal API token in bitcoin++ at `/dashboard/settings`, or authorize an
@@ -36,14 +39,15 @@ OAuth browser-login scope, database column or migration is required.
 Scopes constrain the client; roles constrain the person. Reporters can read and
 edit all posts, review revisions, and schedule only posts they author. Editors
 (and administrators) can schedule any post. Legacy `insider-writer` assignments
-still work as reporters. Contributors and readers cannot use this first API
-version. New drafts are owned by the caller. Author and contributor assignment
+still work as reporters. Contributors and readers cannot use these editorial
+endpoints. New drafts are owned by the caller. Author and contributor assignment
 changes remain in Studio.
 
 A token can have any subset of these scopes. A normal editorial integration needs
 `insider:read` plus its intended actions; a reporting dashboard needs read and
-analytics. No endpoint exposes subscriber lists, individual reader activity,
-billing details or provider credentials.
+analytics. Editorial endpoints expose no subscriber lists, individual reader
+activity, billing details or provider credentials. Separate subscriber endpoints
+allow a token owner to read their own billing information and receipts.
 
 ## Routes
 

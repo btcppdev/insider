@@ -278,6 +278,14 @@ func (store *PostgresStore) SubscriberByPreferenceToken(ctx context.Context, tok
 }
 
 func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subscriberID string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time) error {
+	return store.saveSubscriberPreferences(ctx, subscriberID, preferences, pausedUntil, source, now, nil)
+}
+
+func (store *PostgresStore) SaveSubscriberPreferencesVersioned(ctx context.Context, personID, subscriberID, version string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time) error {
+	return store.saveSubscriberPreferences(ctx, subscriberID, preferences, pausedUntil, source, now, &subscriberPreferenceGuard{PersonID: personID, Version: version})
+}
+
+func (store *PostgresStore) saveSubscriberPreferences(ctx context.Context, subscriberID string, preferences []SubscriptionPreference, pausedUntil *time.Time, source string, now time.Time, guard *subscriberPreferenceGuard) error {
 	if err := validatePreferenceSet(preferences); err != nil {
 		return err
 	}
@@ -292,6 +300,15 @@ func (store *PostgresStore) SaveSubscriberPreferences(ctx context.Context, subsc
 	defer tx.Rollback(ctx)
 	if err := lockLiveSubscriberTx(ctx, tx, subscriberID); err != nil {
 		return err
+	}
+	if guard != nil {
+		subscriber, err := loadSubscriber(ctx, tx, subscriberSelect+` WHERE id=$1::uuid`, subscriberID)
+		if err != nil {
+			return err
+		}
+		if err := guard.check(subscriber); err != nil {
+			return err
+		}
 	}
 	closureErr := requireOpenServiceTx(ctx, tx, now)
 	if closureErr != nil && !errors.Is(closureErr, ErrServiceClosed) {
