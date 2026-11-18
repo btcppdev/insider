@@ -351,6 +351,18 @@ Let readers collectively fund the permanent public release of an eligible member
 - Never silently re-lock a public URL after a refund or reversal. Preserve the funding event and handle the financial exception through the audited commerce workflow.
 - Measure offer views, checkout starts, settled releases, funder-to-member conversion, newly public readership, and downstream membership conversion before expanding the pilot.
 
+## V2: article comments
+
+Add reader discussion after the core launch, focused on corrections, questions, and conversations with reporters.
+
+- Require bitcoin++ login to post comments and replies.
+- Apply the article's access rules to reading and posting comments, including comments on paid articles.
+- Support comments and one level of replies, with clear labels for reporters, contributors, and the article's authors.
+- Include reader reporting, moderator deletion, and an editorial control to close comments on an article.
+- Assign responsibility for moderation and encourage authors to participate before enabling comments.
+- Defer likes, rankings, and comment notifications beyond the initial version.
+- Consider Nostr replies in a later phase, with clear attribution and moderation before displaying external replies.
+
 ## V2: author revenue sharing
 
 Accrue a defined author share of article-specific revenue, including one-time reader unlocks, reader-funded public releases, and Lightning tips. Keep the launch percentage as `XX%` until Bitcoin++ adopts a written compensation policy; membership revenue remains outside this calculation unless a later policy explicitly allocates it.
