@@ -28,6 +28,7 @@ The editorial studio deliberately inverts to warm paper (`#f3f0e7`) and dark ink
 ## Components
 
 - **No eyebrow labels.** Page and section headings stand on their own, without decorative labels above them. Keep useful status information in ordinary text or functional controls.
+- **Publication calendar** grids fit the remaining browser height on desktop. Month cells show compact destination-labeled entries and an accurate link to the rest; busy Week columns scroll independently. Keep the complete schedule and editing controls accessible through the entries and Agenda view. Phones use the compact date grid with the agenda below.
 
 - **Studio pages** share the publication calendar's layout through `studio-panel` and `studio-page-heading`: the same page gutters, 800-weight Montserrat title, Helvetica description, and vertical spacing. Keep these rules in `studio.css`; new editorial pages should not define separate page-title sizes or outer padding. Lists, settings, and cards use the same interface type scale, while article and email previews retain their publication formatting.
 - The **headline ticker** is a slim black register above the main navigation, shared visually with `btcpp.dev`. On the front page it carries real recent headlines and their access labels; on inner pages a static protocol register names the edition and open distribution formats. It must never pretend to display live status.

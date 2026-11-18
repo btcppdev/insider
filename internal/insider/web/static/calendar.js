@@ -1,4 +1,65 @@
 (() => {
+  const grid = document.querySelector('.calendar-grid:not(.calendar-grid--agenda)');
+  if (!grid) return;
+  const content = grid.closest('.studio-content');
+  const days = [...grid.querySelectorAll('.calendar-day')];
+  const month = grid.classList.contains('calendar-grid--month');
+  grid.style.setProperty('--calendar-weeks', days.length / 7);
+  let frame;
+
+  function fit() {
+    frame = undefined;
+    const desktop = content.clientWidth > 760;
+    if (desktop) {
+      const top = grid.getBoundingClientRect().top + window.scrollY;
+      grid.style.setProperty('--calendar-grid-height', `${Math.max(260, window.innerHeight - top - 20)}px`);
+    } else {
+      grid.style.removeProperty('--calendar-grid-height');
+    }
+    grid.classList.toggle('calendar-grid--dense', desktop && month && days[0].clientHeight < 74);
+    for (const day of days) {
+      const list = day.querySelector('.calendar-day-events');
+      if (!month) {
+        if (desktop && list.scrollHeight > list.clientHeight) list.tabIndex = 0;
+        else list.removeAttribute('tabindex');
+        continue;
+      }
+      const cards = [...list.querySelectorAll('.calendar-event')];
+      cards.forEach(card => { card.hidden = false; });
+      let visible = cards.length;
+      if (desktop) {
+        const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+        let used = 0;
+        visible = 0;
+        for (const card of cards) {
+          const height = card.getBoundingClientRect().height;
+          if (used + height <= list.clientHeight + 1) {
+            used += height + gap;
+            visible++;
+          } else {
+            card.hidden = true;
+          }
+        }
+      }
+      const more = day.querySelector('.calendar-more');
+      if (more) {
+        const remaining = Number(day.dataset.calendarCount) - visible;
+        more.hidden = remaining === 0;
+        more.querySelector('[data-calendar-more]').textContent = visible ? `+ ${remaining} more` : `${remaining} ${remaining === 1 ? 'entry' : 'entries'}`;
+      }
+    }
+  }
+  function queueFit() {
+    if (frame === undefined) frame = requestAnimationFrame(fit);
+  }
+  window.addEventListener('resize', queueFit);
+  const observer = new ResizeObserver(queueFit);
+  document.querySelectorAll('.studio-page-heading, .calendar-toolbar, .calendar-tools').forEach(el => observer.observe(el));
+  document.fonts.ready.then(queueFit);
+  queueFit();
+})();
+
+(() => {
   const dialog = document.querySelector('#calendar-editor');
   if (!dialog || typeof dialog.showModal !== 'function') return;
   const find = (name) => dialog.querySelector(`[data-calendar-${name}]`);

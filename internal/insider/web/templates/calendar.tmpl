@@ -7,6 +7,7 @@
     <div class="calendar-navigation"><a class="calendar-today" href="{{.TodayURL}}">Today</a><a class="calendar-arrow" href="{{.PreviousURL}}" aria-label="Previous {{if eq .View "week"}}week{{else}}month{{end}}">←</a><a class="calendar-arrow" href="{{.NextURL}}" aria-label="Next {{if eq .View "week"}}week{{else}}month{{end}}">→</a><h2 id="calendar-period">{{.Label}}</h2></div>
     <nav class="calendar-modes" aria-label="Calendar view">{{range .Modes}}<a href="{{.URL}}" {{if .Active}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
   </div>
+  <div class="calendar-tools">
   <details class="calendar-filter-panel" {{if or .Query .Channel}}open{{end}}><summary>Search &amp; date filters{{if .Query}}<span>“{{.Query}}”</span>{{end}}{{if .Channel}}<span>{{.ChannelLabel}}</span>{{end}}</summary>
   <form class="calendar-filters" method="get" action="/studio/calendar">
     <input type="hidden" name="view" value="{{.View}}">
@@ -16,11 +17,12 @@
     <button class="button button--secondary">Apply</button>
   </form></details>
   <div class="calendar-context"><p><b>{{.Count}}</b> {{if eq .Count 1}}channel entry{{else}}channel entries{{end}} · Times in <strong>{{$.EditorialTimezone}}</strong></p><a href="{{.ListURL}}">Upcoming list →</a></div>
+  </div>
   <div class="calendar-grid calendar-grid--{{.View}}" aria-labelledby="calendar-period">
     <div class="calendar-weekday" aria-hidden="true">Mon</div><div class="calendar-weekday" aria-hidden="true">Tue</div><div class="calendar-weekday" aria-hidden="true">Wed</div><div class="calendar-weekday" aria-hidden="true">Thu</div><div class="calendar-weekday" aria-hidden="true">Fri</div><div class="calendar-weekday" aria-hidden="true">Sat</div><div class="calendar-weekday" aria-hidden="true">Sun</div>
-    {{range .Days}}<section class="calendar-day {{if not .InPeriod}}calendar-day--outside{{end}} {{if .Today}}calendar-day--today{{end}}" aria-label="{{.Date.Format "Monday, January 2, 2006"}}">
-      <header><a href="{{.URL}}" aria-label="View week of {{.Date.Format "January 2, 2006"}}" {{if .Today}}aria-current="date"{{end}}><span class="calendar-day-month">{{.Date.Format "Jan"}}</span> {{.Date.Day}}</a><span class="calendar-day-count">{{if .Events}}{{len .Events}}<span class="sr-only"> entries</span>{{end}}</span></header>
-      <div class="calendar-day-events">{{range .GridEvents}}{{template "calendar-event" .}}{{end}}{{if .More}}<a class="calendar-more" href="{{.URL}}">+ {{.More}} more<span class="sr-only"> on {{.Date.Format "January 2"}}; view week</span></a>{{end}}</div>
+    {{range .Days}}<section class="calendar-day {{if not .InPeriod}}calendar-day--outside{{end}} {{if .Today}}calendar-day--today{{end}}" aria-label="{{.Date.Format "Monday, January 2, 2006"}}" data-calendar-count="{{len .Events}}">
+      <header><a href="{{.URL}}" aria-label="View week of {{.Date.Format "January 2, 2006"}}" {{if .Today}}aria-current="date"{{end}}><span class="calendar-day-month">{{.Date.Format "Jan"}}</span> {{.Date.Day}}</a><span class="calendar-day-count">{{if .Events}}{{len .Events}}<span class="sr-only"> entries</span>{{end}}</span>{{if and (eq $.Calendar.View "month") .Events}}<a class="calendar-more" href="{{.URL}}" {{if not .More}}hidden{{end}}><span data-calendar-more>+ {{.More}} more</span><span class="sr-only"> on {{.Date.Format "January 2"}}; view week</span></a>{{end}}</header>
+      <div class="calendar-day-events" aria-label="Publications for {{.Date.Format "January 2"}}">{{range .GridEvents}}{{template "calendar-event" .}}{{end}}</div>
       <div class="calendar-day-dots" aria-hidden="true">{{range .Events}}<i class="calendar-dot--{{.Channel}}"></i>{{end}}</div>
     </section>{{end}}
   </div>
@@ -79,8 +81,8 @@
 {{end}}
 
 {{define "calendar-event"}}
-<a class="calendar-event calendar-event--{{.Channel}} {{if .Recurring}}calendar-event--recurring{{end}} {{if .Overdue}}calendar-event--overdue{{end}}" href="{{.URL}}" title="{{.Title}}" data-status="{{.Status}}" data-calendar-edit="{{.EditURL}}" data-calendar-channel="{{.Label}}">
-  <span class="calendar-event-time"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "3:04 PM MST"}}</time>{{if .Recurring}}<span aria-label="Recurring">↻</span>{{end}}</span>
+<a class="calendar-event calendar-event--{{.Channel}} {{if .Recurring}}calendar-event--recurring{{end}} {{if .Overdue}}calendar-event--overdue{{end}}" href="{{.URL}}" title="{{.Title}} · {{.Label}} · {{.At.Format "3:04 PM MST"}} · {{.Status}}" data-status="{{.Status}}" data-calendar-edit="{{.EditURL}}" data-calendar-channel="{{.Label}}">
+  <span class="calendar-event-time"><time datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.Format "3:04 PM"}}<span class="calendar-time-zone"> {{.At.Format "MST"}}</span></time>{{if .Recurring}}<span aria-label="Recurring">↻</span>{{end}}</span>
   <span class="calendar-event-title">{{.Title}}</span>
   <span class="calendar-event-meta"><b class="calendar-channel"><span class="sr-only">Destination: </span>{{.Label}}</b><span>{{.Kind}}</span></span>
   <span class="calendar-event-status">{{.Status}}</span>
