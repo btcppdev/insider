@@ -1,6 +1,6 @@
 {{define "content"}}
   <div class="studio-panel">
-    <header class="studio-page-heading"><div><p class="eyebrow">Editorial desk</p><h1>Publications<span aria-hidden="true">.</span></h1><p class="studio-description">Drafts, reviews, and upcoming sends in one place.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span>＋</span></a>{{end}}</header>
+    <header class="studio-page-heading"><div><h1>Publications<span aria-hidden="true">.</span></h1><p class="studio-description">Drafts, reviews, and upcoming sends in one place.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span>＋</span></a>{{end}}</header>
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
     <nav class="studio-layout-switch" aria-label="Publication view"><a href="/studio" aria-current="page">List</a><a href="/studio/calendar">Calendar</a></nav>
     <div class="studio-overview"><a href="/studio?status=in_progress"><strong>{{.Studio.InProgress}}</strong> In progress</a><a href="/studio?status=scheduled"><strong>{{.Studio.Scheduled}}</strong> Upcoming sends</a><a href="/studio?status=published"><strong>{{.Studio.Published}}</strong> Published</a></div>

@@ -1,6 +1,6 @@
 {{define "content"}}
   <div class="studio-panel access-grants-page">
-    <header class="studio-page-heading"><div><p class="eyebrow">Audited policy access</p><h1>Access grants<span aria-hidden="true">.</span></h1><p>Grant access without inventing a payment.</p></div></header>
+    <header class="studio-page-heading"><div><h1>Access grants<span aria-hidden="true">.</span></h1><p>Grant access without inventing a payment.</p></div></header>
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
     <div class="access-grants-intro">
       <p>Use this desk for complimentary access, trials, imported Substack paid-through terms, ticket bundles, and contributor benefits. Each grant records who created it, why it exists, its source reference, and its exact term. It never creates a Stripe/OpenNode payment or receipt.</p>
@@ -29,7 +29,7 @@
     </form>
 
     <section class="access-grant-history">
-      <header><div><p class="eyebrow">Immutable history</p><h2>Recent access decisions</h2></div><span>{{len .AccessGrantPage.Grants}} records shown</span></header>
+      <header><div><h2>Recent access decisions</h2></div><span>{{len .AccessGrantPage.Grants}} records shown</span></header>
       <div class="access-grant-list">{{range .AccessGrantPage.Grants}}
         <article class="access-grant-row access-grant-row--{{.Status}}">
           <div class="access-grant-row__state"><b>{{.Status}}</b><span>{{.TypeLabel}}</span></div>

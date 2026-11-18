@@ -1,6 +1,6 @@
 {{define "content"}}
   <div class="studio-panel earnings-page">
-    <header class="studio-page-heading"><div><p class="eyebrow">Private author settings</p><h1>Earnings &amp; giving<span aria-hidden="true">.</span></h1><p>Choose where future article earnings go.</p></div></header>
+    <header class="studio-page-heading"><div><h1>Earnings &amp; giving<span aria-hidden="true">.</span></h1><p>Choose where future article earnings go.</p></div></header>
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
     <div class="earnings-intro"><p>This preference applies prospectively when Insider's author-revenue program launches. It does not move money today, change past accruals, or make a promise about anyone's tax treatment.</p></div>
     <form class="earnings-form" method="post" action="/studio/earnings">

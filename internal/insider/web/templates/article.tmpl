@@ -13,7 +13,7 @@
     <div class="open-access-campaign__signal" aria-hidden="true"><span>PUBLIC ACCESS</span><b>{{.OpenAccessCampaign.ProgressPercent}}%</b></div>
     <div class="open-access-campaign__copy">
       {{if eq .OpenAccessCampaign.State "funding"}}
-      <p class="eyebrow">Collective release</p><h2 id="open-access-title">Help open this reporting to everyone.</h2>
+      <h2 id="open-access-title">Help open this reporting to everyone.</h2>
       <p>Reader purchases count toward a permanent public release. Ten annual memberships, 1,000 {{formatUSD .OpenAccessCampaign.ArticlePriceCents}} article unlocks, or production cost plus 25% opens the full article—whichever target is highest.</p>
       <div class="open-access-progress"><progress max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress><div><b>{{formatUSD .OpenAccessCampaign.FundedCents}} funded</b><span>{{formatUSD .OpenAccessCampaign.TargetCents}} target · {{formatUSD .OpenAccessCampaign.RemainingCents}} to go</span></div></div>
       {{if .ServiceClosed}}<p class="open-access-campaign__status">Funding has ended because Insider Edition has closed.</p>{{else if .User}}
@@ -29,7 +29,7 @@
         </form>{{end}}
       {{else if .OpenAccessCheckout}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Sign in to contribute →</a>{{end}}
       {{else}}
-      <p class="eyebrow">Target reached</p><h2 id="open-access-title">Readers opened this article for everyone.</h2>
+      <h2 id="open-access-title">Readers opened this article for everyone.</h2>
       <p>{{formatUSD .OpenAccessCampaign.FundedCents}} in memberships and article purchases crossed the {{formatUSD .OpenAccessCampaign.TargetCents}} release target. This article stays in the open archive.</p>
       {{if .OpenAccessCampaign.NamedContributors}}<div class="open-access-contributors"><span>Public contributors</span>{{range .OpenAccessCampaign.NamedContributors}}{{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}} ↗</a>{{else}}<b>{{.Name}}</b>{{end}}{{end}}{{if .OpenAccessCampaign.AnonymousContributorCount}}<em>+ {{.OpenAccessCampaign.AnonymousContributorCount}} private</em>{{end}}</div>{{end}}
       {{end}}
@@ -43,7 +43,6 @@
       <div class="member-preview">
         <div class="prose member-preview__body">{{safeHTML .Publication.HTML}}</div>
         <section class="paywall paywall--preview">
-	          <p class="eyebrow">Preview complete / {{.PreviewBoundary}}</p>
 	          {{if .ServiceClosed}}<h2>This preview remains available.</h2><p>Insider Edition has closed. Paid and subscriber access has ended.</p>{{else if eq .ArticleAccess "subscribers"}}
 	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
 	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{seriesLabel .Publication}} →</button></form>
@@ -63,7 +62,6 @@
       {{if and .TipsEnabled (not .ArticlePreview)}}
       <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget">
         <div class="article-support__intro">
-          <p class="eyebrow">Value for value</p>
           <h2>Send some signal back.</h2>
           <p>Tip this story over Lightning. bitcoin++ records the support against this byline and verifies settlement before calling it paid.</p>
           <p class="tip-provider" data-tip-provider>Checking for a WebLN wallet…</p>
@@ -87,7 +85,6 @@
 	      {{end}}
 	    </div>
 	    <aside class="article-context" aria-label="People and links in this article">
-	      <p class="eyebrow">In this article</p>
 	      {{if .ContextLinks}}<div class="article-context__cards">
 	        {{range .ContextLinks}}<a class="article-context__card" href="{{.URL}}">
 	          {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{end}}
@@ -116,5 +113,5 @@
     <a href="{{.MarkdownURL}}">View complete Markdown <span>↗</span></a>
 	  </footer>
 </article>
-{{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><p class="eyebrow">Keep reading</p><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}</div></section>{{end}}
+{{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}</div></section>{{end}}
 {{end}}

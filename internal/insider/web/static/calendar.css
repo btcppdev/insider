@@ -103,10 +103,10 @@
 .calendar-editor { width: min(820px, calc(100vw - 40px)); max-height: calc(100dvh - 48px); padding: 28px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper-bright); color: var(--ink); box-shadow: 0 24px 90px #0005; overflow-y: auto; overscroll-behavior: contain; }
 .calendar-editor::backdrop { background: #15151099; }
 .calendar-editor [hidden] { display: none !important; }
-.calendar-editor-top { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.calendar-editor-top .eyebrow { margin: 0; }
+.calendar-editor-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .calendar-editor-close { flex: none; width: 44px; height: 44px; border: 1px solid var(--rule); border-radius: 4px; background: transparent; font: 28px var(--sans); cursor: pointer; }
 .calendar-editor h2 { margin: 16px 0 10px; font: 800 clamp(24px, 3vw, 32px)/1.2 var(--sans); letter-spacing: -.03em; overflow-wrap: anywhere; }
+.calendar-editor-top h2 { flex: 1; min-width: 0; margin: 0; }
 .calendar-editor h2:focus { outline: none; }
 .calendar-editor-subtitle { color: var(--muted); font: 12px/1.6 var(--mono); margin: 0 0 24px; text-transform: capitalize; }
 .calendar-editor-columns { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 28px; }

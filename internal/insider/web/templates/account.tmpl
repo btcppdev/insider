@@ -1,7 +1,5 @@
 {{define "content"}}
 <section class="subscriber-shell account-shell">
-  <div class="subscriber-register" aria-hidden="true"><span>ACCOUNT / INSIDER OWNED</span><span>IDENTITY / bitcoin++</span></div>
-  <p class="eyebrow">Reader controls</p>
   <h1>Your Insider account.</h1>
   {{if .Notice}}<p class="subscriber-notice" role="status">{{.Notice}}</p>{{end}}
   <div class="account-status-grid">
@@ -9,11 +7,11 @@
     <article><span>Email delivery</span><strong>{{if eq .Account.NewsletterStatus "subscribed"}}Subscribed{{else}}Not subscribed{{end}}</strong><p>{{.Account.Email}}</p>{{if .Account.PreferencesURL}}<a href="{{.Account.PreferencesURL}}">Manage newsletters, cadence, and pauses →</a>{{else if not .ServiceClosed}}<a href="/#subscribe">Choose a free publication →</a>{{end}}</article>
   </div>
   {{if .Account.BillingError}}<p role="status">{{.Account.BillingError}}</p>{{end}}
-  {{with .Account.Billing}}<section class="account-membership"><p class="eyebrow">Recurring membership</p><h2>Manage renewal</h2><p>Billing status: {{.Subscription.State}}. Current billing period ends {{.PeriodEndLabel}}.</p>
+  {{with .Account.Billing}}<section class="account-membership"><h2>Manage renewal</h2><p>Billing status: {{.Subscription.State}}. Current billing period ends {{.PeriodEndLabel}}.</p>
     {{if .Subscription.CancelAtPeriodEnd}}<p>Renewal is cancelled. Already-paid reading access is unchanged.</p>{{else if .CanCancel}}<p>Cancel future renewals at the end of this billing period. This does not refund payments.</p>
     <form method="post" action="/account/membership/cancel"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="request_id" value="{{.RequestID}}"><input type="hidden" name="checkout_id" value="{{.CheckoutID}}"><input type="hidden" name="product_code" value="{{.ProductCode}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="period_end" value="{{.Subscription.PeriodEnd}}"><button class="button button--secondary">Cancel renewal after {{.PeriodEndLabel}}</button></form>{{end}}
   </section>{{end}}
-  {{if and (not .ServiceClosed) (not .Account.MembershipActive) (not .Account.Billing) (not .Account.BillingError) (or .Account.RecurringAvailable .OpenAccessCheckout)}}<section class="account-membership"><p class="eyebrow">Paid access</p><h2>Choose only the access you want.</h2><p>Membership unlocks member stories.</p>
+  {{if and (not .ServiceClosed) (not .Account.MembershipActive) (not .Account.Billing) (not .Account.BillingError) (or .Account.RecurringAvailable .OpenAccessCheckout)}}<section class="account-membership"><h2>Choose only the access you want.</h2><p>Membership unlocks member stories.</p>
     {{if .Account.RecurringAvailable}}<h3>Subscribe by card</h3><form method="post" action="/account/membership/checkout"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="recurring-{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}"><input type="hidden" name="billing_mode" value="recurring"><input type="hidden" name="payment_provider" value="stripe">
       <p>Renews automatically at $21 per month or $210 per year, plus applicable tax shown at checkout. Cancel future renewals from this account page. Access continues through the paid period; ordinary cancellation does not refund that period.</p>
       <label><input type="checkbox" name="renewal_consent" value="yes" required> I understand this membership renews automatically until I cancel.</label>
@@ -24,7 +22,7 @@
       <div class="account-membership__actions"><button class="button button--secondary" name="term" value="monthly">One month · {{formatUSD 2100}}</button><button class="button" name="term" value="annual">One year · {{formatUSD 21000}}</button></div>
     </form>{{end}}
   </section>{{end}}
-  {{if .Account.Receipts}}<section class="account-receipts"><p class="eyebrow">Payment history</p><h2>Insider receipts</h2><div class="account-receipts__table" role="table" aria-label="Payment receipts">{{range .Account.Receipts}}<a href="/account/receipts/{{.ID}}" role="row"><span role="cell"><b>{{.Description}}</b><small>{{.ReceiptNumber}} · {{dateValue .PaidAt}}{{if .AccessEndsAt}} · access through {{date .AccessEndsAt}}{{end}}{{if .SettledSats}} · {{.SettledSats}} sats{{end}}{{if .Adjustments}} · refund adjusted{{end}}</small></span><span role="cell">{{.Provider}}</span><strong role="cell">{{if .Adjustments}}{{formatUSD .NetPaidCents}}<small>originally {{formatUSD .AmountCents}}</small>{{else}}{{formatUSD .AmountCents}}{{end}}</strong></a>{{end}}</div></section>{{end}}
+  {{if .Account.Receipts}}<section class="account-receipts"><h2>Insider receipts</h2><div class="account-receipts__table" role="table" aria-label="Payment receipts">{{range .Account.Receipts}}<a href="/account/receipts/{{.ID}}" role="row"><span role="cell"><b>{{.Description}}</b><small>{{.ReceiptNumber}} · {{dateValue .PaidAt}}{{if .AccessEndsAt}} · access through {{date .AccessEndsAt}}{{end}}{{if .SettledSats}} · {{.SettledSats}} sats{{end}}{{if .Adjustments}} · refund adjusted{{end}}</small></span><span role="cell">{{.Provider}}</span><strong role="cell">{{if .Adjustments}}{{formatUSD .NetPaidCents}}<small>originally {{formatUSD .AmountCents}}</small>{{else}}{{formatUSD .AmountCents}}{{end}}</strong></a>{{end}}</div></section>{{end}}
   <nav class="account-links" aria-label="Account sections"><a href="/account">Overview</a>{{if .Account.PreferencesURL}}<a href="{{.Account.PreferencesURL}}">Newsletters</a>{{end}}{{if not .Account.Receipts}}<span>No payments yet.</span>{{end}}</nav>
 </section>
 {{end}}

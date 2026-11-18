@@ -43,7 +43,7 @@ func TestArticleContextLinksUseCachedOpenGraphMetadata(t *testing.T) {
 		response := httptest.NewRecorder()
 		server.Routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/p/"+publication.Slug, nil))
 		body := response.Body.String()
-		for _, expected := range []string{"In this article", "Alice builds useful things.", `src="` + btcpp.URL + `/social/alice.jpg"`, `href="` + btcpp.URL + `/whois/alice"`} {
+		for _, expected := range []string{`aria-label="People and links in this article"`, "Alice builds useful things.", `src="` + btcpp.URL + `/social/alice.jpg"`, `href="` + btcpp.URL + `/whois/alice"`} {
 			if !strings.Contains(body, expected) {
 				t.Errorf("article context is missing %q: %s", expected, body)
 			}

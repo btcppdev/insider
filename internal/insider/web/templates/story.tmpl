@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="studio-panel story-detail">
-  <header class="studio-page-heading"><div><p class="eyebrow">{{if .Story.ID}}Story planning{{else}}Capture the spark{{end}}</p><h1>{{if .Story.ID}}{{.Story.Title}}{{else}}New story idea{{end}}</h1>{{if .Story.Publication}}<p class="story-linked-status">{{.Story.StageLabel}} · <a href="/studio/articles/{{.Story.Publication.ID}}/edit">{{.Story.Publication.Title}} ↗</a></p>{{end}}</div><a class="back-link" href="/studio/board">← Story board</a></header>
+  <header class="studio-page-heading"><div><h1>{{if .Story.ID}}{{.Story.Title}}{{else}}New story idea{{end}}</h1>{{if .Story.Publication}}<p class="story-linked-status">{{.Story.StageLabel}} · <a href="/studio/articles/{{.Story.Publication.ID}}/edit">{{.Story.Publication.Title}} ↗</a></p>{{end}}</div><a class="back-link" href="/studio/board">← Story board</a></header>
   {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="notice notice--error" role="alert">{{.FormError}}</div>{{end}}
   <form method="post" action="/studio/board{{if .Story.ID}}/{{.Story.ID}}{{end}}" class="story-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Story.ID}}<input type="hidden" name="version" value="{{.Story.ETag}}">{{end}}

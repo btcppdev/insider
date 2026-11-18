@@ -10,7 +10,6 @@
   <div class="front-page__grid">
     <article class="front-lead">
       <div class="front-lead__copy">
-        <p class="news-kicker">Lead dispatch <span>ENTRY / {{protocolID .LeadPublication.Slug}}</span></p>
         <div class="story-meta"><span>{{seriesLabel .LeadPublication}}</span><span>{{readingTime .LeadPublication}} min read</span></div>
         <h2><a href="/p/{{.LeadPublication.Slug}}">{{.LeadPublication.Title}}</a></h2>
         <p class="front-lead__dek">{{.LeadPublication.Dek}}</p>
@@ -47,7 +46,7 @@
     <aside class="front-stream front-stream--standby" aria-label="Video stream">
       <div class="front-stream__register"><span>WATCH / NEXT</span><span class="stream-status">STREAM STANDBY</span></div>
       <div class="front-stream__standby"><span class="art-grid"></span><b>++</b><p>Next video transmission loading soon.</p></div>
-      <div class="front-stream__copy"><p class="eyebrow">From the archive</p><h2>Watch builders explain the work in their own words.</h2><a href="https://btcpp.dev/events">Browse bitcoin++ talks →</a></div>
+      <div class="front-stream__copy"><h2>Watch builders explain the work in their own words.</h2><a href="https://btcpp.dev/events">Browse bitcoin++ talks →</a></div>
     </aside>
     {{end}}
   </div>
@@ -57,20 +56,20 @@
   </div>
   {{end}}
   {{else}}
-  <div class="front-page__empty">{{if .ServiceClosed}}<p class="eyebrow">Archive</p><h2>No published stories are available.</h2>{{else}}<p class="eyebrow">Edition forming</p><h2>The first dispatch is on its way.</h2>{{end}}</div>
+  <div class="front-page__empty">{{if .ServiceClosed}}<h2>No published stories are available.</h2>{{else}}<h2>The first dispatch is on its way.</h2>{{end}}</div>
   {{end}}
   {{if not .ServiceClosed}}<div class="front-subscribe">
-    <div><p class="eyebrow">The briefing, on your terms</p><h2>Choose what reaches your inbox.</h2></div>
+    <div><h2>Choose what reaches your inbox.</h2></div>
     <form class="subscribe subscribe--compact" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="front-newsletter-email">Email address</label><input id="front-newsletter-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Get Insider <span>→</span></button></form>
     <p>Starts with Last Week in Bitcoin. Every reader can tune streams, frequency, pauses, and unsubscribe settings.</p>
   </div>{{end}}
 </section>
 {{if .Publications}}
 <section class="latest">
-  <div class="section-heading"><div><p class="eyebrow">From the network</p><h2>Latest dispatches</h2></div><a href="/search">Explore the archive →</a></div>
+  <div class="section-heading"><div><h2>Latest dispatches</h2></div><a href="/search">Explore the archive →</a></div>
   <div class="newsline-list">{{range .Publications}}<article class="newsline-item"><a class="newsline-item__art newsline-item__art--{{.Kind}}" href="/p/{{.Slug}}" aria-label="{{if eq .Kind "podcast"}}Listen to{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} {{.Title}}">{{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.CoverAlt}}">{{else}}<span class="story-card__matrix"></span><b>{{protocolID .Slug}}</b>{{end}}</a><div class="newsline-item__meta"><span>{{seriesLabel .}}</span><time>{{date .PublishedAt}}</time><span>{{readingTime .}} min</span></div><div class="newsline-item__copy"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></div><div class="newsline-item__access"><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span><small>{{accessShort .}}</small></div><a class="newsline-item__action" href="/p/{{.Slug}}">{{if eq .Kind "podcast"}}Listen{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} <span>↗</span></a></article>{{end}}</div>
 </section>
 {{end}}
-<section class="network-field"><div class="network-field__intro"><p class="eyebrow">One source / open distribution</p><h2>Reporting built to travel.</h2><p>Insider publishes a durable canonical record, then carries the same work across the channels where Bitcoin’s conversations already happen.</p></div><ol class="route-list"><li><span>01</span><div><b>Web</b><small>Canonical archive</small></div></li><li><span>02</span><div><b>Email</b><small>Direct to readers</small></div></li><li><span>23</span><div><b>Nostr</b><small>Addressable event</small></div></li><li><span>∞</span><div><b>RSS</b><small>Open syndication</small></div></li></ol><p class="network-field__note">NO PLATFORM LOCK-IN <span>·</span> HUMAN-READABLE SOURCE <span>·</span> PORTABLE DISTRIBUTION</p></section>
-{{if not .ServiceClosed}}<section class="membership-band"><div class="membership-band__register" aria-hidden="true"><span>MEMBERSHIP / READER FUNDED</span><span>ACCESS / DEEP ARCHIVE</span></div><p class="eyebrow">Fund the signal</p><h2>Go beyond the weekly briefing.</h2><p>Member support pays writers and keeps deeply technical reporting open, durable, and independent.</p><a class="button button--light" href="{{.MembershipURL}}">Become an Insider →</a></section>{{end}}
+<section class="network-field"><div class="network-field__intro"><h2>Reporting built to travel.</h2><p>Insider publishes a durable canonical record, then carries the same work across the channels where Bitcoin’s conversations already happen.</p></div><ol class="route-list"><li><span>01</span><div><b>Web</b><small>Canonical archive</small></div></li><li><span>02</span><div><b>Email</b><small>Direct to readers</small></div></li><li><span>23</span><div><b>Nostr</b><small>Addressable event</small></div></li><li><span>∞</span><div><b>RSS</b><small>Open syndication</small></div></li></ol><p class="network-field__note">NO PLATFORM LOCK-IN <span>·</span> HUMAN-READABLE SOURCE <span>·</span> PORTABLE DISTRIBUTION</p></section>
+{{if not .ServiceClosed}}<section class="membership-band"><h2>Go beyond the weekly briefing.</h2><p>Member support pays writers and keeps deeply technical reporting open, durable, and independent.</p><a class="button button--light" href="{{.MembershipURL}}">Become an Insider →</a></section>{{end}}
 {{end}}

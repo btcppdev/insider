@@ -1,13 +1,10 @@
 {{define "content"}}
 <section class="subscriber-shell subscriber-shell--compact">
-  <div class="subscriber-register" aria-hidden="true"><span>EMAIL / DOUBLE OPT-IN</span><span>CONSENT / ONE STREAM</span></div>
   {{if .SubscriptionRequest.Error}}
-  <p class="eyebrow">Subscription not started</p>
   <h1>Let’s try that again.</h1>
   <p class="subscriber-error" role="alert">{{.SubscriptionRequest.Error}}</p>
   <a class="button" href="/">Return to Insider →</a>
   {{else}}
-  <p class="eyebrow">One click left</p>
   <h1>Check your inbox.</h1>
   <p>We sent <b>{{.SubscriptionRequest.Email}}</b> a link to confirm <b>{{.SubscriptionRequest.Stream.Name}}</b>.</p>
   <p>Confirming creates or links your free bitcoin++ account and subscribes you to this publication.</p>

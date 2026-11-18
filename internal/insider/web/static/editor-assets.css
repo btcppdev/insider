@@ -196,7 +196,6 @@ section.publication-options {margin-top:60px;border-top:1px solid #cbc6b8;}
 dialog.publication-options {width:min(1180px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 48px);padding:0;border:1px solid #b9b3a6;box-shadow:0 20px 80px #0004;overscroll-behavior:contain;}
 dialog.publication-options::backdrop {background:#17171280;}
 .settings-header {position:sticky;top:0;z-index:2;background:var(--paper,#f4f0e5);display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 32px;border-bottom:1px solid #cbc6b8;}
-.settings-header .eyebrow {margin:0 0 7px;}
 .settings-header h2 {font:700 28px/1.15 var(--display,Arial,sans-serif);letter-spacing:-.03em;margin:0;}
 .settings-header h2:focus {outline:none;}
 .settings-header .button,.settings-footer .button {white-space:nowrap;height:40px;padding:0 14px;font-size:11px;}

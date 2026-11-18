@@ -100,7 +100,7 @@ func TestPublicAndStudioFlow(t *testing.T) {
 	}
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
-	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), "Lead dispatch") || !strings.Contains(string(body), "site-ticker") {
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `class="front-lead"`) || !strings.Contains(string(body), "site-ticker") {
 		t.Fatalf("home: %d %s", response.StatusCode, body)
 	}
 	response, err = client.Get(testServer.URL + "/studio")
@@ -496,7 +496,7 @@ func TestMemberArticleResponseContainsOnlyServerRenderedPreview(t *testing.T) {
 	if !strings.Contains(page, "paidword015") || strings.Contains(page, "paidword016") || strings.Contains(page, "paidword100") {
 		t.Fatalf("member preview crossed its server-side boundary: %s", page)
 	}
-	if strings.Contains(page, "member-audio.mp3") || !strings.Contains(page, "Preview complete / 15%") {
+	if strings.Contains(page, "member-audio.mp3") || !strings.Contains(page, `class="member-preview"`) {
 		t.Fatalf("member preview leaked media or missed its paywall: %s", page)
 	}
 	if !strings.Contains(page, "publication_id="+url.QueryEscape(publication.ID)) || !strings.Contains(page, "Buy this article") {
@@ -523,7 +523,7 @@ func TestMemberArticleResponseContainsOnlyServerRenderedPreview(t *testing.T) {
 	body, _ = io.ReadAll(response.Body)
 	response.Body.Close()
 	page = string(body)
-	if !strings.Contains(page, "paidword100") || strings.Contains(page, "Preview complete / 15%") {
+	if !strings.Contains(page, "paidword100") || strings.Contains(page, `class="member-preview"`) {
 		t.Fatalf("active member did not receive the full article: %s", page)
 	}
 
@@ -533,7 +533,7 @@ func TestMemberArticleResponseContainsOnlyServerRenderedPreview(t *testing.T) {
 	entitledRequest.AddCookie(entitledCookie.Result().Cookies()[0])
 	entitledResponse := httptest.NewRecorder()
 	server.Routes().ServeHTTP(entitledResponse, entitledRequest)
-	if !strings.Contains(entitledResponse.Body.String(), "paidword100") || strings.Contains(entitledResponse.Body.String(), "Preview complete / 15%") {
+	if !strings.Contains(entitledResponse.Body.String(), "paidword100") || strings.Contains(entitledResponse.Body.String(), `class="member-preview"`) {
 		t.Fatalf("one-time entitlement did not unlock the full article: %s", entitledResponse.Body.String())
 	}
 }

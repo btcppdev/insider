@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="studio-panel calendar-desk">
-  <header class="studio-page-heading"><div><p class="eyebrow">The publishing rhythm</p><h1>Publication calendar<span>.</span></h1><p>See what’s going out, and when.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span aria-hidden="true">＋</span></a>{{end}}</header>
+  <header class="studio-page-heading"><div><h1>Publication calendar<span>.</span></h1><p>See what’s going out, and when.</p></div>{{if .User.CanReport}}<a class="button" href="/studio/articles/new">New story <span aria-hidden="true">＋</span></a>{{end}}</header>
   {{if .Notice}}<p class="calendar-notice" role="status">{{.Notice}}</p>{{end}}
   {{with .Calendar}}
   <div class="calendar-toolbar">
@@ -32,8 +32,7 @@
   {{end}}
 </section>
 <dialog class="calendar-editor" id="calendar-editor" aria-labelledby="calendar-editor-title">
-  <div class="calendar-editor-top"><span class="eyebrow">Schedule details</span><button type="button" class="calendar-editor-close" aria-label="Close schedule details" data-calendar-close>×</button></div>
-  <h2 id="calendar-editor-title" tabindex="-1">Loading schedule…</h2>
+  <div class="calendar-editor-top"><h2 id="calendar-editor-title" tabindex="-1">Loading schedule…</h2><button type="button" class="calendar-editor-close" aria-label="Close schedule details" data-calendar-close>×</button></div>
   <p class="calendar-editor-subtitle" data-calendar-subtitle></p>
   <p class="calendar-editor-error" role="alert" tabindex="-1" data-calendar-error hidden></p>
   <button class="calendar-reload" type="button" data-calendar-reload hidden>Reload details</button>

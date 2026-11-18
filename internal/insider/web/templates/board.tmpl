@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="studio-panel story-desk" data-story-board data-csrf="{{.CSRF}}">
-  <header class="studio-page-heading"><div><p class="eyebrow">The editorial pipeline</p><h1>Story board<span>.</span></h1><p>Plan, assign, and follow stories through publication.</p></div><a href="/studio/board/new" class="button" data-new-story>New idea <span aria-hidden="true">＋</span></a></header>
+  <header class="studio-page-heading"><div><h1>Story board<span>.</span></h1><p>Plan, assign, and follow stories through publication.</p></div><a href="/studio/board/new" class="button" data-new-story>New idea <span aria-hidden="true">＋</span></a></header>
   {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
   <form class="board-filters" action="/studio/board" method="get">
     <div class="board-search"><label for="board-q">Find a story</label><input type="search" name="q" id="board-q" value="{{.StoryBoard.Query}}" placeholder="Search pitches, notes, or people"></div>
@@ -25,7 +25,7 @@
     </section>{{end}}
   </div>
   <dialog id="new-story-dialog" class="story-dialog" aria-labelledby="new-story-title">
-    <div class="story-dialog-heading"><div><p class="eyebrow">Capture the spark</p><h2 id="new-story-title">New story idea</h2></div><button type="button" class="story-dialog-close" data-close-story aria-label="Close new story">×</button></div>
+    <div class="story-dialog-heading"><div><h2 id="new-story-title">New story idea</h2></div><button type="button" class="story-dialog-close" data-close-story aria-label="Close new story">×</button></div>
     <form method="post" action="/studio/board" class="story-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="return_board" value="1"><input type="hidden" name="stage" value="idea">
       <label>Working title<input name="title" required maxlength="500" placeholder="What’s the story?" autofocus></label>
       <label>The pitch<textarea name="brief" rows="4" maxlength="10000" placeholder="The angle, why it matters, and what we want to find out."></textarea></label>

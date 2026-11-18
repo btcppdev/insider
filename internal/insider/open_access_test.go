@@ -349,7 +349,7 @@ func TestArticleSettlementCreatesLocalReaderGrant(t *testing.T) {
 	afterRequest.AddCookie(cookie)
 	after := httptest.NewRecorder()
 	server.Routes().ServeHTTP(after, afterRequest)
-	if after.Code != http.StatusOK || !strings.Contains(after.Body.String(), "purchased-secret") || strings.Contains(after.Body.String(), "Preview complete") {
+	if after.Code != http.StatusOK || !strings.Contains(after.Body.String(), "purchased-secret") || strings.Contains(after.Body.String(), `class="member-preview"`) {
 		t.Fatalf("purchased article was not unlocked: %d %s", after.Code, after.Body.String())
 	}
 }
