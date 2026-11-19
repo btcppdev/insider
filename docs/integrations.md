@@ -139,8 +139,11 @@ X webhook remains available and must return a nonempty `external_id` on success.
 Direct publishing support is implemented for [bitcoin++ Insider Edition](https://www.youtube.com/@btc_insider).
 Its permanent channel ID is `UCF4YS7LRclskSykUg8AwowA`, verified against the
 channel's canonical URL and metadata on November 16, 2026 and pinned in the beta
-NixOS configuration and environment examples. Google OAuth setup and channel
-authorization are still pending. This connection does not reuse the main bitcoin++ channel token.
+NixOS configuration and environment examples. Google OAuth credentials and the
+token encryption key are installed on beta and verified in the running service;
+their local source is the ignored `.env`. The beta callback is registered in the
+downloaded client configuration. Authorizing the channel through Studio is still
+pending. This connection does not reuse the main bitcoin++ channel token.
 
 1. Enable YouTube Data API v3 in the Google project and create a web OAuth client.
    Register the exact `BASE_URL/auth/youtube/callback` redirect, which is

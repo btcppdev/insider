@@ -1,5 +1,6 @@
 .env
 .env.beta
+/client_secret_*.json
 /subscriber-export-*.csv
 /*.png
 node_modules/
