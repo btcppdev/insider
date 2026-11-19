@@ -1,4 +1,6 @@
 /* Every editorial page uses the same navigation and content boundary. */
+.studio-page .brand-lockup { aspect-ratio: 440 / 162; background: transparent; }
+.studio-page .brand-lockup img { position: static; display: block; width: 100%; height: auto; }
 .studio-shell { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: calc(100dvh - 110px); }
 .studio-content { min-width: 0; container: studio-content / inline-size; }
 .studio-sidebar { display: block; padding: 32px 20px; background: #1b1b17; color: #f5f2e9; }

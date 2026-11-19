@@ -33,7 +33,7 @@
   {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=fit-window-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=1">
-  {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=no-eyebrows-1">{{end}}
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=black-logos-1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
 <body class="{{.BodyClass}}">
@@ -48,7 +48,7 @@
   </div>
   {{end}}
   <header class="site-header">
-    <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a>
+    <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="{{if .StudioSection}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a>
     <nav class="site-nav" aria-label="Main navigation">
       {{template "site-navigation" .}}
     </nav>
@@ -71,7 +71,7 @@
     {{else}}{{template "content" .}}{{end}}
   </main>
   <footer class="site-footer">
-    <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
+    <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="{{if .StudioSection}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
     <div class="footer-links"><a href="https://btcpp.dev">btcpp.dev ↗</a><a href="/feed">RSS</a><a href="/podcast/feed.xml">Podcast RSS</a><span>© {{.Year}} bitcoin++</span></div>
     <div class="footer-register" aria-hidden="true"><span>CANONICAL / INSIDER.BTCPP.DEV</span><span>FORMAT / HUMAN + MACHINE READABLE</span></div>
   </footer>
