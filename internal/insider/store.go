@@ -15,6 +15,11 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	EnsureGiftLink(context.Context, string, string) (*GiftLink, error)
+	GiftLink(context.Context, string) (*GiftLink, error)
+	GiftLinksByPerson(context.Context, string) ([]*GiftLink, error)
+	ApplyGiftPurchaseEvent(context.Context, GiftPurchaseEvent) error
+	ClaimGiftRead(context.Context, string, string, time.Time) (bool, error)
 	Stories(context.Context) ([]*StoryCard, error)
 	Story(context.Context, string) (*StoryCard, error)
 	SaveStory(context.Context, *StoryCard, *User, string) error
@@ -97,6 +102,9 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	giftLinks                 map[string]*GiftLink
+	giftEvents                map[string]GiftPurchaseEvent
+	giftClaims                []giftClaim
 	stories                   map[string]*StoryCard
 	digestSchedules           map[string]WeeklyDigestSchedule
 	youtubeConnection         *YouTubeConnection
@@ -137,6 +145,8 @@ type MemoryStore struct {
 
 func NewMemoryStore(publications ...*Publication) *MemoryStore {
 	store := &MemoryStore{
+		giftLinks:                 make(map[string]*GiftLink),
+		giftEvents:                make(map[string]GiftPurchaseEvent),
 		mailerErasures:            make(map[string]*MailerErasure),
 		deletedTrackingRecipients: make(map[string]bool),
 		accountDeletionJobs:       make(map[string]*AccountDeletionJob),

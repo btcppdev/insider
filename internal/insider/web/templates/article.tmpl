@@ -7,7 +7,22 @@
     <h1>{{.Publication.Title}}</h1><p class="article-dek">{{.Publication.Dek}}</p>
     <div class="article-byline">{{range .Publication.Authors}}<div class="article-author">{{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="avatar avatar--large">{{initials .Name}}</span>{{end}}<div><p>By {{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p><time>Published {{date $.Publication.PublishedAt}}</time></div></div>{{end}}</div>
   </header>
-  <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy"><b>{{.AccessLabel}}</b><span>{{.AccessExplanation}}</span>{{if .Publication.PublicAt}}{{if ne .ArticleAccess "public"}}<time>Public release: {{date .Publication.PublicAt}}</time>{{end}}{{end}}</aside>
+  {{if or (ne .Publication.Access "public") .Publication.PublicAt .Publication.PublicAccessCredit .Publication.PublicAccessCredits .Publication.PublicAccessContributorCount .OpenAccessCampaign}}
+  <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy">
+    <b>{{.AccessLabel}}</b>
+    {{if eq .ArticleAccess "public"}}
+    <div class="access-note__opened">
+      <p>This article has been opened for public access thanks to other readers.</p>
+      {{if and (not .ViewerIsMember) (not .ServiceClosed)}}
+      <div class="access-note__upsell"><span>Don't be a freeloader.</span><a class="button" href="{{.MembershipURL}}">Pay Your Share Too <span aria-hidden="true">→</span></a></div>
+      {{end}}
+    </div>
+    {{else}}
+    <span>{{.AccessExplanation}}</span>
+    {{if .Publication.PublicAt}}<time>Public release: {{date .Publication.PublicAt}}</time>{{end}}
+    {{end}}
+  </aside>
+  {{end}}
   {{if .OpenAccessCampaign}}
   <section class="open-access-campaign open-access-campaign--{{.OpenAccessCampaign.State}}" id="fund-open-access" aria-labelledby="open-access-title">
     <div class="open-access-campaign__signal" aria-hidden="true"><span>PUBLIC ACCESS</span><b>{{.OpenAccessCampaign.ProgressPercent}}%</b></div>
@@ -50,6 +65,7 @@
 	          {{else}}
 	          <h2>Keep reading past the member line.</h2><p>{{.AccessExplanation}}</p>
 	          {{if and .OpenAccessCheckout .User}}<form class="paywall-purchase" method="post" action="/p/{{.Publication.Slug}}/purchase"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}"><fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset><div class="paywall-actions"><button class="button button--secondary" type="submit">Unlock this article · {{formatUSD 210}}</button><a class="button" href="{{.MembershipURL}}">Become a member →</a></div></form>{{else}}<div class="paywall-actions">{{if and .OpenAccessCampaign .OpenAccessCheckout}}<a class="button button--secondary" href="#fund-open-access">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</a>{{else if .ArticlePurchaseURL}}<a class="button button--secondary" href="{{.ArticlePurchaseURL}}">Buy this article</a>{{end}}<a class="button" href="{{.MembershipURL}}">Become a member →</a></div>{{end}}
+	          {{if .OpenAccessCheckout}}<p class="gift-paywall-link"><a href="/p/{{.Publication.Slug}}/share">Share this article →</a><span>Buy extra reads and share a gift link.</span></p>{{end}}
 	          {{if not .User}}<a class="paywall-signin" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Already a member? Sign in</a>{{end}}
 	          {{end}}
         </section>
@@ -58,7 +74,7 @@
       {{if .Publication.Media}}{{if eq .Publication.Kind "video"}}<video class="article-video" controls playsinline preload="metadata" poster="{{.Publication.CoverURL}}" src="{{.Publication.Media.URL}}"><a href="{{.Publication.Media.URL}}">Open the video</a></video>{{else}}<audio class="audio-player" controls preload="metadata" src="{{.Publication.Media.URL}}"></audio>{{end}}{{end}}
       <div class="prose">{{safeHTML .Publication.HTML}}</div>
       {{end}}
-      <footer class="article-footer"><div class="tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div><div class="share"><span>Share this story</span><button data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share ↗</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a></div></footer>
+      <footer class="article-footer"><div class="tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div><div class="share"><span>Share this story</span><button data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share ↗</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a>{{if and .OpenAccessCheckout (eq .ArticleAccess "members")}}<a href="/p/{{.Publication.Slug}}/share">Share this article →</a>{{end}}</div></footer>
       {{if and .TipsEnabled (not .ArticlePreview)}}
       <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget">
         <div class="article-support__intro">

@@ -46,6 +46,10 @@ checkout. Complete their tax calculation and settlement integration before
 removing the legacy checkout gate. Existing receipts and fulfillment remain
 available.
 
+[Gift-read bundles](gift-reads.md) use the same one-time checkout gate. Their
+companion product is `insider.article.gifts`; quantity, link identity, and optional
+buyer access are carried through verified settlement and refund delivery.
+
 The NixOS module supplies the two endpoints. The recurring flag defaults to false;
 existing recurring customers can still view status and cancel with the management
 connection configured when new recurring checkout is disabled.

@@ -135,6 +135,7 @@ type pageData struct {
 	CheckoutRequestID   string
 	CheckoutExpiresAt   string
 	ViewerIsMember      bool
+	GiftPage            *giftPage
 	EarningsPreference  *AuthorEarningsPreference
 	EditorialTimezone   string
 	BitcoinPlusPlusURL  string
@@ -210,6 +211,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /", server.home)
 	mux.HandleFunc("GET /healthz", server.health)
 	mux.HandleFunc("GET /search", server.search)
+	mux.HandleFunc("GET /podcasts", server.podcasts)
 	mux.HandleFunc("GET /social/site.jpg", server.siteSocialCard)
 	mux.HandleFunc("GET /p/{slug}/social.jpg", server.publicationSocialCard)
 	mux.HandleFunc("GET /p/{slug}/source.md", server.articleMarkdown)
@@ -219,6 +221,11 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/tips/{id}", server.tipStatus)
 	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
 	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
+	mux.HandleFunc("GET /p/{slug}/share", server.shareArticle)
+	mux.HandleFunc("POST /p/{slug}/gifts/checkout", server.createGiftCheckout)
+	mux.HandleFunc("GET /g/{id}/{token}", server.giftRead)
+	mux.HandleFunc("POST /g/{id}/{token}/claim", server.claimGiftRead)
+	mux.HandleFunc("GET /account/gifts/{id}", server.manageGiftLink)
 	mux.HandleFunc("POST /api/internal/commerce/open-access", server.openAccessFulfillment)
 	mux.HandleFunc("POST /api/internal/commerce/subscription-state", server.billingLifecycle)
 	mux.HandleFunc("POST /api/internal/account-events", server.accountEvent)
@@ -669,6 +676,28 @@ func (server *Server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.render(w, r, "search.tmpl", pageData{Title: "Search", Query: query, Publications: items})
+}
+
+func (server *Server) podcasts(w http.ResponseWriter, r *http.Request) {
+	items, err := server.store.List(r.Context(), false)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	episodes := make([]*Publication, 0, len(items))
+	for _, publication := range items {
+		if publication.Kind == KindPodcast && publication.Status == StatusPublished {
+			episodes = append(episodes, publication)
+		}
+	}
+	const title = "Podcasts · bitcoin++ Insider Edition"
+	const description = "Conversations with the people building Bitcoin. Browse episodes, listen, and read the show notes."
+	social := server.socialMetadata(nil)
+	social.Title, social.Description, social.URL = title, description, strings.TrimRight(server.config.BaseURL, "/")+"/podcasts"
+	server.render(w, r, "podcasts.tmpl", pageData{
+		Title: title, Description: description, BodyClass: "podcast-page-body",
+		Publications: episodes, Social: social,
+	})
 }
 
 func (server *Server) podcastFeed(w http.ResponseWriter, r *http.Request) {
@@ -1526,6 +1555,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			return false
 		},
 		"readingTime": readingTime, "join": strings.Join, "initials": initials, "protocolID": protocolID,
+		"mediaDuration": func(media *Media) string {
+			if media == nil || media.Duration <= 0 {
+				return ""
+			}
+			return strings.TrimPrefix(formatDuration(media.Duration), "00:")
+		},
 		"formatUSD":        FormatUSD,
 		"editorialVersion": func(value time.Time) string { return value.Format(time.RFC3339Nano) },
 		"assignedContributor": func(publication *Publication, id string) bool {

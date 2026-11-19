@@ -1,4 +1,37 @@
 // The native details menu also works before JavaScript loads.
+document.querySelectorAll('[data-gift-checkout]').forEach(form => {
+  const quantity = form.elements.quantity;
+  const custom = form.elements.custom_quantity;
+  const buyer = form.elements.include_buyer;
+  const update = () => {
+    const isCustom = quantity.value === 'custom';
+    form.querySelector('[data-gift-custom]').hidden = !isCustom;
+    custom.disabled = !isCustom;
+    const count = Number(isCustom ? custom.value : quantity.value);
+    const valid = Number.isInteger(count) && count >= 1 && count <= 1000;
+    form.querySelector('[data-gift-total]').textContent = valid
+      ? new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'}).format((count + (buyer?.checked ? 1 : 0)) * 2.10)
+      : 'Choose 1–1,000 reads';
+  };
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+  update();
+});
+document.querySelectorAll('[data-gift-copy]').forEach(button => {
+  button.addEventListener('click', async () => {
+    const panel = button.closest('.gift-link-panel');
+    const input = panel.querySelector('input[readonly]');
+    const status = panel.querySelector('[data-gift-copy-status]');
+    try {
+      await navigator.clipboard.writeText(input.value);
+      status.textContent = 'Link copied. Ready to share.';
+    } catch {
+      input.focus(); input.select();
+      status.textContent = 'Link selected. Copy it to share.';
+    }
+  });
+});
+
 document.querySelectorAll('.mobile-menu, .studio-menu').forEach(menu => {
   const trigger = menu.querySelector('summary');
   document.addEventListener('click', event => {

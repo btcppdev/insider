@@ -1,0 +1,24 @@
+{{define "content"}}
+<section class="podcast-archive" aria-labelledby="podcast-title">
+  <header class="podcast-archive__header">
+    <div><h1 id="podcast-title">Podcasts.</h1><p>Conversations with the people building Bitcoin. Listen to an episode and explore the show notes.</p></div>
+    <a class="podcast-rss-link" href="/podcast/feed.xml">Subscribe via RSS <span aria-hidden="true">↗</span></a>
+  </header>
+  <div class="podcast-episodes">
+    {{range .Publications}}
+    <article class="podcast-episode">
+      <a class="podcast-episode__art" href="/p/{{.Slug}}" tabindex="-1" aria-hidden="true"><img src="{{if .CoverURL}}{{.CoverURL}}{{else}}/static/podcast-artwork.svg{{end}}" alt="" loading="lazy" width="144" height="144"></a>
+      <div class="podcast-episode__copy">
+        <h2><a href="/p/{{.Slug}}">{{.Title}}</a></h2>
+        <div class="podcast-episode__meta">{{with .PublishedAt}}<time datetime="{{.Format "2006-01-02"}}">{{.Format "Jan 2, 2006"}}</time>{{end}}{{with mediaDuration .Media}}<span>{{.}}</span>{{end}}<span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div>
+        {{if .Dek}}<p>{{.Dek}}</p>{{end}}
+        {{if .Authors}}<p class="podcast-episode__byline">By {{range $index, $author := .Authors}}{{if $index}}, {{end}}{{$author.Name}}{{end}}</p>{{end}}
+        <a class="podcast-episode__listen" href="/p/{{.Slug}}">Listen &amp; read notes <span aria-hidden="true">→</span></a>
+      </div>
+    </article>
+    {{else}}
+    <div class="podcast-empty"><h2>No episodes published yet.</h2><p>Explore the latest reporting from bitcoin++ Insider Edition.</p><a href="/">Browse stories <span aria-hidden="true">→</span></a></div>
+    {{end}}
+  </div>
+</section>
+{{end}}

@@ -26,13 +26,15 @@
   {{end}}
   <link rel="alternate" type="application/rss+xml" title="bitcoin++'s Insider Edition" href="/feed">
   <link rel="alternate" type="application/rss+xml" title="bitcoin++ Insider Podcast" href="/podcast/feed.xml">
-  <link rel="stylesheet" href="/static/app.css?v=earnings-1">
+  <link rel="stylesheet" href="/static/app.css?v=gift-reads-1">
+  {{if .GiftPage}}<link rel="stylesheet" href="/static/gift_reads.css?v=1">{{end}}
   <link rel="stylesheet" href="/static/editor-assets.css?v=no-eyebrows-1">
-  <script src="/static/app.js?v=studio-nav-1" defer></script>
+  <script src="/static/app.js?v=gift-reads-1" defer></script>
   {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=no-eyebrows-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
   {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=fit-window-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=1">
+  {{if eq .BodyClass "podcast-page-body"}}<link rel="stylesheet" href="/static/podcasts.css?v=1">{{end}}
   {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=black-logos-1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
@@ -79,7 +81,7 @@
 </html>{{end}}
 
 {{define "site-navigation"}}
-<a href="/">Stories</a><a href="/podcast/feed.xml">Podcast</a><a href="/search">Search</a>
+<a href="/">Stories</a><a href="/podcasts"{{if eq .BodyClass "podcast-page-body"}} aria-current="page"{{end}}>Podcasts</a><a href="/search">Search</a>
 {{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="/auth/login">Sign in</a>{{end}}
 {{end}}
 

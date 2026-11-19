@@ -1,0 +1,30 @@
+.gift-shell{width:min(800px,calc(100% - 40px));margin:48px auto 80px}
+.gift-back,.gift-account{display:inline-block;font-size:14px;text-underline-offset:4px}
+.gift-shell h1{font:800 clamp(34px,6vw,58px)/1.05 var(--display);letter-spacing:-.04em;margin:30px 0}
+.gift-shell h2{font:750 25px/1.2 var(--display);letter-spacing:-.025em}
+.gift-shell .gift-article-title{margin:0 0 16px;font-size:clamp(23px,4vw,32px)}
+.gift-dek{font:21px/1.5 var(--serif);color:var(--ink-soft)}
+.gift-link-panel,.gift-checkout,.gift-claim-panel{margin:32px 0;padding:28px;border:1px solid var(--rule)}
+.gift-link-panel{border-color:var(--signal)}
+.gift-shell p{line-height:1.6}
+.gift-counts{display:flex;flex-wrap:wrap;gap:20px 40px;margin-bottom:22px}
+.gift-counts p{margin:0;color:var(--muted);font-size:14px}
+.gift-counts strong{display:block;color:var(--ink);font:750 36px/1.2 var(--display)}
+.gift-link-panel>label,.gift-quantity label{display:block;font-size:14px;font-weight:700}
+.gift-link-controls{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.gift-link-controls input{flex:1 1 100%;min-width:0}
+.gift-shell input:not([type=checkbox]):not([type=radio]):not([type=hidden]),.gift-shell select{padding:12px;border:1px solid var(--rule);background:var(--paper-bright);color:var(--ink);font:16px var(--sans);min-height:46px}
+.gift-shell .button{min-height:46px;padding:12px 18px;white-space:normal;text-align:center}
+.gift-link-panel>p,.gift-claim-panel>p:last-child{font-size:14px;color:var(--muted)}
+.gift-checkout h2{margin-top:0}
+.gift-quantity{display:flex;flex-wrap:wrap;gap:16px;margin:24px 0}
+.gift-quantity label{flex:1;min-width:180px}
+.gift-quantity select,.gift-quantity input{display:block;width:100%;margin-top:8px}
+.gift-quantity [hidden]{display:none}
+.gift-buyer{display:flex;align-items:baseline;gap:10px;font-size:15px;line-height:1.5}
+.gift-total{font-size:18px}
+.gift-checkout .open-access-provider{margin:24px 0}
+.gift-checkout .open-access-provider legend{font:700 14px/1.4 var(--sans);letter-spacing:normal;text-transform:none}
+.gift-checkout .open-access-provider label{min-height:44px;font:14px/1.4 var(--sans);letter-spacing:normal;text-transform:none}
+.gift-shell a:focus-visible,.gift-shell button:focus-visible,.gift-shell input:focus-visible,.gift-shell select:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+@media(max-width:560px){.gift-shell{margin-top:28px}.gift-link-panel,.gift-checkout,.gift-claim-panel{padding:20px}.gift-link-controls .button{flex:1}.gift-quantity{display:block}.gift-quantity label+label{margin-top:16px}.gift-checkout>.button,.gift-claim-panel .button{width:100%}}

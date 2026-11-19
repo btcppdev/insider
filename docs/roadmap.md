@@ -370,6 +370,16 @@ The server-rendered 15% preview, fixed $2.10 launch price, shared-commerce check
 - Keep the article preview, price, membership alternative, refund terms, and expected access duration clear before checkout.
 - Measure preview → checkout → purchase conversion, membership conversion, refunds, and whether one-time sales cannibalize or lead to memberships. Review the experiment before enabling it publication-wide.
 
+### Gift reads
+
+Gift-read bundles are implemented locally alongside pay-per-article: **Share this
+article** offers 5, 10, 25, or custom recipient reads, optional buyer access, a
+reusable link, account inventory, and top-ups. Explicit account-bound claims use
+one credit per new reader; previews and existing access use none. Eligible bundle
+payments count toward public opening. The same one-time checkout tax-integration
+gate remains in force. See [gift reads](gift-reads.md) for the commerce contract and
+verification coverage.
+
 ## V1.4 experiment: fund public access
 
 Let readers collectively fund the permanent public release of an eligible member article. Start with an editor-selected pilot. Set each release price to the maximum of 10 annual memberships, 1,000 individual unlocks at the fixed $2.10 launch price, or the documented production cost plus 25%. Every eligible article therefore has a $2,100 floor; shorter pieces can remain ineligible or be made free by editorial policy, while unusually costly research may require more.

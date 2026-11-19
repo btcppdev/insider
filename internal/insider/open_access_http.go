@@ -37,6 +37,9 @@ func (server *Server) rejectLegacyCheckout(w http.ResponseWriter) bool {
 }
 
 type openAccessCheckoutRequest struct {
+	GiftLinkID                string              `json:"gift_link_id,omitempty"`
+	GiftQuantity              int                 `json:"gift_quantity,omitempty"`
+	GiftIncludeBuyer          bool                `json:"gift_include_buyer,omitempty"`
 	BillingMode               string              `json:"billing_mode,omitempty"`
 	RequestID                 string              `json:"request_id"`
 	ProductCode               string              `json:"product_code"`
@@ -132,6 +135,9 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 // provider settlement or reversal has been verified. Browser redirects never
 // carry enough authority to unlock an article.
 type openAccessFulfillmentPayload struct {
+	GiftLinkID                string              `json:"gift_link_id,omitempty"`
+	GiftQuantity              int                 `json:"gift_quantity,omitempty"`
+	GiftIncludeBuyer          bool                `json:"gift_include_buyer,omitempty"`
 	AccessAction              string              `json:"access_action,omitempty"`
 	EventID                   string              `json:"event_id"`
 	EventKind                 OpenAccessEventKind `json:"event_kind"`
@@ -364,11 +370,11 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if payload.EventKind == OpenAccessReversed {
-		if payload.ContributionPublicationID == "" && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
+		if (payload.ContributionPublicationID == "" || payload.ProductCode == giftReadsProduct) && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
 			writeJSONError(w, "refund requires a reviewed access action", http.StatusBadRequest)
 			return
 		}
-		if payload.ContributionPublicationID != "" && payload.AccessAction != "" {
+		if payload.ContributionPublicationID != "" && payload.ProductCode != giftReadsProduct && payload.AccessAction != "" {
 			writeJSONError(w, "funding reversal access decisions require separate review", http.StatusBadRequest)
 			return
 		}
@@ -385,6 +391,14 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		}
 	} else if payload.AccessAction != "" || payload.AdjustmentReference != "" || payload.AdjustmentAmountCents != 0 || payload.AdjustmentAmountSatoshis != 0 || payload.AdjustmentReason != "" {
 		writeJSONError(w, "settlement cannot contain refund adjustment facts", http.StatusBadRequest)
+		return
+	}
+	if payload.ProductCode == giftReadsProduct {
+		server.fulfillGiftPurchase(w, r, payload)
+		return
+	}
+	if payload.GiftLinkID != "" || payload.GiftQuantity != 0 || payload.GiftIncludeBuyer {
+		writeJSONError(w, "gift details require a gift purchase", http.StatusBadRequest)
 		return
 	}
 	if payload.ContributionPublicationID == "" && (payload.ProductCode == openAccessAnnualProduct || payload.ProductCode == monthlyMembershipProduct) {

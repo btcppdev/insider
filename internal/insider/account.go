@@ -106,6 +106,7 @@ type accountPage struct {
 	PreferencesURL     string
 	MembershipActive   bool
 	Receipts           []Receipt
+	GiftLinks          []*GiftLink
 }
 
 func (server *Server) account(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +153,11 @@ func (server *Server) account(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page.Receipts = receipts
+	page.GiftLinks, err = server.store.GiftLinksByPerson(r.Context(), user.PersonID)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
 	page.Billing, page.BillingError = server.loadAccountBilling(r.Context(), user.PersonID)
 	page.RecurringAvailable = server.recurringMembershipAvailable()
 	server.render(w, r, "account.tmpl", pageData{

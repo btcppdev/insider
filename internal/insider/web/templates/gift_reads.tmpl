@@ -1,0 +1,41 @@
+{{define "content"}}
+<section class="gift-shell">
+  <a class="gift-back" href="/p/{{.Publication.Slug}}">← Back to article</a>
+  <h1>{{if .GiftPage.Manage}}Share this article{{else}}A free read for you{{end}}</h1>
+  <h2 class="gift-article-title">{{.Publication.Title}}</h2>
+  <p class="gift-dek">{{.Publication.Dek}}</p>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .GiftPage.Manage}}
+    {{with .GiftPage.Link}}{{if .Purchased}}
+    <section class="gift-link-panel" aria-label="Your gift link">
+      <div class="gift-counts"><p><strong>{{.Remaining}}</strong> reads remaining</p><p><strong>{{.Claimed}}</strong> claimed</p></div>
+      <label for="gift-link">Your shareable link</label>
+      <div class="gift-link-controls"><input id="gift-link" value="{{.URL}}" readonly><button class="button" type="button" data-gift-copy>Copy link</button><button class="button button--secondary" type="button" data-share data-title="{{$.Publication.Title}}" data-url="{{.URL}}">Share</button></div>
+      <p data-gift-copy-status role="status">Post this link in a group chat or social post. Each new reader claims one read; repeat visits and link previews use none.</p>
+    </section>
+    {{else}}<p role="status">No paid gift reads yet. If you just checked out, refresh this page after payment is confirmed.</p>{{end}}{{end}}
+    {{if and .GiftPage.CanBuy .OpenAccessCheckout}}
+    <form class="gift-checkout" method="post" action="/p/{{.Publication.Slug}}/gifts/checkout" data-gift-checkout>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
+      <h2>{{if .GiftPage.Link}}{{if .GiftPage.Link.Purchased}}Add more reads{{else}}Choose gift reads{{end}}{{else}}Choose gift reads{{end}}</h2>
+      <p>Give other readers access to this article for {{formatUSD 210}} each. They sign in once to claim it and keep access on their account.</p>
+      <div class="gift-quantity"><label>Gift reads<select name="quantity"><option value="5">5 reads · {{formatUSD 1050}}</option><option value="10">10 reads · {{formatUSD 2100}}</option><option value="25">25 reads · {{formatUSD 5250}}</option><option value="custom">Custom quantity</option></select></label><label data-gift-custom>Custom quantity<input type="number" name="custom_quantity" min="1" max="1000" value="5" step="1" inputmode="numeric"></label></div>
+      {{if not .GiftPage.CanRead}}<label class="gift-buyer"><input type="checkbox" name="include_buyer" value="yes" checked> Include access for me too · {{formatUSD 210}}</label>{{end}}
+      <p class="gift-total" aria-live="polite">Total: <strong data-gift-total>{{if .GiftPage.CanRead}}{{formatUSD 1050}}{{else}}{{formatUSD 1260}}{{end}}</strong></p>
+      <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
+      {{if .User}}<button class="button" type="submit">Continue to checkout →</button>{{else}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}%2Fshare">Sign in to continue →</a>{{end}}
+    </form>
+    {{else if and (not .GiftPage.CanBuy) .GiftPage.CanRead}}<p>This article is available to read. You can share its regular link.</p><button class="button" type="button" data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share this article</button>{{end}}
+    <a class="gift-account" href="/account#gift-reads">Your gift reads →</a>
+  {{else}}
+    <section class="gift-claim-panel">
+      {{if .ServiceClosed}}<p>Gift claims have closed.</p><a class="button" href="/p/{{.Publication.Slug}}">View article →</a>
+      {{else if .GiftPage.CanRead}}<p>You already have access. No gift read is needed.</p><a class="button" href="/p/{{.Publication.Slug}}">Read article →</a>
+      {{else if gt .GiftPage.Link.Remaining 0}}<p>A reader has paid for access to this article. <strong>{{.GiftPage.Link.Remaining}} gift {{if eq .GiftPage.Link.Remaining 1}}read remains{{else}}reads remain{{end}}.</strong></p>
+        {{if .User}}<form method="post" action="{{.GiftPage.ClaimURL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Claim a free read →</button></form>{{else}}<a class="button" href="{{.GiftPage.LoginURL}}">Sign in to claim a free read →</a>{{end}}
+        <p>Access stays on your account. Claiming a read does not subscribe you to email.</p>
+      {{else}}<h2>All gift reads have been claimed.</h2><p>You can still read the preview or buy access.</p><a class="button" href="/p/{{.Publication.Slug}}">View article →</a>{{end}}
+    </section>
+  {{end}}
+</section>
+{{end}}
