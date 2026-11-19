@@ -201,6 +201,8 @@ The browser never supplies recipient or author identity. A WebLN result is UX fe
 
 ## 8. Author payout eligibility
 
+The user's bitcoin++ profile is the source of truth for tax details and payout destinations: on-chain Bitcoin addresses, Lightning addresses, and BOLT12 offers. Insider's Earnings page links to `/dashboard/profile` to manage those details. Insider must reuse that profile for author payouts rather than collecting a second set of tax or payout information.
+
 Insider may accrue an author's share before the author completes payee onboarding, but it must not create or release a payout until bitcoin++ confirms current eligibility. For a U.S. independent contractor this generally means bitcoin++ has the applicable Form W-9 information on file and handles any required Form 1099 reporting; foreign payees may require a W-8 series form or other jurisdiction-appropriate documentation.
 
 Taxpayer identifiers, submitted forms, legal addresses, withholding evidence, and compliance-review details never enter Insider's database, logs, browser payloads, or OAuth claims. Insider consumes a narrow authenticated server-to-server result such as:
@@ -211,7 +213,7 @@ Taxpayer identifiers, submitted forms, legal addresses, withholding evidence, an
   "status": "eligible",
   "version": 7,
   "as_of": "2026-09-14T18:00:00Z",
-  "manage_url": "https://btcpp.dev/account/payouts"
+  "manage_url": "https://btcpp.dev/dashboard/profile"
 }
 ```
 
