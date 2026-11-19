@@ -136,7 +136,6 @@ type pageData struct {
 	CheckoutExpiresAt   string
 	ViewerIsMember      bool
 	EarningsPreference  *AuthorEarningsPreference
-	ApprovedCharities   []ApprovedCharity
 	EditorialTimezone   string
 	BitcoinPlusPlusURL  string
 	MarkdownDigest      string
@@ -1458,7 +1457,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	case "youtube.tmpl":
 		data.StudioSection = "YouTube channel"
 	case "earnings.tmpl":
-		data.StudioSection = "Earnings & giving"
+		data.StudioSection = "Earnings"
 	}
 	if data.BodyClass == "" {
 		switch name {

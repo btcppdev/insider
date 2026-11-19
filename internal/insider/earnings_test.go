@@ -37,7 +37,7 @@ func TestAuthorEarningsPreferencesAreProspectiveAndAppendOnly(t *testing.T) {
 	}
 }
 
-func TestEarningsSettingsSaveOpenSatsDirection(t *testing.T) {
+func TestEarningsSettingsSaveAuthorDirection(t *testing.T) {
 	store := NewMemoryStore()
 	server := NewServer(ServerConfig{BaseURL: "http://example.test", BitcoinPlusPlus: "https://btcpp.dev"}, store, log.New(io.Discard, "", 0))
 	user := &User{Author: Author{PersonID: "writer-21", Name: "Writer"}, Roles: []string{"insider-writer"}}
@@ -49,11 +49,11 @@ func TestEarningsSettingsSaveOpenSatsDirection(t *testing.T) {
 	pageRequest.AddCookie(cookie)
 	pageResponse := httptest.NewRecorder()
 	server.Routes().ServeHTTP(pageResponse, pageRequest)
-	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "OpenSats") || !strings.Contains(pageResponse.Body.String(), "does not move money today") {
+	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), `value="author"`) || strings.Contains(pageResponse.Body.String(), "OpenSats") || strings.Contains(pageResponse.Body.String(), "Earnings &amp; giving") {
 		t.Fatalf("earnings page = %d: %s", pageResponse.Code, pageResponse.Body.String())
 	}
 	_, csrf := server.sessions.Current(pageRequest)
-	form := url.Values{"csrf": {csrf}, "destination": {"charity:opensats"}}
+	form := url.Values{"csrf": {csrf}, "destination": {"author"}}
 	request := httptest.NewRequest(http.MethodPost, "/studio/earnings", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(cookie)
@@ -63,7 +63,7 @@ func TestEarningsSettingsSaveOpenSatsDirection(t *testing.T) {
 		t.Fatalf("save preference = %d: %s", response.Code, response.Body.String())
 	}
 	preference, err := store.AuthorEarningsPreference(context.Background(), user.PersonID)
-	if err != nil || preference.Destination != EarningsToCharity || preference.CharityID != "opensats" || preference.AllocationBPS != 10_000 {
+	if err != nil || preference.Destination != EarningsToAuthor || preference.CharityID != "" || preference.AllocationBPS != 0 {
 		t.Fatalf("saved preference = %#v, %v", preference, err)
 	}
 }

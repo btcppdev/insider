@@ -20,8 +20,8 @@ func (server *Server) earningsSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.render(w, r, "earnings.tmpl", pageData{
-		Title: "Earnings & giving · Insider", User: user, Notice: r.URL.Query().Get("notice"),
-		EarningsPreference: preference, ApprovedCharities: ApprovedCharities(),
+		Title: "Earnings · Insider", User: user, Notice: r.URL.Query().Get("notice"),
+		EarningsPreference: preference,
 	})
 }
 
@@ -47,8 +47,8 @@ func (server *Server) updateEarningsSettings(w http.ResponseWriter, r *http.Requ
 	}
 	if err := preference.Validate(); err != nil {
 		server.render(w, r, "earnings.tmpl", pageData{
-			Title: "Earnings & giving · Insider", User: user, FormError: err.Error(),
-			EarningsPreference: preference, ApprovedCharities: ApprovedCharities(),
+			Title: "Earnings · Insider", User: user, FormError: err.Error(),
+			EarningsPreference: preference,
 		})
 		return
 	}
