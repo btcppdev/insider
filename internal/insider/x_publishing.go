@@ -18,16 +18,24 @@ import (
 var ErrDeliveryUncertain = errors.New("X acceptance is unknown; review the publication account before attempting another post")
 var xPostID = regexp.MustCompile(`^[0-9]{1,30}$`)
 
-type XPost struct{ Key, Text, Attempt, State, PostID string }
+type XPost struct {
+	Key, Text, Attempt, State, PostID string
+	Format, ArticleID                 string
+	Payload                           json.RawMessage
+}
 type XPostStore interface {
 	ReserveXPost(context.Context, *Delivery, string) (XPost, error)
+	ReserveXArticle(context.Context, *Delivery, json.RawMessage) (XPost, error)
+	SaveXArticleDraft(context.Context, XPost, string) error
+	BeginXArticlePublish(context.Context, *Delivery, XPost) error
 	FinishXPost(context.Context, XPost, string, string) error
 }
 type XPublisher struct {
-	Token    string
-	Store    XPostStore
-	HTTP     *http.Client
-	endpoint string
+	Token           string
+	Store           XPostStore
+	HTTP            *http.Client
+	endpoint        string
+	articleEndpoint string
 }
 
 func xAnnouncement(publication *Publication, canonical string) string {
@@ -43,12 +51,25 @@ func (x *XPublisher) Deliver(ctx context.Context, p *Publication, d *Delivery, c
 	if x == nil || x.Token == "" || x.Store == nil {
 		return DeliveryResult{}, ErrDestinationNotConfigured
 	}
-	saved, err := x.Store.ReserveXPost(ctx, d, xAnnouncement(p, canonical))
+	var saved XPost
+	var err error
+	if p.XFormat == "article" {
+		payload, buildErr := xArticlePayload(p, canonical)
+		if buildErr != nil {
+			return DeliveryResult{}, buildErr
+		}
+		saved, err = x.Store.ReserveXArticle(ctx, d, payload)
+	} else {
+		saved, err = x.Store.ReserveXPost(ctx, d, xAnnouncement(p, canonical))
+	}
 	if err != nil {
 		return DeliveryResult{}, err
 	}
 	if saved.State == "accepted" {
 		return DeliveryResult{ExternalID: saved.PostID}, nil
+	}
+	if saved.Format == "article" {
+		return x.deliverArticle(ctx, d, saved)
 	}
 	body, _ := json.Marshal(map[string]string{"text": saved.Text})
 	endpoint := x.endpoint
@@ -97,7 +118,13 @@ func (x *XPublisher) Deliver(ctx context.Context, p *Publication, d *Delivery, c
 	return DeliveryResult{ExternalID: result.Data.ID}, nil
 }
 
-func (s *MemoryStore) ReserveXPost(_ context.Context, d *Delivery, text string) (XPost, error) {
+func (s *MemoryStore) ReserveXPost(ctx context.Context, d *Delivery, text string) (XPost, error) {
+	return s.reserveXPost(ctx, d, XPost{Text: text, Format: "post"})
+}
+func (s *MemoryStore) ReserveXArticle(ctx context.Context, d *Delivery, payload json.RawMessage) (XPost, error) {
+	return s.reserveXPost(ctx, d, XPost{Format: "article", Payload: append(json.RawMessage(nil), payload...)})
+}
+func (s *MemoryStore) reserveXPost(_ context.Context, d *Delivery, next XPost) (XPost, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var current *Delivery
@@ -117,12 +144,12 @@ func (s *MemoryStore) ReserveXPost(_ context.Context, d *Delivery, text string) 
 		if old.State == "accepted" {
 			return old, nil
 		}
-		if old.State != "retry" {
+		if old.State != "retry" && old.State != "drafted" {
 			return XPost{}, ErrDeliveryUncertain
 		}
-		text = old.Text
+		next = old
 	}
-	next := XPost{Key: d.IdempotencyKey, Text: text, Attempt: randomUUID(), State: "sending"}
+	next.Key, next.Attempt, next.State = d.IdempotencyKey, randomUUID(), xAttemptState(next)
 	s.xPosts[next.Key] = next
 	return next, nil
 }
@@ -130,7 +157,7 @@ func (s *MemoryStore) FinishXPost(_ context.Context, attempt XPost, state, id st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.xPosts[attempt.Key]
-	if old.Attempt != attempt.Attempt || old.State != "sending" {
+	if old.Attempt != attempt.Attempt || (old.State != "sending" && old.State != "drafting" && old.State != "publishing") {
 		return ErrNotFound
 	}
 	old.State, old.PostID = state, id
@@ -138,6 +165,12 @@ func (s *MemoryStore) FinishXPost(_ context.Context, attempt XPost, state, id st
 	return nil
 }
 func (s *PostgresStore) ReserveXPost(ctx context.Context, d *Delivery, text string) (XPost, error) {
+	return s.reserveXPost(ctx, d, XPost{Text: text, Format: "post"})
+}
+func (s *PostgresStore) ReserveXArticle(ctx context.Context, d *Delivery, payload json.RawMessage) (XPost, error) {
+	return s.reserveXPost(ctx, d, XPost{Format: "article", Payload: payload})
+}
+func (s *PostgresStore) reserveXPost(ctx context.Context, d *Delivery, next XPost) (XPost, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return XPost{}, err
@@ -149,27 +182,27 @@ func (s *PostgresStore) ReserveXPost(ctx context.Context, d *Delivery, text stri
 		return XPost{}, err
 	}
 	var old XPost
-	err = tx.QueryRow(ctx, `SELECT job_key,text,attempt::text,state,post_id FROM insider_x_posts WHERE job_key=$1`, d.IdempotencyKey).Scan(&old.Key, &old.Text, &old.Attempt, &old.State, &old.PostID)
+	err = tx.QueryRow(ctx, `SELECT job_key,text,attempt::text,state,post_id,format,payload,article_id FROM insider_x_posts WHERE job_key=$1 FOR UPDATE`, d.IdempotencyKey).Scan(&old.Key, &old.Text, &old.Attempt, &old.State, &old.PostID, &old.Format, &old.Payload, &old.ArticleID)
 	if err == nil {
 		if old.State == "accepted" {
 			return old, tx.Commit(ctx)
 		}
-		if old.State != "retry" {
+		if old.State != "retry" && old.State != "drafted" {
 			return XPost{}, ErrDeliveryUncertain
 		}
-		text = old.Text
+		next = old
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return XPost{}, err
 	}
-	next := XPost{Key: d.IdempotencyKey, Text: text, Attempt: randomUUID(), State: "sending"}
-	_, err = tx.Exec(ctx, `INSERT INTO insider_x_posts(job_key,text,attempt,state) VALUES($1,$2,$3,'sending') ON CONFLICT(job_key) DO UPDATE SET attempt=excluded.attempt,state='sending'`, next.Key, next.Text, next.Attempt)
+	next.Key, next.Attempt, next.State = d.IdempotencyKey, randomUUID(), xAttemptState(next)
+	_, err = tx.Exec(ctx, `INSERT INTO insider_x_posts(job_key,text,attempt,state,format,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(job_key) DO UPDATE SET attempt=excluded.attempt,state=excluded.state`, next.Key, next.Text, next.Attempt, next.State, next.Format, nonemptyJSONObject(next.Payload))
 	if err != nil {
 		return XPost{}, err
 	}
 	return next, tx.Commit(ctx)
 }
 func (s *PostgresStore) FinishXPost(ctx context.Context, attempt XPost, state, id string) error {
-	result, err := s.pool.Exec(ctx, `UPDATE insider_x_posts SET state=$3,post_id=$4 WHERE job_key=$1 AND attempt=$2 AND state='sending'`, attempt.Key, attempt.Attempt, state, id)
+	result, err := s.pool.Exec(ctx, `UPDATE insider_x_posts SET state=$3,post_id=$4 WHERE job_key=$1 AND attempt=$2 AND state IN ('sending','drafting','publishing')`, attempt.Key, attempt.Attempt, state, id)
 	if err != nil {
 		return err
 	}

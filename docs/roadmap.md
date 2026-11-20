@@ -454,7 +454,12 @@ Expand beyond V1's NIP-23 article syndication so Insider can originate native No
 - YouTube Shorts reuse through the existing YouTube integration
 - Platform-specific preview and approval instead of blindly duplicating one caption everywhere
 
-V1 uses the supported post endpoint for a headline and canonical link. Full X Articles are outside this integration scope; Insider remains the canonical publishing destination.
+X delivery supports a per-publication choice of link post or native Article through
+the official draft/publish endpoints. Native Articles preserve public formatting
+and the protected preview boundary with a canonical continuation link. Draft IDs
+and requests are persisted across retries; ambiguous responses require review.
+Native cover/image uploads and corrections to existing X Articles remain follow-up
+work. Insider remains the canonical publishing destination.
 
 ## V2: Shorts editor
 

@@ -125,18 +125,52 @@ Configure `NOSTR_BUNKER_URI`, `NOSTR_CLIENT_SECRET`, `NOSTR_PUBLISHER_PUBKEY` an
 Bunker before scheduling. Retries reuse that signed event and contact only relays
 that have not accepted it. Partial relay acceptance stays retryable.
 
-For native X announcements, set `X_USER_ACCESS_TOKEN` to an OAuth 2.0 **user** token
+Protected Nostr articles end at the editor-selected preview break (or the default
+15% cutoff), followed by a **Read the full article on bitcoin++ Insider Edition**
+link to the canonical article. The link is part of the exact event approved in
+Bunker; previously signed protected drafts need approval again when this copy
+changes. Public articles keep their complete body.
+
+For native X posts and Articles, set `X_USER_ACCESS_TOKEN` to an OAuth 2.0 **user** token
 with `tweet.write`, `tweet.read`, and `users.read` permissions. Rotate or refresh
 the token operationally; Insider does not run an X OAuth authorization flow.
-Native posting uses the official [create-post endpoint](https://docs.x.com/x-api/posts/create-post), `POST https://api.x.com/2/tweets`, and takes precedence over
-`PUBLISH_WEBHOOK_URL`. It sends a bounded headline and canonical article URL.
-Protected bodies and media are excluded. Full X Articles are outside this scope.
+In Studio's **Settings & publishing → Distribution**, select X and choose its
+format: **Link post** or **Native Article**. Existing publications default to link
+posts. The editorial API and portable editorial Markdown expose `x_format`
+(`post` or `article`; empty retains the legacy post format). The format is locked
+with the distribution settings once the website story is published.
+
+Link posts use the [create-post endpoint](https://docs.x.com/x-api/posts/create-post),
+`POST https://api.x.com/2/tweets`, sending a bounded headline and canonical URL.
+Native Articles use the official [Articles API](https://docs.x.com/x-api/articles/introduction):
+`POST /2/articles/draft` followed by `POST /2/articles/{article_id}/publish`.
+The X account must be [eligible to publish Articles](https://help.x.com/en/using-x/articles).
+Both formats use the existing X delivery schedule and editorial permissions.
+
+Native Articles include the title, subtitle, and public body, or only the protected
+preview with its canonical continuation link. Formatting is converted into X's
+DraftJS blocks: headings, lists, quotes, emphasis, links, code, and tables.
+Inline images and media remain links; native cover/image uploads are not included.
+The canonical continuation link is also included for public articles. No protected
+body or media is uploaded. Native delivery takes precedence over `PUBLISH_WEBHOOK_URL`;
+Articles require the user token and never silently fall back to link posts.
 
 Every X attempt is persisted before sending. Confirmed posts retain their external
 ID. An ambiguous timeout, server error or interrupted send becomes `needs_review`
 and is not automatically reposted. Inspect the publication account before deciding
 how to reconcile it; an operator reconciliation UI is not implemented. The legacy
-X webhook remains available and must return a nonempty `external_id` on success.
+Article drafts retain their exact request and returned draft ID before publication.
+Retries after explicit rejections reuse that draft; a crash after the draft ID was
+saved can resume publication. An ambiguous draft or publish response also requires
+review. Cancellation is checked again between creating and publishing the draft;
+a canceled draft can remain unpublished in X. Corrections to already published
+Articles must be made on X; Insider does not republish them automatically.
+
+The legacy X webhook remains available for link-post delivery and must return a
+nonempty `external_id` on success.
+For protected articles, its `publication.markdown` and `publication.html` fields
+include the same continuation link immediately after the preview. Adapters should
+preserve it when publishing the preview as article content.
 
 ## YouTube
 

@@ -46,6 +46,7 @@ type apiPublicationView struct {
 	Media                        *apiMedia         `json:"media"`
 	PodcastGUID                  string            `json:"podcast_guid"`
 	Destinations                 []Destination     `json:"destinations"`
+	XFormat                      string            `json:"x_format"`
 	EmailStreams                 []string          `json:"email_streams"`
 	EmailSubject                 string            `json:"email_subject"`
 	EmailPreview                 string            `json:"email_preview"`
@@ -77,7 +78,7 @@ func (server *Server) apiView(publication *Publication, user *User, detail bool)
 		Tags: append([]string{}, publication.Tags...), CoverURL: publication.CoverURL, CoverAlt: publication.CoverAlt,
 		Authors: []apiAuthor{}, Contributors: []apiAuthor{}, PodcastGUID: publication.PodcastGUID,
 		Destinations: append([]Destination{}, publication.Destinations...), EmailStreams: append([]string{}, publication.EmailStreams...),
-		EmailSubject: publication.EmailSubject, EmailPreview: publication.EmailPreview,
+		EmailSubject: publication.EmailSubject, EmailPreview: publication.EmailPreview, XFormat: publication.XFormat,
 		PublishAt: publication.PublishAt, EmailSendAt: publication.EmailSendAt, PublicAt: publication.PublicAt,
 		PublishedAt: publication.PublishedAt, CreatedAt: publication.CreatedAt, UpdatedAt: publication.UpdatedAt,
 		PermanentPaywallAcknowledged: publication.PermanentPaywallAcknowledged,
@@ -254,6 +255,7 @@ type apiPublicationPatch struct {
 	Media                        json.RawMessage    `json:"media"`
 	PodcastGUID                  *string            `json:"podcast_guid"`
 	Destinations                 *[]Destination     `json:"destinations"`
+	XFormat                      *string            `json:"x_format"`
 	EmailStreams                 *[]string          `json:"email_streams"`
 	EmailSubject                 *string            `json:"email_subject"`
 	EmailPreview                 *string            `json:"email_preview"`
@@ -292,6 +294,7 @@ func (patch apiPublicationPatch) apply(publication *Publication) error {
 		{patch.AccessReason, &publication.AccessReason}, {patch.CoverURL, &publication.CoverURL},
 		{patch.CoverAlt, &publication.CoverAlt}, {patch.PodcastGUID, &publication.PodcastGUID},
 		{patch.EmailSubject, &publication.EmailSubject}, {patch.EmailPreview, &publication.EmailPreview},
+		{patch.XFormat, &publication.XFormat},
 	} {
 		if pair.value != nil {
 			*pair.target = strings.TrimSpace(*pair.value)
@@ -430,6 +433,6 @@ func (server *Server) apiUpdatePublication(w http.ResponseWriter, r *http.Reques
 // Published distribution snapshots cannot be changed through proposals either.
 func samePublishedDistribution(a, b *Publication) bool {
 	return slices.Equal(a.Destinations, b.Destinations) && slices.Equal(a.EmailStreams, b.EmailStreams) &&
-		a.EmailSubject == b.EmailSubject && a.EmailPreview == b.EmailPreview &&
+		a.EmailSubject == b.EmailSubject && a.EmailPreview == b.EmailPreview && a.XFormat == b.XFormat &&
 		equalOptionalTime(a.PublishAt, b.PublishAt) && equalOptionalTime(a.EmailSendAt, b.EmailSendAt)
 }

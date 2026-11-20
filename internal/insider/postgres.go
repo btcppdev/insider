@@ -216,8 +216,8 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 				cover_url,cover_alt,tags,authors,media,podcast_guid,publish_at,published_at,public_at,
 				destinations,email_streams,email_subject,email_preview,email_send_at,
 				permanent_paywall_acknowledged,public_access_credit,public_access_credits,
-				public_access_contributor_count,contributors,pending_revision,revision_author,digest_links
-			) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb)
+				public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format
+			) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33)
 			RETURNING id::text,created_at,updated_at
 		`, publication.Slug, publication.Kind, publication.Status, publication.Access, publication.Series,
 			publication.AccessReason, publication.Title, publication.Dek, publication.Markdown, publication.HTML,
@@ -225,7 +225,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 			publication.PublishedAt, publication.PublicAt, destinations, emailStreams,
 			publication.EmailSubject, publication.EmailPreview, publication.EmailSendAt,
 			publication.PermanentPaywallAcknowledged, nullableJSON(publicAccessCredit), publicAccessCredits,
-			publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks),
+			publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat,
 		).Scan(&publication.ID, &publication.CreatedAt, &publication.UpdatedAt)
 	}
 	return target.QueryRow(ctx, `
@@ -235,7 +235,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 			podcast_guid=$17,publish_at=$18,published_at=$19,public_at=$20,destinations=$21,email_streams=$22,
 			email_subject=$23,email_preview=$24,email_send_at=$25,
 			permanent_paywall_acknowledged=$26,public_access_credit=$27,public_access_credits=$28,
-			public_access_contributor_count=$29,contributors=$30,pending_revision=$31,revision_author=$32,digest_links=$33::jsonb,updated_at=now()
+			public_access_contributor_count=$29,contributors=$30,pending_revision=$31,revision_author=$32,digest_links=$33::jsonb,x_format=$34,updated_at=now()
 		WHERE id=$1::uuid RETURNING updated_at
 	`, publication.ID, publication.Slug, publication.Kind, publication.Status, publication.Access,
 		publication.Series, publication.AccessReason, publication.Title, publication.Dek, publication.Markdown,
@@ -243,7 +243,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 		publication.PodcastGUID, publication.PublishAt, publication.PublishedAt, publication.PublicAt, destinations, emailStreams,
 		publication.EmailSubject, publication.EmailPreview, publication.EmailSendAt,
 		publication.PermanentPaywallAcknowledged, nullableJSON(publicAccessCredit), publicAccessCredits,
-		publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks),
+		publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat,
 	).Scan(&publication.UpdatedAt)
 }
 
@@ -667,7 +667,7 @@ func (store *PostgresStore) UpdateCampaignStats(ctx context.Context, publication
 	return err
 }
 
-const publicationSelect = `SELECT id::text,slug,kind,status,access,series,access_reason,title,dek,markdown,html,cover_url,cover_alt,tags,authors,media,podcast_guid,created_at,updated_at,publish_at,published_at,public_at,destinations,email_streams,email_subject,email_preview,email_send_at,permanent_paywall_acknowledged,public_access_credit,public_access_credits,public_access_contributor_count,contributors,pending_revision,revision_author,digest_links FROM insider_publications`
+const publicationSelect = `SELECT id::text,slug,kind,status,access,series,access_reason,title,dek,markdown,html,cover_url,cover_alt,tags,authors,media,podcast_guid,created_at,updated_at,publish_at,published_at,public_at,destinations,email_streams,email_subject,email_preview,email_send_at,permanent_paywall_acknowledged,public_access_credit,public_access_credits,public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format FROM insider_publications`
 
 const deliverySelect = `SELECT id::text,publication_id::text,destination,status,external_id,attempts,last_error,idempotency_key,available_at,lease_until,leased_by,max_attempts,completed_at,payload,created_at,updated_at FROM insider_deliveries`
 const nostrSigningSelect = `SELECT publication_id::text,request_id::text,state,source_digest,unsigned_event,signed_event,authorization_url,event_id,signer_pubkey,requested_by,last_error,requested_at,signed_at,updated_at FROM insider_nostr_signings`
@@ -678,7 +678,7 @@ func scanPublication(row rowScanner) (*Publication, error) {
 	publication := new(Publication)
 	var authors, media, publicAccessCredit, publicAccessCredits, contributors, pendingRevision, digestLinks []byte
 	var destinations []string
-	err := row.Scan(&publication.ID, &publication.Slug, &publication.Kind, &publication.Status, &publication.Access, &publication.Series, &publication.AccessReason, &publication.Title, &publication.Dek, &publication.Markdown, &publication.HTML, &publication.CoverURL, &publication.CoverAlt, &publication.Tags, &authors, &media, &publication.PodcastGUID, &publication.CreatedAt, &publication.UpdatedAt, &publication.PublishAt, &publication.PublishedAt, &publication.PublicAt, &destinations, &publication.EmailStreams, &publication.EmailSubject, &publication.EmailPreview, &publication.EmailSendAt, &publication.PermanentPaywallAcknowledged, &publicAccessCredit, &publicAccessCredits, &publication.PublicAccessContributorCount, &contributors, &pendingRevision, &publication.RevisionAuthor, &digestLinks)
+	err := row.Scan(&publication.ID, &publication.Slug, &publication.Kind, &publication.Status, &publication.Access, &publication.Series, &publication.AccessReason, &publication.Title, &publication.Dek, &publication.Markdown, &publication.HTML, &publication.CoverURL, &publication.CoverAlt, &publication.Tags, &authors, &media, &publication.PodcastGUID, &publication.CreatedAt, &publication.UpdatedAt, &publication.PublishAt, &publication.PublishedAt, &publication.PublicAt, &destinations, &publication.EmailStreams, &publication.EmailSubject, &publication.EmailPreview, &publication.EmailSendAt, &publication.PermanentPaywallAcknowledged, &publicAccessCredit, &publicAccessCredits, &publication.PublicAccessContributorCount, &contributors, &pendingRevision, &publication.RevisionAuthor, &digestLinks, &publication.XFormat)
 	if err != nil {
 		return nil, err
 	}

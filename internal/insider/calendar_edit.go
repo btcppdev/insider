@@ -75,6 +75,9 @@ func (server *Server) calendarPublication(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		note := ""
+		if d == DestinationX && p.XFormat == "article" {
+			note = "Native Article with the public story or paywall preview and full-article link."
+		}
 		if d == DestinationYouTube {
 			note = "Upload starts after website publication; public after processing."
 		}

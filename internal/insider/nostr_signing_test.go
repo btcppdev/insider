@@ -77,6 +77,9 @@ func TestNostrSigningMatchesOnlyExactPublication(t *testing.T) {
 	if strings.Contains(stored.SignedEvent.Content, "private-finish-marker") {
 		t.Fatal("protected body was included in the signed public event")
 	}
+	if !strings.HasSuffix(stored.SignedEvent.Content, "[Read the full article on bitcoin++ Insider Edition](<https://insider.btcpp.dev/p/relay-policy>)") {
+		t.Fatal("the approved Nostr event did not include the paywall continuation link")
+	}
 	timestampChanged := *stored
 	timestampEvent := *stored.SignedEvent
 	timestampEvent.CreatedAt++

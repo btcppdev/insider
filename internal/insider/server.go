@@ -1346,6 +1346,9 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 	publication.AccessReason = strings.TrimSpace(r.FormValue("access_reason"))
 	publication.Tags = splitTags(r.FormValue("tags"))
 	if !wasPublished {
+		if r.Form.Has("x_format") {
+			publication.XFormat = strings.TrimSpace(r.FormValue("x_format"))
+		}
 		publication.Destinations = []Destination{DestinationWeb}
 		seenDestinations := map[Destination]bool{DestinationWeb: true}
 		for _, value := range r.Form["destinations"] {

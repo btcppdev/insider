@@ -54,10 +54,14 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 		content = MemberPreviewText(publication.Markdown, MemberPreviewPercent)
 		tags = append(tags, []string{"access", string(effectiveAccess)})
 		if canonicalURL != "" {
-			content += "\n\nRead the full story on bitcoin++ Insider: " + canonicalURL
+			content += "\n\n" + syndicationReadMoreLink(canonicalURL)
 		}
 	}
 	return NostrEvent{Kind: 30023, CreatedAt: publication.UpdatedAt.Unix(), Content: content, Tags: tags}
+}
+
+func syndicationReadMoreLink(canonicalURL string) string {
+	return "[Read the full article on bitcoin++ Insider Edition](<" + canonicalURL + ">)"
 }
 
 type Publisher struct {
@@ -143,6 +147,9 @@ func (publisher *Publisher) Deliver(ctx context.Context, publication *Publicatio
 	case DestinationX:
 		if publisher.X != nil && publisher.X.Token != "" {
 			return publisher.X.Deliver(ctx, publication, delivery, publisher.canonicalURL(publication))
+		}
+		if publication.XFormat == "article" {
+			return DeliveryResult{}, fmt.Errorf("%w: native X Articles require an X user access token", ErrDestinationNotConfigured)
 		}
 		return publisher.deliverWebhook(ctx, publication, delivery)
 	case DestinationYouTube:
@@ -282,8 +289,11 @@ func (publisher *Publisher) deliverWebhook(ctx context.Context, publication *Pub
 	outboundPublication := clonePublication(publication)
 	outboundPublication.Markdown = WithoutEditorPreviewBreak(publication.Markdown)
 	if publication.EffectiveAccess(time.Now().UTC()) != AccessPublic {
-		outboundPublication.Markdown = MemberPreviewText(publication.Markdown, MemberPreviewPercent)
-		outboundPublication.HTML = string(RenderMemberPreview(publication.Markdown, MemberPreviewPercent))
+		continuation := syndicationReadMoreLink(canonicalURL)
+		outboundPublication.Markdown = MemberPreviewText(publication.Markdown, MemberPreviewPercent) + "\n\n" + continuation
+		// Keep the redacted HTML renderer: rendering the plain-text preview as
+		// Markdown could turn literal code into links or embedded media.
+		outboundPublication.HTML = string(RenderMemberPreview(publication.Markdown, MemberPreviewPercent)) + "\n" + string(RenderMarkdown(continuation))
 		outboundPublication.Media = nil
 	}
 	payload := struct {

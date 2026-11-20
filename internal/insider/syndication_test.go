@@ -55,7 +55,7 @@ func TestMemberArticleNostrEventContainsPreviewNotFullBody(t *testing.T) {
 	publication.Access = AccessMembers
 	publication.Markdown = strings.Repeat("opening signal ", 20) + "private-finish-marker"
 	event := longFormNostrEvent(publication, "https://insider.btcpp.dev/p/relay-policy")
-	if strings.Contains(event.Content, "private-finish-marker") || !strings.Contains(event.Content, "Read the full story") {
+	if strings.Contains(event.Content, "private-finish-marker") || !strings.Contains(event.Content, "Read the full article") {
 		t.Fatalf("member Nostr content was not redacted: %q", event.Content)
 	}
 	foundAccess := false
@@ -88,6 +88,71 @@ func TestMemberPublicationXWebhookIsPublicPreviewOnly(t *testing.T) {
 	}
 	if !json.Valid(payload) || strings.Contains(string(payload), "private-finish-marker") {
 		t.Fatalf("member webhook leaked full content: %s", payload)
+	}
+}
+
+func TestSyndicationContinuationAtPaywallCutoff(t *testing.T) {
+	const canonical = "https://insider.btcpp.dev/p/relay-policy"
+	const continuation = "[Read the full article on bitcoin++ Insider Edition](<" + canonical + ">)"
+	for _, access := range []AccessLevel{AccessMembers, AccessSubscribers, AccessPublic} {
+		for _, cutoff := range []struct {
+			name, source, preview string
+		}{
+			{"default", strings.Repeat("opening ", 20) + "private-finish-marker", "opening opening opening opening…"},
+			{"editor", "Opening paragraph.\n\n" + EditorPreviewBreak + "\n\nprivate-finish-marker", "Opening paragraph.…"},
+		} {
+			t.Run(string(access)+"/"+cutoff.name, func(t *testing.T) {
+				publication := testPublication()
+				publication.Access, publication.Markdown = access, cutoff.source
+				publication.HTML = string(RenderMarkdown(publication.Markdown))
+				var payload struct {
+					Publication  *Publication `json:"publication"`
+					CanonicalURL string       `json:"canonical_url"`
+				}
+				receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						t.Error(err)
+					}
+					_, _ = io.WriteString(w, `{"external_id":"12345"}`)
+				}))
+				defer receiver.Close()
+				publisher := Publisher{BaseURL: "https://insider.btcpp.dev", WebhookURL: receiver.URL, HTTPClient: receiver.Client()}
+				delivery := &Delivery{PublicationID: publication.ID, Destination: DestinationX, IdempotencyKey: "test-continuation"}
+				if _, err := publisher.Deliver(context.Background(), publication, delivery); err != nil {
+					t.Fatal(err)
+				}
+				if payload.Publication == nil || payload.CanonicalURL != canonical {
+					t.Fatalf("missing article or canonical URL: %#v", payload)
+				}
+				event := longFormNostrEvent(publication, canonical)
+				want := cutoff.preview + "\n\n" + continuation
+				if access == AccessPublic {
+					want = WithoutEditorPreviewBreak(cutoff.source)
+					if payload.Publication.HTML != publication.HTML || payload.Publication.Media == nil {
+						t.Fatal("public article HTML or media was changed")
+					}
+				} else {
+					if payload.Publication.Media != nil || strings.Contains(payload.Publication.HTML, "private-finish-marker") {
+						t.Fatal("protected body or media leaked into the webhook")
+					}
+					for _, rendered := range []string{payload.Publication.HTML, string(RenderMarkdown(event.Content))} {
+						linkAt := strings.Index(rendered, `href="`+canonical+`"`)
+						cutoffAt := strings.Index(rendered, "…")
+						if cutoffAt < 0 || linkAt < cutoffAt || strings.Count(rendered, `href="`+canonical+`"`) != 1 {
+							t.Fatalf("expected one clickable continuation after the cutoff: %s", rendered)
+						}
+					}
+				}
+				for channel, body := range map[string]string{"nostr": event.Content, "x": payload.Publication.Markdown} {
+					if body != want {
+						t.Errorf("%s article = %q, want %q", channel, body, want)
+					}
+				}
+				if publication.Markdown != cutoff.source || publication.Media == nil {
+					t.Fatal("syndication modified the original article")
+				}
+			})
+		}
 	}
 }
 

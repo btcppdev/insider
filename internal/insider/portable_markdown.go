@@ -57,6 +57,7 @@ func publicationDocument(p *Publication, canonicalURL string, editorial, preview
 		date("publish_at", p.PublishAt)
 		date("email_send_at", p.EmailSendAt)
 		field("destinations", append([]Destination{}, p.Destinations...))
+		field("x_format", p.XFormat)
 		field("email_streams", append([]string{}, p.EmailStreams...))
 		field("email_subject", p.EmailSubject)
 		field("email_preview", p.EmailPreview)

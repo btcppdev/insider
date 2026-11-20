@@ -221,6 +221,9 @@ func publicationCalendarEvents(p *Publication, deliveries []*Delivery, now time.
 			event.Channel = "digest"
 		}
 		event.Label = calendarChannelLabel(event.Channel)
+		if destination == DestinationX && p.XFormat == "article" {
+			event.Label = "X Article"
+		}
 		event.Status = "Scheduled"
 		at := publicationAt
 		if destination == DestinationEmail && p.EmailSendAt != nil && (at == nil || p.EmailSendAt.After(*at)) {

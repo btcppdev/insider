@@ -104,6 +104,7 @@ type Publication struct {
 	PublishedAt                  *time.Time
 	PublicAt                     *time.Time
 	Destinations                 []Destination
+	XFormat                      string // "post" (or legacy empty) or "article".
 	EmailStreams                 []string
 	EmailSubject                 string
 	EmailPreview                 string
@@ -118,6 +119,9 @@ func (p *Publication) Validate() error {
 	}
 	if strings.TrimSpace(p.Title) == "" {
 		return errors.New("title is required")
+	}
+	if p.XFormat != "" && p.XFormat != "post" && p.XFormat != "article" {
+		return errors.New("X format must be post or article")
 	}
 	if strings.TrimSpace(p.Slug) == "" {
 		return errors.New("slug is required")

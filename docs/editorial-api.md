@@ -178,6 +178,15 @@ prefix, for example `insider.deep-dives`. Email delivery requires at least one
 stream. Destinations must include `web`; additional supported destinations are
 `email`, `nostr`, `x`, `youtube` and `podcast_rss`, subject to format/access rules.
 
+For X, set `x_format` to `article` for a native X Article or `post` for a headline
+and link post. Empty retains the legacy link-post format. For example,
+`{"destinations":["web","x"],"x_format":"article"}` selects native Article
+delivery at publication time. This setting is returned in publication metadata
+and editorial Markdown exports, and cannot change after website publication.
+Articles use the public body or the protected preview followed by the full-article
+link. They require the configured X user token; they do not fall back to posts or
+the legacy webhook.
+
 Media metadata uses `url`, `mime_type`, `bytes` and `duration_seconds`. Podcast
 episodes require an enclosure URL, MIME type and positive byte length; uploaded
 videos require a video MIME type. Video posts may instead contain a YouTube
