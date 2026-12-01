@@ -211,11 +211,19 @@ func testEditorialAPIWorkflow(t *testing.T, store Store) {
 			t.Fatalf("bad mutation: %d want %d: %s", w.Code, tc.status, w.Body.String())
 		}
 	}
-	w := apiTestRequest(t, server, "other", "PATCH", path, `{"subtitle":"Edited by another reporter"}`, version)
+	permissions := apiTestData(t, apiTestRequest(t, server, "other", "GET", path, "", ""), 200).Permissions
+	if permissions["edit_draft"] || permissions["approve_revision"] || permissions["review"] || !permissions["suggest"] {
+		t.Fatal("API advertised direct editing for a reviewer", permissions)
+	}
+	w := apiTestRequest(t, server, "other", "PATCH", path, `{"subtitle":"Unapproved edit"}`, version)
+	if w.Code != 403 {
+		t.Fatal("reviewer directly edited another draft", w.Code)
+	}
+	w = apiTestRequest(t, server, "editor", "PATCH", path, `{"subtitle":"Edited by an editor"}`, version)
 	p = apiTestData(t, w, 200)
 	version = w.Header().Get("ETag")
-	if p.Subtitle != "Edited by another reporter" {
-		t.Fatal("reporter cannot edit other drafts")
+	if p.Subtitle != "Edited by an editor" {
+		t.Fatal("editor could not edit draft")
 	}
 	w = apiTestRequest(t, server, "reporter", "POST", path+"/review", "", version)
 	p = apiTestData(t, w, 200)
@@ -268,6 +276,10 @@ func testEditorialAPIWorkflow(t *testing.T, store Store) {
 		t.Fatal("scheduled over pending revision")
 	}
 	w = apiTestRequest(t, server, "other", "POST", path+"/revision/approve", "", version)
+	if w.Code != 403 {
+		t.Fatal("reviewer approved revision", w.Code)
+	}
+	w = apiTestRequest(t, server, "reporter", "POST", path+"/revision/approve", "", version)
 	p = apiTestData(t, w, 200)
 	version = w.Header().Get("ETag")
 	if p.Status != StatusReview || p.Title != "New headline" {
@@ -315,6 +327,10 @@ func testEditorialAPIWorkflow(t *testing.T, store Store) {
 		t.Fatal("unapproved revision affected live content")
 	}
 	w = apiTestRequest(t, server, "other", "POST", path+"/revision/approve", "", version)
+	if w.Code != 403 {
+		t.Fatal("reviewer approved revision", w.Code)
+	}
+	w = apiTestRequest(t, server, "reporter", "POST", path+"/revision/approve", "", version)
 	p = apiTestData(t, w, 200)
 	if p.Status != StatusPublished || *p.Markdown != "Approved correction." || p.HasPendingRevision {
 		t.Fatal("published correction was not applied")

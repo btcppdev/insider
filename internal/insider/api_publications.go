@@ -84,10 +84,12 @@ func (server *Server) apiView(publication *Publication, user *User, detail bool)
 		PermanentPaywallAcknowledged: publication.PermanentPaywallAcknowledged,
 		HasPendingRevision:           publication.PendingRevision != nil,
 		Permissions: map[string]bool{
-			"edit_draft": user.CanReport() && (publication.Status == StatusDraft || publication.Status == StatusReview) && publication.PendingRevision == nil,
-			"review":     user.CanReport() && publication.Kind != KindDigest,
-			"schedule":   user.CanSchedule(publication) && publication.Status != StatusPublished && publication.PendingRevision == nil,
-			"analytics":  user.CanReport(),
+			"edit_draft":       user.CanEditPublication(publication) && (publication.Status == StatusDraft || publication.Status == StatusReview) && publication.PendingRevision == nil,
+			"review":           user.CanEditPublication(publication),
+			"suggest":          user.CanViewPublication(publication) && publication.Kind != KindDigest,
+			"approve_revision": user.CanEditPublication(publication),
+			"schedule":         user.CanSchedule(publication) && publication.Status != StatusPublished && publication.PendingRevision == nil,
+			"analytics":        user.CanReport(),
 		},
 		Links: map[string]string{"self": "/api/v1/publications/" + publication.ID, "studio": "/studio/articles/" + publication.ID + "/edit", "source": "/api/v1/publications/" + publication.ID + "/source.md"},
 	}
@@ -389,6 +391,10 @@ func (server *Server) apiCreatePublication(w http.ResponseWriter, r *http.Reques
 func (server *Server) apiUpdatePublication(w http.ResponseWriter, r *http.Request, user *User) {
 	publication := server.apiPublication(w, r, user)
 	if publication == nil {
+		return
+	}
+	if !user.CanEditPublication(publication) {
+		apiError(w, 403, "suggestion_required", "Submit your changes to /api/v1/publications/"+publication.ID+"/reviews for approval by the original author or an editor.")
 		return
 	}
 	expected, ok := apiVersion(w, r, publication)

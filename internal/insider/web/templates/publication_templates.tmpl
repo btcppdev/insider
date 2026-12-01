@@ -1,0 +1,27 @@
+{{define "content"}}
+<section class="studio-panel newsletter-templates">
+  <header class="studio-page-heading"><div><h1>Templates<span aria-hidden="true">.</span></h1><p>Give recurring newsletters a familiar starting point.</p></div><a class="button" href="/studio/templates/new">New template ＋</a></header>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{with .TemplatePage.Template}}
+  <a href="/studio/templates">← All templates</a>
+  <form class="template-form" method="post" action="/studio/templates{{if .ID}}/{{.ID}}{{end}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="template_version" value="{{.Version}}">
+    <fieldset {{if not $.TemplatePage.CanManage}}disabled{{end}}>
+      <div class="template-fields"><label>Template name<input name="template_name" value="{{.Name}}" required maxlength="200" placeholder="Monday newsletter"></label><label>Description<input name="template_description" value="{{.Description}}" maxlength="2000" placeholder="Weekly reporting, links, and what comes next"></label></div>
+      <label>Starting headline<input name="title" value="{{.Content.Title}}" required></label>
+      <label>Starting subtitle<textarea name="dek" rows="2">{{.Content.Subtitle}}</textarea></label>
+      <label>Newsletter structure<textarea class="template-markdown" name="markdown" rows="20" required spellcheck="true">{{.Content.Markdown}}</textarea></label>
+      <p class="template-help">Use placeholders such as [date] and [this week's story] wherever the next issue needs new information.</p>
+      {{if $.TemplatePage.CanManage}}<div class="template-actions"><button class="button">Save template</button>{{if .ID}}{{if .Archived}}<button class="button button--secondary" name="action" value="restore">Restore template</button>{{else}}<button class="button button--secondary" name="action" value="archive">Archive template</button>{{end}}{{end}}</div>{{end}}
+    </fieldset>
+  </form>
+  {{if and .ID (not .Archived)}}<form class="template-start" method="post" action="/studio/templates/{{.ID}}/draft"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="button">Start a new issue →</button></form>{{end}}
+  {{else}}
+  <p class="studio-description">Start a fresh issue from a template, or save a newsletter from the article editor’s settings.</p>
+  <div class="template-list">{{range .TemplatePage.Items}}<article class="template-card">
+    <div><h2><a href="/studio/templates/{{.ID}}">{{.Name}}</a></h2>{{if .Description}}<p>{{.Description}}</p>{{end}}<small>{{if .Archived}}Archived{{else}}{{.Content.Series.Label}}{{end}}</small></div>
+    <div class="template-actions"><a href="/studio/templates/{{.ID}}">{{if .CanManage $.User}}Edit template{{else}}View template{{end}}</a>{{if not .Archived}}<form method="post" action="/studio/templates/{{.ID}}/draft"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="button">New issue →</button></form>{{end}}</div>
+  </article>{{else}}<div class="empty-state"><h2>A starting point for every Monday.</h2><p>Save the sections, introduction, and recurring links once. Fill in the news in a fresh draft each week.</p><a class="button" href="/studio/templates/new">Create a newsletter template →</a></div>{{end}}</div>
+  {{end}}
+</section>
+{{end}}

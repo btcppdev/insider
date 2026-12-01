@@ -153,6 +153,11 @@ type pageData struct {
 	HasPendingRevision  bool
 	CanonicalStatus     PublicationStatus
 	AccessGrantPage     *accessGrantPage
+	TemplatePage        *templatePage
+	DraftReviewPage     *draftReviewPage
+	OpenSuggestions     int
+	SuggestionOnly      bool
+	ReviewLocked        bool
 }
 
 type homepageVideo struct {
@@ -258,6 +263,12 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /preferences/{token}", server.subscriberPreferences)
 	mux.HandleFunc("POST /preferences/{token}", server.updateSubscriberPreferences)
 	mux.HandleFunc("GET /studio", server.studio)
+	mux.HandleFunc("GET /studio/templates", server.templatesPage)
+	mux.HandleFunc("GET /studio/templates/{id}", server.templatesPage)
+	mux.HandleFunc("POST /studio/templates", server.saveTemplateForm)
+	mux.HandleFunc("POST /studio/templates/from-editor", server.saveEditorAsTemplate)
+	mux.HandleFunc("POST /studio/templates/{id}", server.saveTemplateForm)
+	mux.HandleFunc("POST /studio/templates/{id}/draft", server.newTemplateDraft)
 	mux.HandleFunc("GET /studio/calendar", server.calendar)
 	mux.HandleFunc("GET /studio/calendar/publications/{id}", server.calendarPublication)
 	mux.HandleFunc("POST /studio/calendar/publications/{id}", server.saveCalendarPublication)
@@ -286,6 +297,9 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /studio/schedule/resolve", server.resolveSchedule)
 	mux.HandleFunc("POST /studio/articles", server.createPublication)
 	mux.HandleFunc("GET /studio/articles/{id}/edit", server.withPublicationAccess(server.editPublication))
+	mux.HandleFunc("GET /studio/articles/{id}/reviews", server.withPublicationAccess(server.draftReviewPage))
+	mux.HandleFunc("POST /studio/articles/{id}/reviews", server.withPublicationAccess(server.draftReviewAction))
+	mux.HandleFunc("POST /studio/articles/{id}/changes", server.withPublicationAccess(server.draftChangesPreview))
 	mux.HandleFunc("POST /studio/articles/{id}", server.withPublicationAccess(server.updatePublication))
 	mux.HandleFunc("POST /studio/articles/{id}/publish", server.withPublicationAccess(server.publishPublication))
 	mux.HandleFunc("POST /studio/articles/{id}/nostr-signing", server.withPublicationAccess(server.beginNostrSigning))
@@ -990,7 +1004,15 @@ func (server *Server) editPublication(w http.ResponseWriter, r *http.Request) {
 	nostrSigning, _ := server.store.NostrSigning(r.Context(), publication.ID)
 	nostrSigning = server.expireNostrSigning(r.Context(), nostrSigning)
 	nostrSigningCurrent := nostrSigningMatches(publication, server.config.BaseURL, nostrSigning) == nil
-	server.render(w, r, "editor.tmpl", pageData{Title: "Edit · " + publication.Title, Publication: publication, User: user, Notice: r.URL.Query().Get("notice"), Deliveries: deliveries, Stats: stats, OpenAccessCampaign: openAccessCampaign, NostrSigning: nostrSigning, NostrSigningCurrent: nostrSigningCurrent, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil})
+	openSuggestions := 0
+	if review, err := server.store.DraftReview(r.Context(), publication.ID, user); err == nil {
+		for _, suggestion := range review.Suggestions {
+			if suggestion.State == "open" {
+				openSuggestions++
+			}
+		}
+	}
+	server.render(w, r, "editor.tmpl", pageData{OpenSuggestions: openSuggestions, Title: "Edit · " + publication.Title, Publication: publication, User: user, Notice: r.URL.Query().Get("notice"), Deliveries: deliveries, Stats: stats, OpenAccessCampaign: openAccessCampaign, NostrSigning: nostrSigning, NostrSigningCurrent: nostrSigningCurrent, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil})
 }
 
 func (server *Server) refreshCampaignStats(ctx context.Context, publicationID string, deliveries []*Delivery) {
@@ -1037,6 +1059,22 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !user.CanEditPublication(existing) {
+		if r.FormValue("edit_mode") == "edit" || r.FormValue("action") == "schedule" || r.FormValue("contributors_present") != "" || !user.CanEditPendingRevision(existing) {
+			http.Error(w, "Reviewers may suggest changes to their own proposal; the original author or an editor must approve them.", http.StatusForbidden)
+			return
+		}
+	}
+	if r.FormValue("edit_mode") == "suggest" || (!user.CanEditPublication(existing) && reviewableDraft(existing)) {
+		if r.FormValue("action") == "schedule" {
+			http.Error(w, "Switch to Editing before scheduling.", 409)
+			return
+		}
+		cmd := reviewCommandFromForm(r)
+		cmd.Action = "suggest"
+		server.applyDraftReviewForm(w, r, user, cmd)
 		return
 	}
 	if r.FormValue("action") == "schedule" && !user.CanSchedule(existing) {
@@ -1110,6 +1148,7 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 		publication = clonePublication(existing)
 		publication.Contributors = revision.Contributors
 		publication.PendingRevision, publication.RevisionAuthor = revision, user.Name
+		publication.RevisionAuthorID = user.PersonID
 		message = "Changes saved for review. The current publication is unchanged."
 	}
 	if err := server.store.SaveEditorial(r.Context(), publication, user, expected); err != nil {
@@ -1452,6 +1491,8 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.User = user
 	}
 	if name == "editor.tmpl" && data.Publication != nil {
+		data.SuggestionOnly = !data.User.CanEditPublication(data.Publication) && reviewableDraft(data.Publication)
+		data.ReviewLocked = !data.User.CanEditPendingRevision(data.Publication)
 		data.HasPendingRevision = data.Publication.PendingRevision != nil
 		data.CanonicalStatus = data.Publication.Status
 		if data.HasPendingRevision {
@@ -1477,12 +1518,14 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	}
 	data.CSRF, data.Year, data.DemoMode = csrf, time.Now().Year(), server.config.DemoMode
 	switch name {
-	case "studio.tmpl", "editor.tmpl":
+	case "studio.tmpl", "editor.tmpl", "draft_review.tmpl":
 		data.StudioSection = "Publications"
 	case "calendar.tmpl":
 		data.StudioSection = "Calendar"
 	case "board.tmpl", "story.tmpl":
 		data.StudioSection = "Story board"
+	case "publication_templates.tmpl":
+		data.StudioSection = "Templates"
 	case "digests.tmpl", "digest.tmpl":
 		data.StudioSection = "Weekly digests"
 	case "access_grants.tmpl":

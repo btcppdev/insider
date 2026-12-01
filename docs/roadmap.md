@@ -13,6 +13,20 @@
 - Paid access and policy access use the same audited Insider grant model. Complimentary terms, trials, Substack paid-through imports, ticket bundles, and contributor benefits must never be represented as fake Stripe/OpenNode payments.
 - V1 Nostr publication uses the bitcoin++ managed signer at editorial scheduling time. Scheduling creates an item-specific authorization: the exact public-safe event—including its content, access representation, canonical URL, and publication timestamp—is approved and signed. Insider stores that signed item and publishes it later; it never holds the organization signing key or receives a broad unattended signing grant.
 
+## December 1: draft collaboration and newsletter templates
+
+Drafts now support separate suggestions with readable added/removed diffs,
+passage comments and replies, resolved threads, and attributed writing history.
+Authors/editors can apply proposals or restore earlier writing as a new version;
+conflicting edits require another review. Reviewers can see their unsaved changes
+and update their own suggestions. Reviewers cannot directly change the canonical
+draft or approve revisions; those actions require the original author or an editor.
+
+Studio Templates saves a newsletter's structure and distribution defaults, then
+starts a fresh unscheduled issue for the current reporter. Placeholders are filled
+in manually. Both features have API endpoints documented in
+[the editorial API guide](editorial-api.md), and migrations 012–013.
+
 ## November 18: story board (local; not deployed)
 
 The shared `/studio/board` now tracks Ideas → Assigned → Drafting → In review →

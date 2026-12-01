@@ -95,7 +95,7 @@ func (server *Server) apiSuggestRevision(w http.ResponseWriter, r *http.Request,
 	revision.PendingRevision = nil
 	revision.RevisionAuthor = ""
 	revision.ReviewNote = strings.TrimSpace(request.Note)
-	p.PendingRevision, p.RevisionAuthor = revision, user.Name
+	p.PendingRevision, p.RevisionAuthor, p.RevisionAuthorID = revision, user.Name, user.PersonID
 	if err := server.store.SaveEditorial(r.Context(), p, user, expected); err != nil {
 		server.apiStoredError(w, err)
 		return
@@ -111,6 +111,10 @@ func (server *Server) apiReviewRevision(w http.ResponseWriter, r *http.Request, 
 	}
 	p := server.apiPublication(w, r, user)
 	if p == nil {
+		return
+	}
+	if !user.CanEditPublication(p) {
+		apiError(w, 403, "approval_required", "Only the original author or an editor can approve or discard revisions.")
 		return
 	}
 	expected, ok := apiVersion(w, r, p)
@@ -150,7 +154,7 @@ func (server *Server) apiReviewRevision(w http.ResponseWriter, r *http.Request, 
 		}
 		p = revision
 	}
-	p.PendingRevision, p.RevisionAuthor, p.ReviewNote = nil, "", ""
+	p.PendingRevision, p.RevisionAuthor, p.ReviewNote, p.RevisionAuthorID = nil, "", "", ""
 	if err := server.store.SaveEditorial(r.Context(), p, user, expected); err != nil {
 		server.apiStoredError(w, err)
 		return

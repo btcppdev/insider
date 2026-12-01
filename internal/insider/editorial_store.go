@@ -3,6 +3,7 @@ package insider
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -31,6 +32,30 @@ func checkEditorialSave(current, next *Publication, user *User, expected time.Ti
 	}
 	if !current.UpdatedAt.Equal(expected) {
 		return ErrEditorialConflict
+	}
+	if !user.CanEditPublication(current) {
+		// Legacy full-publication proposals stay private too. Reviewers may
+		// create/update only their own proposal, with every canonical field intact.
+		if user.PersonID == "" || next.PendingRevision == nil || next.RevisionAuthorID != user.PersonID || !user.CanEditPendingRevision(current) {
+			return ErrEditorialForbidden
+		}
+		before, after := clonePublication(current), clonePublication(next)
+		before.PendingRevision, after.PendingRevision = nil, nil
+		before.RevisionAuthor, after.RevisionAuthor = "", ""
+		before.RevisionAuthorID, after.RevisionAuthorID = "", ""
+		// PostgreSQL represents an empty JSON object as a non-nil map.
+		if len(before.DigestLinks) == 0 {
+			before.DigestLinks = nil
+		}
+		if len(after.DigestLinks) == 0 {
+			after.DigestLinks = nil
+		}
+		before.CreatedAt, after.CreatedAt = before.CreatedAt.UTC(), after.CreatedAt.UTC()
+		before.UpdatedAt, after.UpdatedAt = before.UpdatedAt.UTC(), after.UpdatedAt.UTC()
+
+		if !reflect.DeepEqual(before, after) {
+			return ErrEditorialForbidden
+		}
 	}
 	if !slices.Equal(current.Authors, next.Authors) {
 		return ErrEditorialForbidden
@@ -67,7 +92,16 @@ func (s *MemoryStore) SaveEditorial(_ context.Context, publication *Publication,
 			return ErrEditorialSlugConflict
 		}
 	}
+	review := cloneDraftReview(s.draftReviews[publication.ID])
+	if current != nil {
+		review.record(current, nil, "Starting version", "")
+	}
 	s.saveLocked(publication)
+	review.record(publication, user, "Saved draft", "")
+	if s.draftReviews == nil {
+		s.draftReviews = map[string]*DraftReview{}
+	}
+	s.draftReviews[publication.ID] = review
 	return nil
 }
 
@@ -90,10 +124,29 @@ func (s *PostgresStore) SaveEditorial(ctx context.Context, publication *Publicat
 	if err := checkEditorialSave(current, publication, user, expected); err != nil {
 		return err
 	}
+	review, err := loadDraftReview(ctx, tx, publication.ID)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		review.record(current, nil, "Starting version", "")
+	}
 	if err := savePublication(ctx, tx, publication); err != nil {
 		return err
 	}
+	review.record(publication, user, "Saved draft", "")
+	if err = saveDraftReview(ctx, tx, publication.ID, review); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// Extend the existing private JSON snapshot without exposing reviewer identity in
+// public Publication JSON or requiring a column migration. Older snapshots have
+// no owner ID and can be managed only by the original author or an editor.
+type storedEditorialRevision struct {
+	*Publication
+	AuthorID string `json:"_review_author_id,omitempty"`
 }
 
 func publicationForEditing(publication *Publication) *Publication {
@@ -101,6 +154,7 @@ func publicationForEditing(publication *Publication) *Publication {
 		return clonePublication(publication)
 	}
 	revision := clonePublication(publication.PendingRevision)
+	revision.RevisionAuthorID = publication.RevisionAuthorID
 	revision.ID, revision.Authors = publication.ID, append([]Author(nil), publication.Authors...)
 	revision.Contributors = append([]Author(nil), publication.Contributors...)
 	revision.CreatedAt, revision.UpdatedAt = publication.CreatedAt, publication.UpdatedAt

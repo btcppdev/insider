@@ -58,6 +58,10 @@ func TestEditorialPreview(t *testing.T) {
 		}
 		routes.ServeHTTP(w, r)
 	})
-	t.Log("Editorial preview: http://127.0.0.1:8123/preview/login?role=reporter")
-	t.Fatal(http.ListenAndServe("127.0.0.1:8123", handler))
+	address := os.Getenv("EDITORIAL_PREVIEW_ADDR")
+	if address == "" {
+		address = "127.0.0.1:8123"
+	}
+	t.Log("Editorial preview: http://" + address + "/preview/login?role=reporter")
+	t.Fatal(http.ListenAndServe(address, handler))
 }

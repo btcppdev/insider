@@ -32,14 +32,14 @@ Insider migration `009_story_board.sql` and reuses these same API scopes.
 | Token scope | Allows |
 | --- | --- |
 | `insider:read` | Identity, listings, full drafts, metadata, Markdown exports, previews, readiness and delivery summaries |
-| `insider:write` | Create drafts and edit existing draft/review content |
-| `insider:review` | Submit for review; propose, approve or discard a revision |
+| `insider:write` | Create drafts; authors/editors edit their draft/review content |
+| `insider:review` | Propose changes; authors/editors submit for review, approve or discard revisions |
 | `insider:schedule` | Schedule, reschedule or unschedule a post |
 | `insider:analytics` | Read aggregate web/email statistics for a post |
 
-Scopes constrain the client; roles constrain the person. Reporters can read and
-edit all posts, review revisions, and schedule only posts they author. Editors
-(and administrators) can schedule any post. Legacy `insider-writer` assignments
+Scopes constrain the client; roles constrain the person. Reporters can read all posts and suggest changes to other authors’ posts.
+Only the original author or an editor can directly edit a draft or approve changes.
+Reporters schedule only posts they author; editors (and administrators) can schedule any post. Legacy `insider-writer` assignments
 still work as reporters. Contributors and readers cannot use these editorial
 endpoints. New drafts are owned by the caller. Author and contributor assignment
 changes remain in Studio.
@@ -328,3 +328,93 @@ same-origin client; keep bearer tokens out of article content, URLs and logs.
 - Media uploads and contributor assignment management through scoped endpoints.
 - Date-range analytics and publication-level comparisons, with documented freshness.
 - Assigned-contributor API access once its narrower editing/review workflow is exposed.
+
+## Draft suggestions, comments and writing history
+
+Studio's **Editing / Suggesting** control keeps review proposals separate from an
+in-progress draft. Reviewers use Suggesting only; authors/editors can choose Editing or Suggesting.
+The store and API enforce the same boundary. Direct PATCH requests by reviewers
+return `403 suggestion_required`; use the reviews endpoint to submit changes. **My changes** compares
+unsaved writing with the saved draft, and **Review & history** shows proposals,
+passage comments/replies, and attributed versions. The original author or an editor
+can apply/decline proposals and restore earlier writing as a new version. The
+suggestion author can update or withdraw their own proposal. Assigned contributors
+can participate in Studio; API access still requires a reporter/editor role.
+
+- `GET /api/v1/publications/{id}/reviews` (`insider:read`) returns `versions`,
+  `suggestions`, and `comments` inside `data`.
+- `POST /api/v1/publications/{id}/reviews` (`insider:review`) executes an action and
+  returns `data.publication_version` and `data.review`.
+
+Example proposal, using the publication's current `updated_at`:
+
+```json
+{
+  "action": "suggest",
+  "publication_version": "2026-12-01T15:00:00Z",
+  "content": {
+    "title": "A clearer headline",
+    "subtitle": "The proposed subtitle",
+    "markdown": "The complete proposed story."
+  },
+  "note": "Clarified the opening and added a source."
+}
+```
+
+| Action | Required fields and rules |
+| --- | --- |
+| `suggest` | `publication_version`, complete `content`; optional `note` |
+| `update_suggestion` | Suggestion `id`, current suggestion `version`, complete `content`; author only |
+| `rebase_suggestion` | Same as update, plus current `publication_version`; explicitly compares the supplied proposal against the current draft |
+| `accept` | Suggestion `id`, current suggestion `version`, current `publication_version`; original author/editor only |
+| `reject` | Suggestion `id` and current suggestion `version`; original author/editor only |
+| `withdraw` | Suggestion `id` and current suggestion `version`; suggestion author only |
+| `restore` | Historical version `id` and current `publication_version`; original author/editor only |
+| `comment` | `body`; optionally `suggestion_id`, `field` (`title`, `subtitle`, `markdown`), and an exact `quote`; replies use the root comment's `thread_id` |
+| `resolve` / `reopen` | Root comment `id`; thread author or original author/editor only |
+
+Suggestions/comments do not change the publication's `updated_at`. Acceptance
+merges changes to separate lines and refuses overlapping edits with `409
+review_conflict`; stale publication/suggestion versions return `412`. Preserve the
+reviewer's proposed content when resolving conflicts. Rebase is explicit and
+should follow an inspection of the current draft, since it changes the comparison
+base. Suggestions and restores apply only to draft/review posts without a pending
+live revision; scheduled/published revisions also require original-author/editor approval.
+Reviewers cannot modify another person’s pending revision, including older
+revisions without a recorded owner ID.
+
+The API permission flags `edit_draft`, `review`, and `approve_revision` identify
+original-author/editor actions; `suggest` identifies review access.
+
+Writing history covers headline, subtitle and Markdown. Each save/apply/restore
+records its actor and timestamp; applying a suggestion links to its reviewer.
+Restores preserve authors, URL, access and distribution settings. History begins
+with the first save or suggestion after this feature is installed; earlier versions
+cannot be reconstructed. All review/history data stays behind editorial access.
+
+## Reusable newsletter templates
+
+In **Studio → Templates**, save a recurring newsletter structure, then choose
+**New issue** each week. An existing article's **Settings & publishing → Save as a
+reusable template** also captures its current unsaved writing and newsletter
+settings. Placeholders such as `[date]` are ordinary editable text. Starting an
+issue creates an unscheduled draft; it does not send email or set a recurring timer.
+
+| Endpoint | Scope | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/templates` | `insider:read` | List shared templates, including archived templates |
+| `GET /api/v1/templates/{id}` | `insider:read` | Read a template and its integer `version` |
+| `POST /api/v1/templates` | `insider:write` | Create with `name`, optional `description`, and `content` |
+| `PATCH /api/v1/templates/{id}` | `insider:write` | Owner/editor updates with current `version`; use `archived: true` to archive |
+| `POST /api/v1/templates/{id}/draft` | `insider:write` | Any reporter/editor starts a fresh issue from an active template |
+
+Template `content` contains `title`, `subtitle`, `markdown`, `kind` (`article` or
+`post`), `series`, `access`, `access_reason`, `tags`, `cover_url`, `cover_alt`,
+`destinations`, `x_format`, `email_streams`, `email_subject`, and `email_preview`.
+PATCH retains omitted top-level fields; supplying `content` replaces all content
+defaults. A stale template version returns `412`. New drafts belong to the caller
+and receive their own ID and URL. Schedules, media attachments, grants, signatures,
+review history and delivery history are never copied.
+
+Persistence uses migrations `012_publication_templates.sql` and
+`013_draft_review.sql`. Both features reuse existing editorial API scopes.

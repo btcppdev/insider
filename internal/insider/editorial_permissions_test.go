@@ -108,8 +108,12 @@ func TestEditorialContributorAssignmentBoundary(t *testing.T) {
 		t.Fatalf("assigned edit: %d %s", got.Code, got.Body.String())
 	}
 	updated, _ := store.GetByID(context.Background(), owned.ID)
-	if updated.Title != "Revised title" || updated.Status != StatusReview || updated.PublishAt != nil || updated.PublicAt != nil || updated.EmailSendAt != nil {
+	if updated.Title != owned.Title || updated.Status != StatusDraft || !updated.UpdatedAt.Equal(owned.UpdatedAt) || updated.PublishAt != nil || updated.PublicAt != nil || updated.EmailSendAt != nil {
 		t.Fatalf("contributor edit changed schedule: %#v", updated)
+	}
+	review, err := store.DraftReview(context.Background(), owned.ID, contributor)
+	if err != nil || len(review.Suggestions) != 1 || review.Suggestions[0].Proposed.Title != "Revised title" {
+		t.Fatal("contributor edit was not saved as a suggestion", err)
 	}
 	updated.Contributors = nil
 	if err := store.Save(context.Background(), updated); err != nil {
@@ -185,7 +189,7 @@ func TestEditorialLiveChangesWaitForReview(t *testing.T) {
 			if got := editorialRequest(t, server, contributor, "POST", "/studio/articles/owned/review", form); got.Code != 403 {
 				t.Fatalf("contributor self-approved: %d", got.Code)
 			}
-			if got := editorialRequest(t, server, editorialUser("other-reporter", "insider-reporter"), "POST", "/studio/articles/owned/review", form); got.Code != 303 {
+			if got := editorialRequest(t, server, editorialUser("reporter", "insider-reporter"), "POST", "/studio/articles/owned/review", form); got.Code != 303 {
 				t.Fatalf("reporter approval: %d %s", got.Code, got.Body.String())
 			}
 			approved, _ := store.GetByID(context.Background(), owned.ID)
@@ -246,11 +250,12 @@ func TestPostgresEditorialAssignmentsAndRevisions(t *testing.T) {
 	loaded.PendingRevision = clonePublication(loaded)
 	loaded.PendingRevision.Title = "Private revision"
 	loaded.RevisionAuthor = "contributor"
+	loaded.RevisionAuthorID = "contributor"
 	if err := store.SaveEditorial(ctx, loaded, editorialUser("contributor", "insider-contributor"), expected); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err = store.GetByID(ctx, publication.ID)
-	if err != nil || loaded.PendingRevision == nil || loaded.PendingRevision.Title != "Private revision" {
+	if err != nil || loaded.PendingRevision == nil || loaded.PendingRevision.Title != "Private revision" || loaded.RevisionAuthorID != "contributor" {
 		t.Fatalf("revision round trip: %#v %v", loaded, err)
 	}
 	stale := clonePublication(loaded)

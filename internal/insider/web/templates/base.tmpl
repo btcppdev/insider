@@ -29,7 +29,9 @@
   <link rel="stylesheet" href="/static/app.css?v=gift-reads-1">
   {{if .GiftPage}}<link rel="stylesheet" href="/static/gift_reads.css?v=1">{{end}}
   <link rel="stylesheet" href="/static/editor-assets.css?v=no-eyebrows-1">
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/editorial-tools.css?v=1">{{end}}
   <script src="/static/app.js?v=gift-reads-1" defer></script>
+  {{if .StudioSection}}<script src="/static/draft-review.js?v=1" defer></script>{{end}}
   {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=no-eyebrows-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
   {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=fit-window-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
@@ -105,6 +107,7 @@
   <a href="/studio/calendar" {{if eq .StudioSection "Calendar"}}class="active" aria-current="page"{{end}}>Calendar</a>
   {{if .User.CanReport}}
   <a href="/studio/board" {{if eq .StudioSection "Story board"}}class="active" aria-current="page"{{end}}>Story board</a>
+  <a href="/studio/templates" {{if eq .StudioSection "Templates"}}class="active" aria-current="page"{{end}}>Templates</a>
   <a href="/studio/digests" {{if eq .StudioSection "Weekly digests"}}class="active" aria-current="page"{{end}}>Weekly digests</a>
   {{end}}
   {{if .User.CanEdit}}

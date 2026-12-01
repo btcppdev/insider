@@ -40,7 +40,18 @@ func (u *User) CanViewPublication(publication *Publication) bool {
 }
 
 func (u *User) CanSchedule(publication *Publication) bool {
+	return u.CanEditPublication(publication)
+}
+
+// Reviewing another author's work grants suggestions, never a direct save or
+// approval. Keep this separate from global reporter/editor role checks.
+func (u *User) CanEditPublication(publication *Publication) bool {
 	return u != nil && publication != nil && publication.Kind != KindDigest && (u.CanEdit() || (u.CanReport() && u.OwnsPublication(publication)))
+}
+
+func (u *User) CanEditPendingRevision(publication *Publication) bool {
+	return u.CanViewPublication(publication) && (u.CanEditPublication(publication) || publication.PendingRevision == nil ||
+		(u.PersonID != "" && publication.RevisionAuthorID == u.PersonID))
 }
 
 func (u *User) CanAssignContributors(publication *Publication) bool {

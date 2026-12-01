@@ -157,8 +157,8 @@ func (server *Server) reviewRevision(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !user.CanReport() {
-		http.Error(w, "Only a reporter or editor can approve changes.", http.StatusForbidden)
+	if !user.CanEditPublication(publication) {
+		http.Error(w, "Only the original author or an editor can approve changes.", http.StatusForbidden)
 		return
 	}
 	if publication.PendingRevision == nil {
@@ -203,7 +203,7 @@ func (server *Server) reviewRevision(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid review action", http.StatusBadRequest)
 		return
 	}
-	publication.PendingRevision, publication.RevisionAuthor, publication.ReviewNote = nil, "", ""
+	publication.PendingRevision, publication.RevisionAuthor, publication.ReviewNote, publication.RevisionAuthorID = nil, "", "", ""
 	if err := server.store.SaveEditorial(r.Context(), publication, user, expected); err != nil {
 		server.editorialSaveError(w, err)
 		return

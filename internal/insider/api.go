@@ -43,6 +43,11 @@ func (server *Server) editorialAPIRoutes() http.Handler {
 	mux.HandleFunc("GET /api/v1/{$}", server.apiIndex)
 	mux.HandleFunc("GET /api/v1/openapi.json", server.apiOpenAPI)
 	mux.HandleFunc("GET /api/v1/me", server.withAPIScope(apiRead, server.apiMe))
+	mux.HandleFunc("GET /api/v1/templates", server.withAPIScope(apiRead, server.apiTemplates))
+	mux.HandleFunc("GET /api/v1/templates/{id}", server.withAPIScope(apiRead, server.apiTemplates))
+	mux.HandleFunc("POST /api/v1/templates", server.withAPIScope(apiWrite, server.apiTemplates))
+	mux.HandleFunc("PATCH /api/v1/templates/{id}", server.withAPIScope(apiWrite, server.apiTemplates))
+	mux.HandleFunc("POST /api/v1/templates/{id}/draft", server.withAPIScope(apiWrite, server.apiTemplates))
 	mux.HandleFunc("GET /api/v1/stories", server.withAPIScope(apiRead, server.apiListStories))
 	mux.HandleFunc("POST /api/v1/stories", server.withAPIScope(apiWrite, server.apiCreateStory))
 	mux.HandleFunc("GET /api/v1/stories/{id}", server.withAPIScope(apiRead, server.apiGetStory))
@@ -56,6 +61,8 @@ func (server *Server) editorialAPIRoutes() http.Handler {
 	mux.HandleFunc("GET /api/v1/publications", server.withAPIScope(apiRead, server.apiListPublications))
 	mux.HandleFunc("POST /api/v1/publications", server.withAPIScope(apiWrite, server.apiCreatePublication))
 	mux.HandleFunc("GET /api/v1/publications/{id}", server.withAPIScope(apiRead, server.apiGetPublication))
+	mux.HandleFunc("GET /api/v1/publications/{id}/reviews", server.withAPIScope(apiRead, server.apiDraftReview))
+	mux.HandleFunc("POST /api/v1/publications/{id}/reviews", server.withAPIScope(apiReview, server.apiDraftReview))
 	mux.HandleFunc("PATCH /api/v1/publications/{id}", server.withAPIScope(apiWrite, server.apiUpdatePublication))
 	mux.HandleFunc("GET /api/v1/publications/{id}/source.md", server.withAPIScope(apiRead, server.apiPublicationSource))
 	mux.HandleFunc("GET /api/v1/publications/{id}/preview", server.withAPIScope(apiRead, server.apiPreviewPublication))
@@ -282,7 +289,7 @@ func (server *Server) apiMe(w http.ResponseWriter, r *http.Request, user *User) 
 }
 
 func (server *Server) apiIndex(w http.ResponseWriter, r *http.Request) {
-	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "stories": "/api/v1/stories", "subscription": "/api/v1/me/subscription", "preferences": "/api/v1/me/preferences", "receipts": "/api/v1/me/receipts", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics, apiSubscriberRead, apiSubscriberWrite}})
+	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "stories": "/api/v1/stories", "templates": "/api/v1/templates", "subscription": "/api/v1/me/subscription", "preferences": "/api/v1/me/preferences", "receipts": "/api/v1/me/receipts", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics, apiSubscriberRead, apiSubscriberWrite}})
 }
 
 func apiInvalid(w http.ResponseWriter, err error) {

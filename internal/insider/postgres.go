@@ -191,7 +191,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 	contributors, _ := json.Marshal(append([]Author{}, publication.Contributors...))
 	var pendingRevision []byte
 	if publication.PendingRevision != nil {
-		pendingRevision, _ = json.Marshal(publication.PendingRevision)
+		pendingRevision, _ = json.Marshal(storedEditorialRevision{Publication: publication.PendingRevision, AuthorID: publication.RevisionAuthorID})
 	}
 	var media []byte
 	if publication.Media != nil {
@@ -690,9 +690,11 @@ func scanPublication(row rowScanner) (*Publication, error) {
 	}
 	if len(pendingRevision) > 0 {
 		publication.PendingRevision = new(Publication)
-		if err = json.Unmarshal(pendingRevision, publication.PendingRevision); err != nil {
+		stored := storedEditorialRevision{Publication: publication.PendingRevision}
+		if err = json.Unmarshal(pendingRevision, &stored); err != nil {
 			return nil, err
 		}
+		publication.RevisionAuthorID = stored.AuthorID
 	}
 	if err = json.Unmarshal(authors, &publication.Authors); err != nil {
 		return nil, err

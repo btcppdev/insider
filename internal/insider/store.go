@@ -15,6 +15,11 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	DraftReview(context.Context, string, *User) (*DraftReview, error)
+	UpdateDraftReview(context.Context, string, *User, DraftReviewCommand) (*Publication, *DraftReview, error)
+	PublicationTemplates(context.Context) ([]*PublicationTemplate, error)
+	PublicationTemplate(context.Context, string) (*PublicationTemplate, error)
+	SavePublicationTemplate(context.Context, *PublicationTemplate, *User, int64) error
 	EnsureGiftLink(context.Context, string, string) (*GiftLink, error)
 	GiftLink(context.Context, string) (*GiftLink, error)
 	GiftLinksByPerson(context.Context, string) ([]*GiftLink, error)
@@ -102,6 +107,8 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	draftReviews              map[string]*DraftReview
+	publicationTemplates      map[string]*PublicationTemplate
 	giftLinks                 map[string]*GiftLink
 	giftEvents                map[string]GiftPurchaseEvent
 	giftClaims                []giftClaim
