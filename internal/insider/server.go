@@ -226,6 +226,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /g/{id}/{token}", server.giftRead)
 	mux.HandleFunc("POST /g/{id}/{token}/claim", server.claimGiftRead)
 	mux.HandleFunc("GET /account/gifts/{id}", server.manageGiftLink)
+	mux.HandleFunc("POST /api/internal/benefits/season-pass", server.seasonPassBenefit)
 	mux.HandleFunc("POST /api/internal/commerce/open-access", server.openAccessFulfillment)
 	mux.HandleFunc("POST /api/internal/commerce/subscription-state", server.billingLifecycle)
 	mux.HandleFunc("POST /api/internal/account-events", server.accountEvent)
