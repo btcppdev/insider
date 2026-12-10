@@ -418,3 +418,9 @@ review history and delivery history are never copied.
 
 Persistence uses migrations `012_publication_templates.sql` and
 `013_draft_review.sql`. Both features reuse existing editorial API scopes.
+
+## Podcast publishing
+
+[Podcast API and setup](podcasts.md#api) cover show settings, episode inventory,
+feed checks, and the `podcast` metadata object on publications. The new routes use
+existing read/write scopes; only editors can change show settings.

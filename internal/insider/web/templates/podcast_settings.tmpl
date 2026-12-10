@@ -1,0 +1,41 @@
+{{define "content"}}
+<section class="studio-panel podcast-desk">
+  <header class="studio-page-heading"><div><h1>Podcasts<span aria-hidden="true">.</span></h1><p>Prepare episodes here. Apple Podcasts and Spotify pick up public releases from your RSS feed.</p></div><a class="button" href="/studio/articles/new?kind=podcast">New episode</a></header>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .FormError}}<p class="form-error" role="alert">{{.FormError}}</p>{{end}}
+  {{with .PodcastDesk}}
+  <section class="podcast-feed-panel">
+    <div><h2>{{.Show.Title}}</h2><p>{{.PublicCount}} public episode{{if ne .PublicCount 1}}s{{end}} in the feed</p><label>Podcast RSS feed<input type="url" readonly value="{{.FeedURL}}" aria-label="Podcast RSS feed URL"></label><a href="{{.FeedURL}}" target="_blank" rel="noopener">Open feed ↗</a></div>
+    <img src="{{.Show.ArtworkURL}}" alt="Podcast show cover" width="180" height="180">
+  </section>
+  <section class="podcast-section">
+    <header class="podcast-section-heading"><div><h2>Feed checks</h2><p>{{if .Ready}}Hosting checks passed. The feed is ready to submit for directory review.{{else if .Checked}}Resolve the items below, then check again.{{else}}Check show details, artwork, and audio before submitting the feed.{{end}}</p></div><form method="post" action="/studio/podcasts/check"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="button button--secondary" type="submit">Run feed checks</button></form></header>
+    <ul class="podcast-checks">{{range .Checks}}<li class="podcast-check podcast-check--{{.State}}"><span class="podcast-check-state">{{if eq .State "passed"}}✓{{else if eq .State "unchecked"}}—{{else}}!{{end}}</span><div><strong>{{.Label}}</strong><p>{{.Message}}</p></div></li>{{end}}</ul>
+  </section>
+  <section class="podcast-section"><h2>Listening platforms</h2><p>Submit this feed once in each directory. Future public episodes follow your publication schedule; directory refreshes can take time.</p><div class="podcast-directory-grid">
+    <article><h3>Apple Podcasts</h3><p>{{if .Show.AppleURL}}A show link is saved.{{else}}Add the RSS feed in Apple Podcasts Connect, validate it, and submit it for review. For an existing show, update its feed instead of creating a duplicate.{{end}}</p><a class="button button--secondary" href="https://podcastsconnect.apple.com/" target="_blank" rel="noopener">Open Podcasts Connect ↗</a>{{if .Show.AppleURL}}<a href="{{.Show.AppleURL}}" target="_blank" rel="noopener">Listen on Apple Podcasts ↗</a>{{end}}</article>
+    <article><h3>Spotify</h3><p>{{if .Show.SpotifyURL}}A show link is saved.{{else}}In Spotify for Creators, choose “Find an existing show” → “Somewhere else,” enter the feed, and verify the code sent to its contact email.{{end}}</p><a class="button button--secondary" href="https://creators.spotify.com/" target="_blank" rel="noopener">Open Spotify for Creators ↗</a>{{if .Show.SpotifyURL}}<a href="{{.Show.SpotifyURL}}" target="_blank" rel="noopener">Listen on Spotify ↗</a>{{end}}</article>
+  </div><p class="podcast-help">Feed checks verify our hosting. Saved directory links do not confirm directory approval or episode delivery.</p></section>
+  <section class="podcast-section"><h2>Episodes</h2><div class="podcast-episode-list">{{range .Episodes}}<article><div><h3><a href="/studio/articles/{{.ID}}/edit">{{.Title}}</a></h3><p>{{.Status}}{{if .PublishTime}} · {{.PublishTime}}{{end}}</p></div><span>{{.FeedStatus}}</span></article>{{else}}<p>No episodes yet. Start with a trailer or your first conversation.</p>{{end}}</div></section>
+  {{if $.User.CanEdit}}
+  <details class="podcast-section podcast-show-settings" {{if or $.FormError (not .Show.OwnerEmail)}}open{{end}}><summary>Show settings</summary><form method="post" action="/studio/podcasts">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="version" value="{{.Show.Version}}">
+    <div class="podcast-settings-grid">
+      <label>Show title<input name="title" value="{{.Show.Title}}" required maxlength="200"></label>
+      <label>Author / publisher<input name="author" value="{{.Show.Author}}" required maxlength="200"></label>
+      <label class="podcast-field-wide">Description<textarea name="description" rows="3" required maxlength="4000">{{.Show.Description}}</textarea></label>
+      <label>Contact name<input name="owner_name" value="{{.Show.OwnerName}}" required maxlength="200"></label>
+      <label>Contact email<input name="owner_email" type="email" value="{{.Show.OwnerEmail}}" maxlength="254"><small>Public in the RSS feed. Spotify sends its verification code here.</small></label>
+      <label>Language<input name="language" value="{{.Show.Language}}" required placeholder="en-us"></label>
+      <label>Category<select name="category">{{range .Categories}}<option {{if eq . $.PodcastDesk.Show.Category}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+      <label>Episode order<select name="type"><option value="episodic" {{if eq .Show.Type "episodic"}}selected{{end}}>Episodic · newest first</option><option value="serial" {{if eq .Show.Type "serial"}}selected{{end}}>Serial · listen in order</option></select></label>
+      <label class="checkbox-option"><input type="checkbox" name="explicit" value="1" {{if .Show.Explicit}}checked{{end}}> Show contains explicit content</label>
+      <label class="podcast-field-wide">Show cover URL<input name="artwork_url" type="url" value="{{.Show.ArtworkURL}}"><small>Square JPG or PNG, 1400–3000 pixels. Leave blank to use the Insider cover.</small></label>
+      <label>Apple Podcasts show URL<input name="apple_url" type="url" value="{{.Show.AppleURL}}" placeholder="https://podcasts.apple.com/…"></label>
+      <label>Spotify show URL<input name="spotify_url" type="url" value="{{.Show.SpotifyURL}}" placeholder="https://open.spotify.com/show/…"></label>
+    </div><button class="button" type="submit">Save show settings</button>
+  </form></details>
+  {{else}}<p class="podcast-help">Editors manage show settings and directory links.</p>{{end}}
+  {{end}}
+</section>
+{{end}}

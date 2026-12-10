@@ -18,6 +18,7 @@ import (
 	"net/mail"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"time"
 )
@@ -428,32 +429,53 @@ type podcastRSS struct {
 	Version string         `xml:"version,attr"`
 	ITunes  string         `xml:"xmlns:itunes,attr"`
 	Content string         `xml:"xmlns:content,attr"`
+	Atom    string         `xml:"xmlns:atom,attr"`
 	Channel podcastChannel `xml:"channel"`
 }
+type podcastCategory struct {
+	Text string `xml:"text,attr"`
+}
+type podcastSelf struct {
+	Href string `xml:"href,attr"`
+	Rel  string `xml:"rel,attr"`
+	Type string `xml:"type,attr"`
+}
+type podcastOwner struct {
+	Name  string `xml:"itunes:name"`
+	Email string `xml:"itunes:email"`
+}
 type podcastChannel struct {
-	Title       string        `xml:"title"`
-	Link        string        `xml:"link"`
-	Description string        `xml:"description"`
-	Language    string        `xml:"language"`
-	Explicit    string        `xml:"itunes:explicit"`
-	Image       podcastImage  `xml:"itunes:image"`
-	Items       []podcastItem `xml:"item"`
+	Author      string          `xml:"itunes:author"`
+	Owner       podcastOwner    `xml:"itunes:owner"`
+	Category    podcastCategory `xml:"itunes:category"`
+	Type        string          `xml:"itunes:type"`
+	Self        podcastSelf     `xml:"atom:link"`
+	Title       string          `xml:"title"`
+	Link        string          `xml:"link"`
+	Description string          `xml:"description"`
+	Language    string          `xml:"language"`
+	Explicit    string          `xml:"itunes:explicit"`
+	Image       podcastImage    `xml:"itunes:image"`
+	Items       []podcastItem   `xml:"item"`
 }
 type podcastImage struct {
 	Href string `xml:"href,attr"`
 }
 type podcastItem struct {
-	Title       string           `xml:"title"`
-	GUID        podcastGUID      `xml:"guid"`
-	Link        string           `xml:"link"`
-	Description string           `xml:"description"`
-	Content     string           `xml:"content:encoded"`
-	PubDate     string           `xml:"pubDate"`
-	Duration    string           `xml:"itunes:duration"`
-	Explicit    string           `xml:"itunes:explicit"`
-	Enclosure   podcastEnclosure `xml:"enclosure"`
+	EpisodeType string             `xml:"itunes:episodeType"`
+	Episode     int                `xml:"itunes:episode,omitempty"`
+	Season      int                `xml:"itunes:season,omitempty"`
+	Title       string             `xml:"title"`
+	GUID        podcastGUIDElement `xml:"guid"`
+	Link        string             `xml:"link"`
+	Description string             `xml:"description"`
+	Content     string             `xml:"content:encoded"`
+	PubDate     string             `xml:"pubDate"`
+	Duration    string             `xml:"itunes:duration"`
+	Explicit    string             `xml:"itunes:explicit"`
+	Enclosure   podcastEnclosure   `xml:"enclosure"`
 }
-type podcastGUID struct {
+type podcastGUIDElement struct {
 	IsPermaLink string `xml:"isPermaLink,attr"`
 	Value       string `xml:",chardata"`
 }
@@ -516,14 +538,14 @@ type rssAtomLink struct {
 }
 
 type articleItem struct {
-	Title       rssCDATA          `xml:"title"`
-	Description rssCDATA          `xml:"description"`
-	Link        string            `xml:"link"`
-	GUID        podcastGUID       `xml:"guid"`
-	Authors     []rssCDATA        `xml:"dc:creator"`
-	PubDate     string            `xml:"pubDate"`
-	Enclosure   *podcastEnclosure `xml:"enclosure,omitempty"`
-	Content     rssCDATA          `xml:"content:encoded"`
+	Title       rssCDATA           `xml:"title"`
+	Description rssCDATA           `xml:"description"`
+	Link        string             `xml:"link"`
+	GUID        podcastGUIDElement `xml:"guid"`
+	Authors     []rssCDATA         `xml:"dc:creator"`
+	PubDate     string             `xml:"pubDate"`
+	Enclosure   *podcastEnclosure  `xml:"enclosure,omitempty"`
+	Content     rssCDATA           `xml:"content:encoded"`
 }
 
 // ArticleFeed renders the public discovery feed. Protected publications are
@@ -569,7 +591,7 @@ func ArticleFeed(publications []*Publication, baseURL string) ([]byte, time.Time
 		}
 		item := articleItem{
 			Title: rssCDATA{Value: publication.Title}, Description: rssCDATA{Value: publication.Dek}, Link: link,
-			GUID: podcastGUID{IsPermaLink: "false", Value: link}, PubDate: publicationTime(publication).UTC().Format(http.TimeFormat), Content: rssCDATA{Value: body},
+			GUID: podcastGUIDElement{IsPermaLink: "false", Value: link}, PubDate: publicationTime(publication).UTC().Format(http.TimeFormat), Content: rssCDATA{Value: body},
 		}
 		for _, author := range publication.Authors {
 			if name := strings.TrimSpace(author.Name); name != "" {
@@ -620,24 +642,68 @@ func coverMIMEType(value string) string {
 	}
 }
 
-func PodcastFeed(publications []*Publication, baseURL, artworkURL string) ([]byte, error) {
-	feed := podcastRSS{Version: "2.0", ITunes: "http://www.itunes.com/dtds/podcast-1.0.dtd", Content: "http://purl.org/rss/1.0/modules/content/", Channel: podcastChannel{Title: "bitcoin++ Insider", Link: baseURL, Description: "Reporting and conversations from the Bitcoin developer ecosystem.", Language: "en-us", Explicit: "false", Image: podcastImage{Href: artworkURL}}}
-	for _, publication := range publications {
-		if publication.Kind != KindPodcast || publication.Status != StatusPublished || publication.EffectiveAccess(time.Now().UTC()) != AccessPublic || publication.Media == nil {
-			continue
+func PodcastFeed(publications []*Publication, baseURL, artworkURL string, settings ...PodcastShow) ([]byte, error) {
+	show := defaultPodcastShow()
+	if len(settings) > 0 {
+		show = settings[0]
+	}
+	feed := podcastRSS{Version: "2.0", ITunes: "http://www.itunes.com/dtds/podcast-1.0.dtd", Content: "http://purl.org/rss/1.0/modules/content/", Atom: "http://www.w3.org/2005/Atom", Channel: podcastChannel{Title: show.Title, Link: strings.TrimRight(baseURL, "/") + "/podcasts", Description: show.Description, Language: show.Language, Explicit: fmt.Sprint(show.Explicit), Image: podcastImage{Href: artworkURL}, Author: show.Author, Owner: podcastOwner{Name: show.OwnerName, Email: show.OwnerEmail}, Category: podcastCategory{Text: show.Category}, Type: show.Type, Self: podcastSelf{Href: strings.TrimRight(baseURL, "/") + "/podcast/feed.xml", Rel: "self", Type: "application/rss+xml"}}}
+	for _, p := range podcastFeedEpisodes(publications, time.Now().UTC()) {
+		guid := podcastGUID(p)
+		if p.Podcast.Explicit {
+			feed.Channel.Explicit = "true"
 		}
-		link := strings.TrimRight(baseURL, "/") + "/p/" + publication.Slug
-		guid := strings.TrimSpace(publication.PodcastGUID)
-		if guid == "" {
-			guid = "btcpp-insider:" + publication.ID
+		typ := p.Podcast.Type
+		if typ == "" {
+			typ = "full"
 		}
-		feed.Channel.Items = append(feed.Channel.Items, podcastItem{Title: publication.Title, GUID: podcastGUID{IsPermaLink: "false", Value: guid}, Link: link, Description: publication.Dek, Content: publication.HTML, PubDate: publicationTime(publication).Format(time.RFC1123Z), Duration: formatDuration(publication.Media.Duration), Explicit: "false", Enclosure: podcastEnclosure{URL: publication.Media.URL, Length: publication.Media.Bytes, Type: publication.Media.MIMEType}})
+		feed.Channel.Items = append(feed.Channel.Items, podcastItem{Title: p.Title, GUID: podcastGUIDValue(guid), Link: strings.TrimRight(baseURL, "/") + "/p/" + p.Slug, Description: p.Dek, Content: p.HTML, PubDate: publicationTime(p).Format(time.RFC1123Z), Duration: formatDuration(p.Media.Duration), Explicit: fmt.Sprint(p.Podcast.Explicit), EpisodeType: typ, Episode: p.Podcast.Episode, Season: p.Podcast.Season, Enclosure: podcastEnclosure{URL: p.Media.URL, Length: p.Media.Bytes, Type: p.Media.MIMEType}})
 	}
 	output, err := xml.MarshalIndent(feed, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append([]byte(xml.Header), output...), nil
+}
+
+func podcastFeedEpisodes(publications []*Publication, now time.Time) []*Publication {
+	var items []*Publication
+	for _, p := range publications {
+		if podcastFeedEligible(p, now) {
+			items = append(items, p)
+		}
+	}
+	// Keep the original episode when an audio URL or GUID is reused. A later
+	// duplicate must not displace an episode already known to podcast clients.
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := publicationTime(items[i]), publicationTime(items[j])
+		if a.Equal(b) {
+			return items[i].ID < items[j].ID
+		}
+		return a.Before(b)
+	})
+	seenGUID, seenURL := map[string]bool{}, map[string]bool{}
+	var selected []*Publication
+	for _, p := range items {
+		guid := podcastGUID(p)
+		if seenGUID[guid] || seenURL[p.Media.URL] {
+			continue
+		}
+		seenGUID[guid], seenURL[p.Media.URL] = true, true
+		selected = append(selected, p)
+	}
+	// RSS lists newest first; serial ordering is conveyed through iTunes tags.
+	for i, j := 0, len(selected)-1; i < j; i, j = i+1, j-1 {
+		selected[i], selected[j] = selected[j], selected[i]
+	}
+	return selected
+}
+
+func podcastFeedEligible(p *Publication, now time.Time) bool {
+	return p != nil && p.Kind == KindPodcast && p.Status == StatusPublished && !publicationTime(p).After(now) && p.EffectiveAccess(now) == AccessPublic && p.podcastMediaError() == nil
+}
+func podcastGUIDValue(value string) podcastGUIDElement {
+	return podcastGUIDElement{IsPermaLink: "false", Value: value}
 }
 
 func formatDuration(duration time.Duration) string {

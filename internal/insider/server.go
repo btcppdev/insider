@@ -81,6 +81,8 @@ type Server struct {
 }
 
 type pageData struct {
+	PodcastDesk         *podcastDesk
+	PodcastShow         *PodcastShow
 	StoryBoard          *storyBoardPage
 	Story               *StoryCard
 	Studio              *studioPage
@@ -210,6 +212,9 @@ func (server *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFiles, "web/static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, static, "favicon.ico")
+	})
 	if local, ok := server.assets.(*LocalAssetStorage); ok {
 		mux.Handle("GET /media/", http.StripPrefix("/media/", cacheAssets(local.Handler())))
 	}
@@ -239,6 +244,10 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /feed", server.articleFeed)
 	mux.HandleFunc("GET /feed.xml", server.articleFeed)
 	mux.HandleFunc("GET /podcast/feed.xml", server.podcastFeed)
+	mux.HandleFunc("GET /podcast/artwork.jpg", server.podcastArtwork)
+	mux.HandleFunc("GET /studio/podcasts", server.podcastSettings)
+	mux.HandleFunc("POST /studio/podcasts", server.savePodcastSettings)
+	mux.HandleFunc("POST /studio/podcasts/check", server.podcastSettings)
 	mux.HandleFunc("GET /o/{token}", server.trackOpen)
 	mux.HandleFunc("GET /auth/login", server.login)
 	mux.HandleFunc("GET /auth/callback", server.oauthCallback)
@@ -709,9 +718,14 @@ func (server *Server) podcasts(w http.ResponseWriter, r *http.Request) {
 	const description = "Conversations with the people building Bitcoin. Browse episodes, listen, and read the show notes."
 	social := server.socialMetadata(nil)
 	social.Title, social.Description, social.URL = title, description, strings.TrimRight(server.config.BaseURL, "/")+"/podcasts"
+	show, err := server.podcastShow(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
 	server.render(w, r, "podcasts.tmpl", pageData{
 		Title: title, Description: description, BodyClass: "podcast-page-body",
-		Publications: episodes, Social: social,
+		Publications: episodes, Social: social, PodcastShow: &show,
 	})
 }
 
@@ -721,7 +735,12 @@ func (server *Server) podcastFeed(w http.ResponseWriter, r *http.Request) {
 		server.internalError(w, err)
 		return
 	}
-	feed, err := PodcastFeed(items, server.config.BaseURL, server.config.PodcastArtwork)
+	show, err := server.podcastShow(r.Context())
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	feed, err := PodcastFeed(items, server.config.BaseURL, show.ArtworkURL, show)
 	if err != nil {
 		server.internalError(w, err)
 		return
@@ -896,6 +915,14 @@ func (server *Server) newPublication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesDeepDives, Authors: []Author{user.Author}, Markdown: "## Start with the signal\n\nWrite the story in Markdown. The same source becomes the web article, email, and Nostr long-form post.", Destinations: []Destination{DestinationWeb, DestinationEmail, DestinationNostr, DestinationX}, EmailStreams: []string{SeriesDeepDives.NewsletterStream()}}
+	if r.URL.Query().Get("kind") == "podcast" {
+		publication.Kind = KindPodcast
+		publication.Series = SeriesPodcasts
+		publication.Podcast.Type = "full"
+		publication.Destinations = []Destination{DestinationWeb}
+		publication.EmailStreams = []string{SeriesPodcasts.NewsletterStream()}
+		publication.Markdown = "## In this episode\n\nAdd show notes, guests, and useful links."
+	}
 	server.render(w, r, "editor.tmpl", pageData{Title: "New story", Publication: publication, User: user})
 }
 
@@ -1449,17 +1476,53 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 		}
 	}
 	if publication.Kind == KindPodcast || publication.Kind == KindVideo {
-		bytes, _ := strconv.ParseInt(r.FormValue("media_bytes"), 10, 64)
-		duration, _ := time.ParseDuration(r.FormValue("media_duration"))
+		var bytes int64
+		if value := strings.TrimSpace(r.FormValue("media_bytes")); value != "" {
+			var err error
+			bytes, err = strconv.ParseInt(value, 10, 64)
+			if err != nil || bytes < 0 {
+				return publication, errors.New("file size must be a nonnegative number of bytes")
+			}
+		}
+		var duration time.Duration
+		if value := strings.TrimSpace(r.FormValue("media_duration")); value != "" {
+			var err error
+			duration, err = time.ParseDuration(value)
+			if err != nil || duration < 0 {
+				return publication, errors.New("use a duration such as 48m12s")
+			}
+		}
 		mediaURL := strings.TrimSpace(r.FormValue("media_url"))
 		mediaType := strings.TrimSpace(r.FormValue("media_type"))
-		if mediaURL != "" || mediaType != "" || bytes != 0 || duration != 0 {
+		if mediaURL != "" || bytes != 0 || duration != 0 {
 			publication.Media = &Media{URL: mediaURL, MIMEType: mediaType, Bytes: bytes, Duration: duration}
 		} else {
 			publication.Media = nil
 		}
 	} else {
 		publication.Media = nil
+	}
+	if publication.Kind == KindPodcast && r.Form.Has("podcast_fields") {
+		publication.Podcast.Type = strings.TrimSpace(r.FormValue("podcast_type"))
+		publication.Podcast.Explicit = r.FormValue("podcast_explicit") == "1"
+		for _, field := range []struct {
+			name   string
+			target *int
+		}{{"podcast_episode", &publication.Podcast.Episode}, {"podcast_season", &publication.Podcast.Season}} {
+			value := strings.TrimSpace(r.FormValue(field.name))
+			*field.target = 0
+			if value != "" {
+				n, err := strconv.Atoi(value)
+				if err != nil || n < 0 {
+					return publication, errors.New("episode and season numbers must be positive whole numbers")
+				}
+				*field.target = n
+			}
+		}
+	}
+	if publication.Kind != KindPodcast {
+		publication.Podcast = PodcastEpisode{}
+		publication.PodcastGUID = ""
 	}
 	return publication, nil
 }
@@ -1530,6 +1593,8 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.StudioSection = "Weekly digests"
 	case "access_grants.tmpl":
 		data.StudioSection = "Access grants"
+	case "podcast_settings.tmpl":
+		data.StudioSection = "Podcasts"
 	case "youtube.tmpl":
 		data.StudioSection = "YouTube channel"
 	case "earnings.tmpl":
@@ -1715,7 +1780,7 @@ func (server *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com")
 		next.ServeHTTP(w, r)
 	})
 }

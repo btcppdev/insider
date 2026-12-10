@@ -179,7 +179,9 @@ func (server *Server) apiScheduleIssues(ctx context.Context, p *Publication, use
 	if p.PendingRevision != nil {
 		add("revision_pending", "Approve or discard pending changes before scheduling.")
 	}
-	if err := apiValidatePublication(p); err != nil {
+	candidate := clonePublication(p)
+	candidate.Status = StatusScheduled
+	if err := apiValidatePublication(candidate); err != nil {
 		add("validation_failed", err.Error())
 	}
 	if p.PublishAt == nil || !p.PublishAt.After(time.Now()) {

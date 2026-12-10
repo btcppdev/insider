@@ -187,6 +187,9 @@ func validateAssetRequest(request AssetRequest, maximum int64) (AssetRequest, er
 		return request, fmt.Errorf("file is larger than the %s upload limit", humanBytes(maximum))
 	}
 
+	if request.ContentType == "audio/x-m4a" {
+		request.ContentType = "audio/mp4"
+	}
 	extension := strings.ToLower(filepath.Ext(request.Name))
 	allowed := map[string]struct {
 		Kind       AssetKind

@@ -53,6 +53,9 @@ func publicationDocument(p *Publication, canonicalURL string, editorial, preview
 		field("media", map[string]any{"url": p.Media.URL, "mime_type": p.Media.MIMEType, "bytes": p.Media.Bytes, "duration": p.Media.Duration.String()})
 	}
 	optional("podcast_guid", p.PodcastGUID)
+	if p.Kind == KindPodcast {
+		field("podcast", p.Podcast)
+	}
 	if editorial {
 		date("publish_at", p.PublishAt)
 		date("email_send_at", p.EmailSendAt)

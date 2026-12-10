@@ -27,6 +27,9 @@ func checkEditorialSave(current, next *Publication, user *User, expected time.Ti
 		}
 		return nil
 	}
+	if current.Kind == KindPodcast && current.PublishedAt != nil && (next.Kind != KindPodcast || podcastGUID(current) != podcastGUID(next)) {
+		return errors.New("a published episode must remain a podcast and keep its original GUID")
+	}
 	if !user.CanViewPublication(current) {
 		return ErrEditorialForbidden
 	}

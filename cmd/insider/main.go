@@ -34,7 +34,7 @@ func main() {
 		LegacyCheckoutDisabled:     strings.EqualFold(os.Getenv("INSIDER_LEGACY_CHECKOUT_DISABLED"), "true"),
 		EmailDirectoryToken:        os.Getenv("EMAIL_DIRECTORY_TOKEN"),
 		BaseURL:                    baseURL, BitcoinPlusPlus: btcppURL, TrackingSecret: []byte(sessionSecret),
-		DemoMode: demoMode, PodcastArtwork: strings.TrimRight(baseURL, "/") + "/static/podcast-artwork.svg",
+		DemoMode: demoMode, PodcastArtwork: strings.TrimRight(baseURL, "/") + "/podcast/artwork.jpg",
 		PublishWebhook: os.Getenv("PUBLISH_WEBHOOK_URL"), PublishToken: os.Getenv("PUBLISH_WEBHOOK_TOKEN"),
 		EditorialTimezone: env("EDITORIAL_TIMEZONE", "America/Chicago"),
 		TipEndpoint:       os.Getenv("BTCPP_TIP_ENDPOINT"), TipToken: os.Getenv("BTCPP_TIP_TOKEN"),

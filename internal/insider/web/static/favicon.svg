@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>bitcoin++ Insider Edition</title>
+  <rect width="64" height="64" fill="#11110e"/>
+  <rect x="4" y="4" width="56" height="56" fill="#ff6719"/>
+  <rect x="20" y="16" width="24" height="8" fill="#11110e"/>
+  <rect x="28" y="24" width="8" height="16" fill="#11110e"/>
+  <rect x="20" y="40" width="24" height="8" fill="#11110e"/>
+</svg>

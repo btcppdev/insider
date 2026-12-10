@@ -15,6 +15,8 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	PodcastShow(context.Context) (PodcastShow, error)
+	SavePodcastShow(context.Context, *PodcastShow, *User, int64) error
 	DraftReview(context.Context, string, *User) (*DraftReview, error)
 	UpdateDraftReview(context.Context, string, *User, DraftReviewCommand) (*Publication, *DraftReview, error)
 	PublicationTemplates(context.Context) ([]*PublicationTemplate, error)
@@ -107,6 +109,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	podcastShow               *PodcastShow
 	draftReviews              map[string]*DraftReview
 	publicationTemplates      map[string]*PublicationTemplate
 	giftLinks                 map[string]*GiftLink

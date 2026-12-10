@@ -2,10 +2,46 @@ package insider
 
 import (
 	"context"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"testing"
+	"time"
 )
+
+func TestPodcastPreview(t *testing.T) {
+	if os.Getenv("PODCAST_PREVIEW") != "1" {
+		t.Skip("local preview only")
+	}
+	const base = "http://127.0.0.1:8874"
+	assets, err := NewLocalAssetStorage(t.TempDir(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(ServerConfig{BaseURL: base, DemoMode: true, AssetStorage: assets}, NewMemoryStore(), log.New(io.Discard, "", 0))
+	routes := server.Routes()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/preview/login" {
+			role := "insider-editor"
+			if r.URL.Query().Get("role") == "reporter" {
+				role = "insider-reporter"
+			}
+			server.sessions.Create(w, editorialUser("podcast-editor", role))
+			http.Redirect(w, r, "/studio/podcasts", 303)
+			return
+		}
+		// Advance only the local publication state. Never run delivery workers
+		// or contact an external publishing service in this preview.
+		if _, err := server.store.PublishDue(r.Context(), time.Now().UTC(), 50); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		routes.ServeHTTP(w, r)
+	})
+	t.Log("Podcast preview: " + base + "/preview/login")
+	t.Fatal(http.ListenAndServe("127.0.0.1:8874", handler))
+}
 
 func TestYouTubePreview(t *testing.T) {
 	if os.Getenv("YOUTUBE_PREVIEW") != "1" {

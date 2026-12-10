@@ -229,6 +229,13 @@ upload tokens are sent only to Google's API origin. The application uses the
 [Google resumable upload protocol](https://developers.google.com/youtube/data/guides/using_resumable_upload_protocol)
 and [web server OAuth flow](https://developers.google.com/identity/protocols/oauth2/web-server).
 
+## Podcasts
+
+The podcast publishing workflow now has a Studio desk, persistent show settings,
+MP3/M4A uploads, episode metadata, a compatible JPEG cover, and feed hosting checks.
+See [podcast publishing](podcasts.md) for setup and directory submission. This
+checkpoint is local; directory submission and real playback verification remain.
+
 ## Verification
 
 The local YouTube suite passes with PostgreSQL and the race detector. It covers

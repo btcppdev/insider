@@ -349,6 +349,11 @@ if (assetInput && assetButton && markdownEditor && editorStatus) {
 
   assetButton.addEventListener("click", () => assetInput.click());
   assetInput.addEventListener("change", () => uploadAssets(Array.from(assetInput.files || [])));
+  const podcastAudioInput = document.querySelector("[data-podcast-audio-input]");
+  const podcastAudioButton = document.querySelector("[data-podcast-audio-button]");
+  const podcastAudioStatus = document.querySelector("[data-podcast-upload-status]");
+  podcastAudioButton?.addEventListener("click", () => podcastAudioInput.click());
+  podcastAudioInput?.addEventListener("change", () => uploadAssets(Array.from(podcastAudioInput.files || []), true));
 
   markdownEditor.addEventListener("dragover", (event) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
@@ -363,14 +368,19 @@ if (assetInput && assetButton && markdownEditor && editorStatus) {
     uploadAssets(Array.from(event.dataTransfer.files));
   });
 
-  async function uploadAssets(files) {
+  async function uploadAssets(files, episodeAudio = false) {
     if (!files.length) return;
+    const statuses = [editorStatus, ...(episodeAudio && podcastAudioStatus ? [podcastAudioStatus] : [])];
+    const status = (message, state = "") => statuses.forEach(element => {
+      element.className = `asset-status${state ? ` asset-status--${state}` : ""}`;
+      element.textContent = message;
+    });
     assetButton.disabled = true;
-    editorStatus.className = "asset-status";
+    if (podcastAudioButton) podcastAudioButton.disabled = true;
     try {
       for (let index = 0; index < files.length; index += 1) {
         const file = files[index];
-        editorStatus.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name}`;
+        status(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
         const prepared = await prepareUpload(file);
         const headers = new Headers(prepared.headers || {});
         if (!prepared.direct) { headers.set("X-CSRF-Token", csrf); headers.set("X-Insider-Publication", markdownEditor.form.dataset.publicationId || ""); }
@@ -381,29 +391,53 @@ if (assetInput && assetButton && markdownEditor && editorStatus) {
           credentials: prepared.direct ? "omit" : "same-origin"
         });
         if (!uploaded.ok) throw new Error(await responseError(uploaded, `Upload failed for ${file.name}`));
-        insertMarkdown(prepared.markdown);
-        populatePrimaryMedia(prepared, file);
+        if (!episodeAudio) insertMarkdown(prepared.markdown);
+        await populatePrimaryMedia(prepared, file, episodeAudio);
       }
-      editorStatus.classList.add("asset-status--success");
-      editorStatus.textContent = files.length === 1 ? "File uploaded and added to the story." : `${files.length} files uploaded and added to the story.`;
+      status(episodeAudio ? "Episode audio uploaded. Save the draft to keep these changes." : files.length === 1 ? "File uploaded and added to the story." : `${files.length} files uploaded and added to the story.`, "success");
     } catch (error) {
-      editorStatus.classList.add("asset-status--error");
-      editorStatus.textContent = error.message || "The upload failed.";
+      status(error.message || "The upload failed.", "error");
     } finally {
       assetButton.disabled = false;
+      if (podcastAudioButton) podcastAudioButton.disabled = false;
+      if (podcastAudioInput) podcastAudioInput.value = "";
       assetInput.value = "";
-      markdownEditor.focus();
+      if (episodeAudio) podcastAudioButton?.focus({preventScroll: true});
+      else markdownEditor.focus();
     }
   }
 
-  function populatePrimaryMedia(prepared, file) {
+  async function populatePrimaryMedia(prepared, file, replace = false) {
     if (!publicationKind || !mediaURL || !mediaType || !mediaBytes) return;
     const matchesPublication = (prepared.kind === "video" && publicationKind.value === "video") || (prepared.kind === "audio" && publicationKind.value === "podcast");
-    if (!matchesPublication || mediaURL.value) return;
+    if (!matchesPublication || (mediaURL.value && !replace)) return;
     mediaURL.value = prepared.public_url;
-    mediaType.value = file.type || (prepared.kind === "video" ? "video/mp4" : "audio/mpeg");
+    mediaType.value = file.type || contentTypeFromName(file.name);
+    if (mediaType.value === "audio/x-m4a") mediaType.value = "audio/mp4";
     mediaBytes.value = String(file.size);
     if (primaryMedia) primaryMedia.open = true;
+    const durationInput = document.querySelector("[data-media-duration]");
+    if (durationInput) {
+      durationInput.value = "";
+      const duration = await localMediaDuration(file, prepared.kind);
+      if (duration !== null) durationInput.value = `${duration}s`;
+      durationInput.dispatchEvent(new Event("input", {bubbles: true}));
+    }
+    mediaURL.dispatchEvent(new Event("input", {bubbles: true}));
+  }
+
+  function localMediaDuration(file, kind) {
+    return new Promise(resolve => {
+      const media = document.createElement(kind === "video" ? "video" : "audio");
+      const objectURL = URL.createObjectURL(file);
+      let finished = false;
+      const finish = value => { if (finished) return; finished = true; clearTimeout(timer); URL.revokeObjectURL(objectURL); media.removeAttribute("src"); media.load(); resolve(value); };
+      const timer = setTimeout(() => finish(null), 5000);
+      media.preload = "metadata";
+      media.onloadedmetadata = () => finish(Number.isFinite(media.duration) && media.duration > 0 ? Math.round(media.duration) : null);
+      media.onerror = () => finish(null);
+      media.src = objectURL;
+    });
   }
 
   async function prepareUpload(file) {
@@ -827,3 +861,8 @@ function syncYouTubeOption() {
 }
 publicationKind?.addEventListener("change", syncYouTubeOption);
 syncYouTubeOption();
+
+const podcastFields = document.querySelector("[data-podcast-fields]");
+function syncPodcastFields() { if (podcastFields && publicationKind) podcastFields.hidden = publicationKind.value !== "podcast"; }
+publicationKind?.addEventListener("change", syncPodcastFields);
+syncPodcastFields();

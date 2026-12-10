@@ -1,5 +1,14 @@
 # Delivery roadmap
 
+## December 1: podcast workflow (local; not deployed)
+
+Studio now includes a Podcasts desk, editor-managed show settings and directory
+links, compatible JPEG artwork, episode metadata, and bounded feed hosting checks.
+Audio uploads populate primary media and browser-readable duration. Drafts can be
+saved before audio is ready; scheduling still requires audio. The API and portable
+Markdown carry the episode metadata. Real feed submission and playback checks in
+Apple/Spotify remain after deployment. See [podcast publishing](podcasts.md).
+
 ## Product decisions
 
 - Insider has one identity and one archive. `Last Week in Bitcoin`, `This Week in Bitcoin Core`, deep dives, interviews, podcasts, and the Friday show are series and email streams, not separate accounts or separate paid products.

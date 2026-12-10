@@ -42,6 +42,9 @@ func (server *Server) editorialAPIRoutes() http.Handler {
 	mux.HandleFunc("GET /api/v1", server.apiIndex)
 	mux.HandleFunc("GET /api/v1/{$}", server.apiIndex)
 	mux.HandleFunc("GET /api/v1/openapi.json", server.apiOpenAPI)
+	mux.HandleFunc("GET /api/v1/podcast", server.withAPIScope(apiRead, server.apiPodcast))
+	mux.HandleFunc("PATCH /api/v1/podcast", server.withAPIScope(apiWrite, server.apiPodcast))
+	mux.HandleFunc("POST /api/v1/podcast/check", server.withAPIScope(apiRead, server.apiPodcast))
 	mux.HandleFunc("GET /api/v1/me", server.withAPIScope(apiRead, server.apiMe))
 	mux.HandleFunc("GET /api/v1/templates", server.withAPIScope(apiRead, server.apiTemplates))
 	mux.HandleFunc("GET /api/v1/templates/{id}", server.withAPIScope(apiRead, server.apiTemplates))
@@ -289,7 +292,7 @@ func (server *Server) apiMe(w http.ResponseWriter, r *http.Request, user *User) 
 }
 
 func (server *Server) apiIndex(w http.ResponseWriter, r *http.Request) {
-	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "stories": "/api/v1/stories", "templates": "/api/v1/templates", "subscription": "/api/v1/me/subscription", "preferences": "/api/v1/me/preferences", "receipts": "/api/v1/me/receipts", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics, apiSubscriberRead, apiSubscriberWrite}})
+	apiJSON(w, 200, map[string]any{"name": "bitcoin++ Insider API", "version": "v1", "openapi": "/api/v1/openapi.json", "authentication": "bitcoin++ scoped bearer token", "token_settings": strings.TrimRight(server.config.BitcoinPlusPlus, "/") + "/dashboard/settings", "publications": "/api/v1/publications", "podcast": "/api/v1/podcast", "stories": "/api/v1/stories", "templates": "/api/v1/templates", "subscription": "/api/v1/me/subscription", "preferences": "/api/v1/me/preferences", "receipts": "/api/v1/me/receipts", "scopes": []string{apiRead, apiWrite, apiReview, apiSchedule, apiAnalytics, apiSubscriberRead, apiSubscriberWrite}})
 }
 
 func apiInvalid(w http.ResponseWriter, err error) {

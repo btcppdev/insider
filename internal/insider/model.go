@@ -99,6 +99,7 @@ type Publication struct {
 	ReviewNote                   string       `json:"ReviewNote,omitempty"`
 	Media                        *Media
 	PodcastGUID                  string
+	Podcast                      PodcastEpisode
 	CreatedAt                    time.Time
 	UpdatedAt                    time.Time
 	PublishAt                    *time.Time
@@ -174,14 +175,22 @@ func (p *Publication) Validate() error {
 		return errors.New("at least one bitcoin++ author is required")
 	}
 	if p.Kind == KindPodcast {
-		if p.Media == nil || p.Media.URL == "" || p.Media.MIMEType == "" || p.Media.Bytes <= 0 {
-			return errors.New("podcast episodes require a media URL, MIME type, and byte length")
+		if p.Media != nil || (p.Status != StatusDraft && p.Status != StatusReview) {
+			if err := p.podcastMediaError(); err != nil {
+				return err
+			}
+		}
+		if p.Podcast.Type != "" && p.Podcast.Type != "full" && p.Podcast.Type != "trailer" && p.Podcast.Type != "bonus" {
+			return errors.New("episode type must be full, trailer, or bonus")
+		}
+		if p.Podcast.Episode < 0 || p.Podcast.Season < 0 {
+			return errors.New("episode and season numbers cannot be negative")
 		}
 		if len(strings.TrimSpace(p.PodcastGUID)) > 500 || strings.ContainsAny(p.PodcastGUID, "\r\n") {
 			return errors.New("podcast GUID is invalid")
 		}
-	} else if strings.TrimSpace(p.PodcastGUID) != "" {
-		return errors.New("only podcast episodes can have a podcast GUID")
+	} else if strings.TrimSpace(p.PodcastGUID) != "" || p.Podcast != (PodcastEpisode{}) {
+		return errors.New("only podcast episodes can have podcast metadata or a GUID")
 	}
 	if p.Kind == KindVideo {
 		if p.Media == nil {

@@ -45,6 +45,7 @@ type apiPublicationView struct {
 	Contributors                 []apiAuthor       `json:"contributors"`
 	Media                        *apiMedia         `json:"media"`
 	PodcastGUID                  string            `json:"podcast_guid"`
+	Podcast                      PodcastEpisode    `json:"podcast"`
 	Destinations                 []Destination     `json:"destinations"`
 	XFormat                      string            `json:"x_format"`
 	EmailStreams                 []string          `json:"email_streams"`
@@ -76,7 +77,7 @@ func (server *Server) apiView(publication *Publication, user *User, detail bool)
 		Kind: publication.Kind, Status: publication.Status, Series: publication.Series,
 		Access: publication.Access, AccessReason: publication.AccessReason,
 		Tags: append([]string{}, publication.Tags...), CoverURL: publication.CoverURL, CoverAlt: publication.CoverAlt,
-		Authors: []apiAuthor{}, Contributors: []apiAuthor{}, PodcastGUID: publication.PodcastGUID,
+		Authors: []apiAuthor{}, Contributors: []apiAuthor{}, PodcastGUID: publication.PodcastGUID, Podcast: publication.Podcast,
 		Destinations: append([]Destination{}, publication.Destinations...), EmailStreams: append([]string{}, publication.EmailStreams...),
 		EmailSubject: publication.EmailSubject, EmailPreview: publication.EmailPreview, XFormat: publication.XFormat,
 		PublishAt: publication.PublishAt, EmailSendAt: publication.EmailSendAt, PublicAt: publication.PublicAt,
@@ -256,6 +257,7 @@ type apiPublicationPatch struct {
 	Tags                         *[]string          `json:"tags"`
 	Media                        json.RawMessage    `json:"media"`
 	PodcastGUID                  *string            `json:"podcast_guid"`
+	Podcast                      *PodcastEpisode    `json:"podcast"`
 	Destinations                 *[]Destination     `json:"destinations"`
 	XFormat                      *string            `json:"x_format"`
 	EmailStreams                 *[]string          `json:"email_streams"`
@@ -288,6 +290,9 @@ func (patch *apiPublicationPatch) UnmarshalJSON(data []byte) error {
 }
 
 func (patch apiPublicationPatch) apply(publication *Publication) error {
+	if patch.Podcast != nil {
+		publication.Podcast = *patch.Podcast
+	}
 	for _, pair := range []struct {
 		value  *string
 		target *string

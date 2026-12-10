@@ -2519,6 +2519,232 @@
           }
         }
       }
+    },
+    "/api/v1/podcast": {
+      "get": {
+        "operationId": "getPodcast",
+        "summary": "Read the podcast show and episode workflow",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:read",
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "200": {
+            "description": "Podcast show, episode inventory, and readiness checks. GET/PATCH return structural checks; POST /check also probes public artwork and audio.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PodcastDesk"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updatePodcast",
+        "summary": "Replace show settings with a version check; editor role required",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:write",
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "200": {
+            "description": "Podcast show, episode inventory, and readiness checks. GET/PATCH return structural checks; POST /check also probes public artwork and audio.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PodcastDesk"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version",
+                  "show"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "show": {
+                    "$ref": "#/components/schemas/PodcastShow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/podcast/check": {
+      "post": {
+        "operationId": "checkPodcast",
+        "summary": "Check public podcast artwork, audio accessibility, and byte-range support",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-required-scope": "insider:read",
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "200": {
+            "description": "Podcast show, episode inventory, and readiness checks. GET/PATCH return structural checks; POST /check also probes public artwork and audio.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PodcastDesk"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2690,6 +2916,9 @@
           },
           "permanent_paywall_acknowledged": {
             "type": "boolean"
+          },
+          "podcast": {
+            "$ref": "#/components/schemas/PodcastEpisode"
           }
         }
       },
@@ -2827,6 +3056,9 @@
           },
           "permanent_paywall_acknowledged": {
             "type": "boolean"
+          },
+          "podcast": {
+            "$ref": "#/components/schemas/PodcastEpisode"
           }
         },
         "required": [
@@ -3207,6 +3439,9 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "podcast": {
+            "$ref": "#/components/schemas/PodcastEpisode"
           }
         },
         "required": [
@@ -4584,6 +4819,179 @@
         "required": [
           "version"
         ]
+      },
+      "PodcastEpisode": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "",
+              "full",
+              "trailer",
+              "bonus"
+            ],
+            "description": "Empty uses full."
+          },
+          "episode": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero omits the episode number."
+          },
+          "season": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "explicit": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PodcastShow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "owner_name": {
+            "type": "string"
+          },
+          "owner_email": {
+            "type": "string",
+            "description": "Public contact email; blank can be saved but prevents submission readiness."
+          },
+          "language": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "artwork_url": {
+            "type": "string",
+            "description": "Public HTTPS image URL, or blank to use the built-in JPEG."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "episodic",
+              "serial"
+            ]
+          },
+          "apple_url": {
+            "type": "string"
+          },
+          "spotify_url": {
+            "type": "string"
+          },
+          "explicit": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true
+          },
+          "updated_by": {
+            "type": "string",
+            "readOnly": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "author",
+          "owner_name",
+          "language",
+          "category",
+          "type"
+        ]
+      },
+      "PodcastCheck": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "needed",
+              "unchecked"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "state",
+          "message"
+        ]
+      },
+      "PodcastDesk": {
+        "type": "object",
+        "properties": {
+          "show": {
+            "$ref": "#/components/schemas/PodcastShow"
+          },
+          "feed_url": {
+            "type": "string"
+          },
+          "ready_for_submission": {
+            "type": "boolean",
+            "description": "Hosting checks passed; does not assert directory approval or delivery."
+          },
+          "hosting_checked": {
+            "type": "boolean"
+          },
+          "public_episode_count": {
+            "type": "integer"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodcastCheck"
+            }
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "feed_status": {
+                  "type": "string"
+                },
+                "publish_time": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
