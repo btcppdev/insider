@@ -4,6 +4,7 @@
 /subscriber-export-*.csv
 /*.png
 node_modules/
+/insider
 target/
 .deploy/
 backups/
