@@ -6,6 +6,38 @@ networks. Source files remain unchanged. Reports are atomic, private (`0600`), a
 contain counts and source identifiers rather than subscriber addresses or bodies.
 Keep exports, mappings, reports and database backups in ignored `target/`.
 
+## Beta import checkpoint — December 16, 2026
+
+The reviewed import is applied on `beta.btcpp.dev`, running commit `3b0082c`:
+
+- 192 published text articles retain their original slugs, publication dates,
+  access settings and recovered bylines. The hackathon retrospective is credited
+  to Alex Lewin, as confirmed by the publisher.
+- 681 reader records were imported. September newsletter choices were reused
+  for matching readers; the 34 readers without a match remain unselected.
+- 13 legacy membership terms retain their exported expiry dates. Terms belonging
+  to readers without a verified linked identity wait for that identity to be
+  confirmed. Recurring billing has not been transferred.
+- Archive images were copied to owned media storage and verified. A subsequent
+  artwork update assigned the first embedded image as the header for 182
+  articles, preserving the images in their bodies. The other 10 articles had no
+  embedded image. Article headers were checked on desktop and mobile, and the
+  homepage thumbnails were verified.
+
+The import did not send newsletters or publish to social networks. The artwork
+update changed only cover URLs, alt text and edit timestamps; it was rehearsed
+with a rollback, backed up, then applied with checks for concurrent edits and
+unrelated field changes. These are database changes, separate from a code deploy.
+Private import reports, source mappings and the artwork review receipt remain
+outside Git.
+
+Still deferred: 59 published podcast episodes and 12 drafts. Before switching
+away from Substack, verify member sign-in/access, newsletter delivery and
+unsubscribe flows, podcast media and original GUIDs, billing, and the final
+domain/feed cutover.
+
+## Validate an export
+
 ```sh
 go build -o target/substack-import ./cmd/substack-import
 ./target/substack-import -source /path/to/export.zip \
