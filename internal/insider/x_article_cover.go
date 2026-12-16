@@ -34,7 +34,7 @@ func (x *XPublisher) prepareArticleCover(ctx context.Context, token string, payl
 		if err != nil || cover == nil {
 			return nil, errors.New("could not load the X cover; upload a JPG, PNG, GIF, or WebP in Artwork & media")
 		}
-		data, err := xCoverJPEG(cover)
+		data, err := xCoverJPEG(cover, source.CoverPosition)
 		if err != nil {
 			return nil, err
 		}
@@ -48,11 +48,22 @@ func (x *XPublisher) prepareArticleCover(ctx context.Context, token string, payl
 	return json.Marshal(source.xArticleDraft)
 }
 
-func xCoverJPEG(source image.Image) ([]byte, error) {
+func validXCoverPosition(position string) bool {
+	switch position {
+	case "", "center", "top", "bottom", "left", "right":
+		return true
+	}
+	return false
+}
+
+func xCoverJPEG(source image.Image, position string) ([]byte, error) {
 	bounds := source.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
 	if width < 1 || height < 1 || width > 8192 || height > 8192 || int64(width)*int64(height) > 16_000_000 {
 		return nil, errors.New("X cover dimensions are too large; upload an image no larger than 16 megapixels")
+	}
+	if !validXCoverPosition(position) {
+		return nil, errors.New("invalid X header crop position")
 	}
 	// Match the 5:2 Article header before adding the watermark. Otherwise X's
 	// center crop can discard a logo placed at the bottom of a square source.
@@ -63,6 +74,16 @@ func xCoverJPEG(source image.Image) ([]byte, error) {
 	} else {
 		crop.Min.Y += (height - max(1, width*2/5)) / 2
 		crop.Max.Y = crop.Min.Y + max(1, width*2/5)
+	}
+	switch position {
+	case "top":
+		crop = crop.Add(image.Pt(0, bounds.Min.Y-crop.Min.Y))
+	case "bottom":
+		crop = crop.Add(image.Pt(0, bounds.Max.Y-crop.Max.Y))
+	case "left":
+		crop = crop.Add(image.Pt(bounds.Min.X-crop.Min.X, 0))
+	case "right":
+		crop = crop.Add(image.Pt(bounds.Max.X-crop.Max.X, 0))
 	}
 	// Use exact 5:2 dimensions, at most 2000×800, and flatten transparency.
 	width = max(5, min(2000, crop.Dx()/5*5))

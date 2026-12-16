@@ -6,6 +6,7 @@
   const kind = form.elements.namedItem("kind");
   const coverURL = find("cover-url");
   const coverAlt = find("cover-alt");
+  const xCoverPosition = find("x-cover-position");
   const mediaURL = find("media-url");
   const channels = ["asset", "cover", "media"];
   let busy = false;
@@ -30,6 +31,19 @@
     find("cover-remove").hidden = !url;
     const button = find("cover-button");
     if (button) button.textContent = url ? "Replace cover" : "Upload cover";
+    refreshXCover();
+  }
+
+  function refreshXCover() {
+    const section = find("x-cover-crop");
+    const preview = find("x-cover-preview");
+    if (!section || !preview) return;
+    const url = coverURL?.value.trim();
+    const format = form.elements.namedItem("x_format");
+    section.hidden = !url || (format && format.value !== "article");
+    if (url) preview.src = url;
+    else preview.removeAttribute("src");
+    preview.style.objectPosition = ({bottom: "50% 100%", top: "50% 0%", left: "0% 50%", right: "100% 50%"})[xCoverPosition?.value] || "50% 50%";
   }
 
   function refreshMedia() {
@@ -54,6 +68,8 @@
 
   coverURL?.addEventListener("input", refreshCover);
   coverAlt?.addEventListener("input", refreshCover);
+  xCoverPosition?.addEventListener("change", refreshXCover);
+  form.elements.namedItem("x_format")?.addEventListener("change", refreshXCover);
   mediaURL?.addEventListener("input", refreshMedia);
   kind?.addEventListener("change", refreshMedia);
   find("cover-remove")?.addEventListener("click", () => {

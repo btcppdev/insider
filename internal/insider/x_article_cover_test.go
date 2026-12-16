@@ -18,7 +18,7 @@ import (
 )
 
 func TestXCoverJPEG(t *testing.T) {
-	data, err := xCoverJPEG(image.NewNRGBA(image.Rect(10, 20, 3010, 1520)))
+	data, err := xCoverJPEG(image.NewNRGBA(image.Rect(10, 20, 3010, 1520)), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestXCoverCenterCrop(t *testing.T) {
 		// the intended header crop. A stretched/full-frame export retains red.
 		center := image.Rect(bounds.Min.X+(bounds.Dx()-200)/2, bounds.Min.Y+(bounds.Dy()-80)/2, bounds.Min.X+(bounds.Dx()+200)/2, bounds.Min.Y+(bounds.Dy()+80)/2)
 		draw.Draw(source, center, image.NewUniform(color.RGBA{G: 200, A: 255}), image.Point{}, draw.Src)
-		data, err := xCoverJPEG(source)
+		data, err := xCoverJPEG(source, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,6 +69,106 @@ func TestXCoverCenterCrop(t *testing.T) {
 		}
 	}
 }
+
+func TestXCoverSubjectPosition(t *testing.T) {
+	for _, test := range []struct {
+		position        string
+		bounds, subject image.Rectangle
+	}{
+		{"top", image.Rect(10, 20, 210, 220), image.Rect(10, 20, 210, 100)},
+		{"bottom", image.Rect(10, 20, 210, 220), image.Rect(10, 140, 210, 220)},
+		{"left", image.Rect(10, 20, 1010, 100), image.Rect(10, 20, 210, 100)},
+		{"right", image.Rect(10, 20, 1010, 100), image.Rect(810, 20, 1010, 100)},
+	} {
+		t.Run(test.position, func(t *testing.T) {
+			source := image.NewRGBA(test.bounds)
+			draw.Draw(source, test.bounds, image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+			draw.Draw(source, test.subject, image.NewUniform(color.RGBA{G: 200, A: 255}), image.Point{}, draw.Src)
+			data, err := xCoverJPEG(source, test.position)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := jpeg.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.Bounds() != image.Rect(0, 0, 200, 80) {
+				t.Fatal("incorrect header dimensions", decoded.Bounds())
+			}
+			for _, point := range []image.Point{image.Pt(2, 2), image.Pt(100, 40), image.Pt(197, 2), image.Pt(2, 77)} {
+				r, g, b, _ := decoded.At(point.X, point.Y).RGBA()
+				if r > 20*257 || g < 180*257 || b > 20*257 {
+					t.Fatal("crop discarded the selected subject", point)
+				}
+			}
+		})
+	}
+}
+
+func testXCoverPositionSave(t *testing.T, store Store) {
+	ctx := context.Background()
+	server, p, owner := scheduledEditFixture(t, store)
+	p.CoverURL, p.XCoverPosition = "https://art.example/cover.png", "top"
+	// Exercise both insertion and update of the stored crop position.
+	p.ID, p.Slug = "", "crop-"+randomID()
+	if err := store.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = store.GetByID(ctx, p.ID)
+	if p.XCoverPosition != "top" {
+		t.Fatal("insert lost crop position")
+	}
+	signing := approveScheduledTestNostr(t, store, p, server.config.BaseURL)
+	before, _ := xArticlePayload(p, server.publisher.canonicalURL(p))
+	stages := store.(XArticleStageStore)
+	stage, claimed, err := stages.ReserveXArticleStage(ctx, p, xArticleDigest(before), time.Now())
+	if err != nil || !claimed {
+		t.Fatal("reserve preview", err)
+	}
+	if err := stages.CompleteXArticleStage(ctx, stage, "123", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	form := editorialForm(p, "draft")
+	form.Set("title", p.Title)
+	form.Set("dek", p.Dek)
+	form.Set("markdown", p.Markdown)
+	form.Set("tags", strings.Join(p.Tags, ","))
+	form.Set("cover_url", p.CoverURL)
+	form.Set("x_cover_position", "bottom")
+	form["destinations"] = []string{"nostr", "x"}
+	response := editorialRequest(t, server, owner, "POST", "/studio/articles/"+p.ID, form)
+	if response.Code != 303 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	saved, err := store.GetByID(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.XCoverPosition != "bottom" || saved.Status != StatusScheduled || !equalOptionalTime(saved.PublishAt, p.PublishAt) || saved.NostrApprovalRequired {
+		t.Fatal("crop edit lost position, schedule, or Nostr approval", saved)
+	}
+	if nostrSourceDigest(publicationNostrEvent(saved, server.config.BaseURL, time.Now())) != signing.SourceDigest {
+		t.Fatal("X crop changed the signed Nostr event")
+	}
+	after, _ := xArticlePayload(saved, server.publisher.canonicalURL(saved))
+	stage, claimed, err = stages.ReserveXArticleStage(ctx, saved, xArticleDigest(after), time.Now())
+	if err != nil || !claimed || len(stage.ObsoleteIDs) != 1 || stage.ObsoleteIDs[0] != "123" {
+		t.Fatal("crop edit did not replace the old X preview", stage, err)
+	}
+	form.Del("x_cover_position")
+	form.Set("version", saved.UpdatedAt.Format(time.RFC3339Nano))
+	response = editorialRequest(t, server, owner, "POST", "/studio/articles/"+p.ID, form)
+	if response.Code != 303 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	saved, _ = store.GetByID(ctx, p.ID)
+	if saved.XCoverPosition != "bottom" {
+		t.Fatal("partial save discarded crop")
+	}
+}
+
+func TestXCoverPositionSaveMemory(t *testing.T)   { testXCoverPositionSave(t, NewMemoryStore()) }
+func TestXCoverPositionSavePostgres(t *testing.T) { testXCoverPositionSave(t, sessionTestStore(t)) }
 
 func TestXCoverChangeInvalidatesPreview(t *testing.T) {
 	store := NewMemoryStore()
@@ -143,7 +243,7 @@ func TestXCoverFailureRetriesFrozenSource(t *testing.T) {
 		case "/draft":
 			drafts++
 			var body xArticleSource
-			if json.NewDecoder(r.Body).Decode(&body) != nil || body.CoverURL != "" || body.CoverDesign != "" || body.Cover == nil || body.Cover.ID != "555" {
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.CoverURL != "" || body.CoverDesign != "" || body.CoverPosition != "" || body.Cover == nil || body.Cover.ID != "555" {
 				t.Error("draft missing cover or leaked internal source URL")
 			}
 			w.WriteHeader(201)

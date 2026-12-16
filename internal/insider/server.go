@@ -1424,6 +1424,9 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 	publication.HTML = string(RenderMarkdown(publication.Markdown))
 	publication.CoverURL = strings.TrimSpace(r.FormValue("cover_url"))
 	publication.CoverAlt = strings.TrimSpace(r.FormValue("cover_alt"))
+	if r.Form.Has("x_cover_position") {
+		publication.XCoverPosition = strings.TrimSpace(r.FormValue("x_cover_position"))
+	}
 	publication.Kind = ContentKind(r.FormValue("kind"))
 	publication.Access = AccessLevel(r.FormValue("access"))
 	if series := PublicationSeries(r.FormValue("series")); series != "" {

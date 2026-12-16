@@ -14,21 +14,22 @@ import (
 // Templates deliberately contain writing/distribution defaults only. Identity,
 // access grants, schedules, approvals and delivery history belong to each issue.
 type TemplateContent struct {
-	Title        string            `json:"title"`
-	Subtitle     string            `json:"subtitle"`
-	Markdown     string            `json:"markdown"`
-	Kind         ContentKind       `json:"kind"`
-	Series       PublicationSeries `json:"series"`
-	Access       AccessLevel       `json:"access"`
-	AccessReason string            `json:"access_reason"`
-	Tags         []string          `json:"tags"`
-	CoverURL     string            `json:"cover_url"`
-	CoverAlt     string            `json:"cover_alt"`
-	Destinations []Destination     `json:"destinations"`
-	XFormat      string            `json:"x_format"`
-	EmailStreams []string          `json:"email_streams"`
-	EmailSubject string            `json:"email_subject"`
-	EmailPreview string            `json:"email_preview"`
+	Title          string            `json:"title"`
+	Subtitle       string            `json:"subtitle"`
+	Markdown       string            `json:"markdown"`
+	Kind           ContentKind       `json:"kind"`
+	Series         PublicationSeries `json:"series"`
+	Access         AccessLevel       `json:"access"`
+	AccessReason   string            `json:"access_reason"`
+	Tags           []string          `json:"tags"`
+	CoverURL       string            `json:"cover_url"`
+	CoverAlt       string            `json:"cover_alt"`
+	Destinations   []Destination     `json:"destinations"`
+	XFormat        string            `json:"x_format"`
+	XCoverPosition string            `json:"x_cover_position"`
+	EmailStreams   []string          `json:"email_streams"`
+	EmailSubject   string            `json:"email_subject"`
+	EmailPreview   string            `json:"email_preview"`
 }
 
 type PublicationTemplate struct {
@@ -45,14 +46,14 @@ type PublicationTemplate struct {
 
 func templateContent(p *Publication) TemplateContent {
 	return TemplateContent{Title: p.Title, Subtitle: p.Dek, Markdown: p.Markdown, Kind: p.Kind, Series: p.Series, Access: p.Access, AccessReason: p.AccessReason,
-		Tags: append([]string{}, p.Tags...), CoverURL: p.CoverURL, CoverAlt: p.CoverAlt, Destinations: append([]Destination{}, p.Destinations...), XFormat: p.XFormat,
+		Tags: append([]string{}, p.Tags...), CoverURL: p.CoverURL, CoverAlt: p.CoverAlt, Destinations: append([]Destination{}, p.Destinations...), XFormat: p.XFormat, XCoverPosition: p.XCoverPosition,
 		EmailStreams: append([]string{}, p.EmailStreams...), EmailSubject: p.EmailSubject, EmailPreview: p.EmailPreview}
 }
 
 func (c TemplateContent) Draft(user *User) *Publication {
 	return &Publication{Title: c.Title, Dek: c.Subtitle, Markdown: c.Markdown, HTML: string(RenderMarkdown(c.Markdown)), Kind: c.Kind,
 		Status: StatusDraft, Series: c.Series, Access: c.Access, AccessReason: c.AccessReason, Tags: append([]string{}, c.Tags...),
-		CoverURL: c.CoverURL, CoverAlt: c.CoverAlt, Destinations: append([]Destination{}, c.Destinations...), XFormat: c.XFormat,
+		CoverURL: c.CoverURL, CoverAlt: c.CoverAlt, Destinations: append([]Destination{}, c.Destinations...), XFormat: c.XFormat, XCoverPosition: c.XCoverPosition,
 		EmailStreams: append([]string{}, c.EmailStreams...), EmailSubject: c.EmailSubject, EmailPreview: c.EmailPreview, Authors: []Author{user.Author}}
 }
 

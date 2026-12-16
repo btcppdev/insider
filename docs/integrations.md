@@ -179,7 +179,7 @@ preview with its canonical continuation link. Formatting is converted into X's
 DraftJS blocks: headings, lists, quotes, emphasis, links, code, and tables.
 The saved cover is uploaded through `POST /2/media/upload` and attached as
 `cover_media` when creating the draft. Cover sources use the existing bounded,
-public-address image loader; local uploads are read directly. Images are center-cropped
+public-address image loader; local uploads are read directly. Images are cropped
 to the X Article header's 5:2 frame, resized to at most 2000×800, flattened onto
 white, and converted to JPEG under X's 5 MB limit. The official bitcoin++ Insider
 Edition logo is composited inside the finished header's bottom-right corner,
@@ -187,6 +187,11 @@ with a 3%-of-width inset and slight transparency, without a shadow.
 This treatment applies only to the X upload;
 the original artwork is retained. The cover design version participates in preview
 matching so a watermark update replaces existing scheduled drafts.
+In **Artwork & media → X header crop**, choose Center or keep the bottom, top,
+left, or right of the image. The preview updates immediately; saving replaces a
+scheduled X draft. `x_cover_position` is also available in the editorial API,
+templates, and editorial Markdown. The setting affects only X and does not change
+the Nostr event or its approval.
 A missing or rejected selected cover fails the draft with a visible retry/reconnect
 message instead of silently omitting artwork.
 Changing the cover URL replaces a scheduled X draft, just like changing its text.

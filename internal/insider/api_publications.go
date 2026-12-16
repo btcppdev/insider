@@ -49,6 +49,7 @@ type apiPublicationView struct {
 	Podcast                      PodcastEpisode    `json:"podcast"`
 	Destinations                 []Destination     `json:"destinations"`
 	XFormat                      string            `json:"x_format"`
+	XCoverPosition               string            `json:"x_cover_position"`
 	EmailStreams                 []string          `json:"email_streams"`
 	EmailSubject                 string            `json:"email_subject"`
 	EmailPreview                 string            `json:"email_preview"`
@@ -80,7 +81,7 @@ func (server *Server) apiView(publication *Publication, user *User, detail bool)
 		Tags: append([]string{}, publication.Tags...), CoverURL: publication.CoverURL, CoverAlt: publication.CoverAlt,
 		Authors: []apiAuthor{}, Contributors: []apiAuthor{}, PodcastGUID: publication.PodcastGUID, Podcast: publication.Podcast,
 		Destinations: append([]Destination{}, publication.Destinations...), EmailStreams: append([]string{}, publication.EmailStreams...),
-		EmailSubject: publication.EmailSubject, EmailPreview: publication.EmailPreview, XFormat: publication.XFormat,
+		EmailSubject: publication.EmailSubject, EmailPreview: publication.EmailPreview, XFormat: publication.XFormat, XCoverPosition: publication.XCoverPosition,
 		PublishAt: publication.PublishAt, EmailSendAt: publication.EmailSendAt, PublicAt: publication.PublicAt,
 		PublishedAt: publication.PublishedAt, CreatedAt: publication.CreatedAt, UpdatedAt: publication.UpdatedAt,
 		PermanentPaywallAcknowledged: publication.PermanentPaywallAcknowledged,
@@ -261,6 +262,7 @@ type apiPublicationPatch struct {
 	Podcast                      *PodcastEpisode    `json:"podcast"`
 	Destinations                 *[]Destination     `json:"destinations"`
 	XFormat                      *string            `json:"x_format"`
+	XCoverPosition               *string            `json:"x_cover_position"`
 	EmailStreams                 *[]string          `json:"email_streams"`
 	EmailSubject                 *string            `json:"email_subject"`
 	EmailPreview                 *string            `json:"email_preview"`
@@ -303,6 +305,7 @@ func (patch apiPublicationPatch) apply(publication *Publication) error {
 		{patch.CoverAlt, &publication.CoverAlt}, {patch.PodcastGUID, &publication.PodcastGUID},
 		{patch.EmailSubject, &publication.EmailSubject}, {patch.EmailPreview, &publication.EmailPreview},
 		{patch.XFormat, &publication.XFormat},
+		{patch.XCoverPosition, &publication.XCoverPosition},
 	} {
 		if pair.value != nil {
 			*pair.target = strings.TrimSpace(*pair.value)

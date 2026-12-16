@@ -26,8 +26,9 @@ type xArticleCover struct {
 // These internal fields are replaced with uploaded cover_media before sending to X.
 type xArticleSource struct {
 	xArticleDraft
-	CoverURL    string `json:"insider_cover_url,omitempty"`
-	CoverDesign string `json:"insider_cover_design,omitempty"`
+	CoverURL      string `json:"insider_cover_url,omitempty"`
+	CoverDesign   string `json:"insider_cover_design,omitempty"`
+	CoverPosition string `json:"insider_cover_position,omitempty"`
 }
 type xArticleContent struct {
 	Blocks   []xArticleBlock  `json:"blocks"`
@@ -105,6 +106,10 @@ func xArticlePayload(p *Publication, canonical string) (json.RawMessage, error) 
 		}
 		source.CoverURL = cover.String()
 		source.CoverDesign = xCoverDesign
+		source.CoverPosition = p.XCoverPosition
+		if source.CoverPosition == "center" {
+			source.CoverPosition = ""
+		}
 	}
 	return json.Marshal(source)
 }

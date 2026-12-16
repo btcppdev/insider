@@ -108,6 +108,7 @@ type Publication struct {
 	PublicAt                     *time.Time
 	Destinations                 []Destination
 	XFormat                      string // "post" (or legacy empty) or "article".
+	XCoverPosition               string // Empty/center, top, bottom, left, or right.
 	NostrApprovalRequired        bool   `json:"-"`
 	EmailStreams                 []string
 	EmailSubject                 string
@@ -126,6 +127,9 @@ func (p *Publication) Validate() error {
 	}
 	if p.XFormat != "" && p.XFormat != "post" && p.XFormat != "article" {
 		return errors.New("X format must be post or article")
+	}
+	if !validXCoverPosition(p.XCoverPosition) {
+		return errors.New("X header crop must be center, top, bottom, left, or right")
 	}
 	if strings.TrimSpace(p.Slug) == "" {
 		return errors.New("slug is required")

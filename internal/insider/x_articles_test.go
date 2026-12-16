@@ -233,12 +233,16 @@ func TestXArticleAPI(t *testing.T) {
 	server, _ := newAPITestServer(t, NewMemoryStore())
 	p, version := apiTestCreate(t, server, "reporter", "X Article")
 	path := "/api/v1/publications/" + p.ID
-	w := apiTestRequest(t, server, "reporter", "PATCH", path, `{"x_format":"article","destinations":["web","x"]}`, version)
+	w := apiTestRequest(t, server, "reporter", "PATCH", path, `{"x_format":"article","x_cover_position":"bottom","destinations":["web","x"]}`, version)
 	updated := apiTestData(t, w, 200)
-	if updated.XFormat != "article" {
-		t.Fatal("lost Article format")
+	if updated.XFormat != "article" || updated.XCoverPosition != "bottom" {
+		t.Fatal("lost Article format or crop position")
 	}
 	version = w.Header().Get("ETag")
+	w = apiTestRequest(t, server, "reporter", "PATCH", path, `{"x_cover_position":"unknown"}`, version)
+	if w.Code != 422 {
+		t.Fatal("accepted invalid crop position", w.Code, w.Body.String())
+	}
 	w = apiTestRequest(t, server, "reporter", "PATCH", path, `{"x_format":"unknown"}`, version)
 	if w.Code != 422 {
 		t.Fatal("accepted invalid X format", w.Code, w.Body.String())
@@ -260,6 +264,7 @@ func TestXArticleEditorAndExport(t *testing.T) {
 	user := editorialUser("reporter", "insider-reporter")
 	form := editorialForm(p, "draft")
 	form.Set("x_format", "article")
+	form.Set("x_cover_position", "bottom")
 	form.Add("destinations", "x")
 	response := editorialRequest(t, server, user, "POST", "/studio/articles/"+p.ID, form)
 	if response.Code != http.StatusSeeOther {
@@ -275,6 +280,9 @@ func TestXArticleEditorAndExport(t *testing.T) {
 	}
 	if !strings.Contains(publicationDocument(saved, "", true, false), `x_format: "article"`) {
 		t.Fatal("export lost X format")
+	}
+	if !strings.Contains(publicationDocument(saved, "", true, false), `x_cover_position: "bottom"`) || templateContent(saved).Draft(user).XCoverPosition != "bottom" {
+		t.Fatal("export or template lost crop position")
 	}
 }
 
