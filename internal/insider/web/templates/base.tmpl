@@ -41,6 +41,7 @@
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=1">
   {{if eq .BodyClass "podcast-page-body"}}<link rel="stylesheet" href="/static/podcasts.css?v=1">{{end}}
+  {{if or (eq .BodyClass "home-page") (eq .BodyClass "article-page") (eq .BodyClass "search-page-body") (eq .BodyClass "podcast-page-body")}}<link rel="stylesheet" href="/static/edition.css?v=1">{{end}}
   {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=black-logos-1">{{end}}
   {{if .PodcastDesk}}<link rel="stylesheet" href="/static/podcast-studio.css?v=1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
