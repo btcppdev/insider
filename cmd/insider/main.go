@@ -27,6 +27,7 @@ func main() {
 		}
 	}
 	config := insider.ServerConfig{
+		X:                          insider.XConfig{ClientID: os.Getenv("INSIDER_X_CLIENT_ID"), ClientSecret: os.Getenv("INSIDER_X_CLIENT_SECRET"), Username: env("INSIDER_X_USERNAME", "btcinsider__"), TokenKey: os.Getenv("INSIDER_X_TOKEN_KEY")},
 		YouTube:                    insider.YouTubeConfig{ClientID: os.Getenv("INSIDER_YOUTUBE_CLIENT_ID"), ClientSecret: os.Getenv("INSIDER_YOUTUBE_CLIENT_SECRET"), ChannelID: os.Getenv("INSIDER_YOUTUBE_CHANNEL_ID"), TokenKey: os.Getenv("INSIDER_YOUTUBE_TOKEN_KEY")},
 		XUserAccessToken:           os.Getenv("X_USER_ACCESS_TOKEN"),
 		CommerceManagementEndpoint: os.Getenv("BTCPP_COMMERCE_MANAGEMENT_ENDPOINT"),
@@ -53,6 +54,9 @@ func main() {
 		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
 	}
 	if err := config.YouTube.Validate(); err != nil {
+		logger.Fatal(err)
+	}
+	if err := config.X.Validate(); err != nil {
 		logger.Fatal(err)
 	}
 	if !demoMode || config.EmailDirectoryToken != "" {

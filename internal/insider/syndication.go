@@ -132,7 +132,7 @@ func (publisher *Publisher) ConfiguredDestinations() []Destination {
 	if publisher.Mailer != nil && publisher.Mailer.Validate() == nil {
 		configured = append(configured, DestinationEmail)
 	}
-	if strings.TrimSpace(publisher.WebhookURL) != "" || (publisher.X != nil && publisher.X.Token != "") {
+	if (publisher.X == nil && strings.TrimSpace(publisher.WebhookURL) != "") || (publisher.X != nil && publisher.X.TokenSource == nil && publisher.X.Token != "") {
 		configured = append(configured, DestinationX)
 	}
 	return configured
@@ -146,7 +146,7 @@ func (publisher *Publisher) Deliver(ctx context.Context, publication *Publicatio
 	case DestinationEmail:
 		return DeliveryResult{}, errors.New("email delivery requires a frozen Insider audience")
 	case DestinationX:
-		if publisher.X != nil && publisher.X.Token != "" {
+		if publisher.X != nil && (publisher.X.Token != "" || publisher.X.TokenSource != nil) {
 			return publisher.X.Deliver(ctx, publication, delivery, publisher.canonicalURL(publication))
 		}
 		if publication.XFormat == "article" {

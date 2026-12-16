@@ -221,7 +221,7 @@ func (s *MemoryStore) SaveStory(_ context.Context, next *StoryCard, user *User, 
 func storyDraft(c *StoryCard, user *User) *Publication {
 	// Assignment is planning metadata. Creating a draft uses the authenticated
 	// author's byline, matching the existing editorial API's ownership rule.
-	return &Publication{Title: c.Title, Slug: slugify(c.Title) + "-" + randomID()[:8], Kind: KindArticle, Series: SeriesDeepDives, Status: StatusDraft, Access: AccessPublic, Authors: []Author{user.Author}, Destinations: []Destination{DestinationWeb}}
+	return &Publication{Title: c.Title, Slug: slugify(c.Title) + "-" + randomID()[:8], Kind: KindArticle, Series: SeriesArticles, Status: StatusDraft, Access: AccessPublic, Authors: []Author{user.Author}, Destinations: []Destination{DestinationWeb}}
 }
 
 func checkStoryDraft(c *StoryCard, user *User, expected string) error {

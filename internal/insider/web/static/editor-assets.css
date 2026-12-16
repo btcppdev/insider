@@ -61,6 +61,20 @@
   font: 10px/1.4 Arial, sans-serif;
 }
 
+.artwork-upload {border:1px solid var(--rule,#cbc6b8);padding:16px;background:var(--paper-bright,#fff);}
+.artwork-upload__preview {display:block;width:100%;max-height:240px;object-fit:contain;background:var(--fog,#f0ede5);margin:0 0 16px;}
+.artwork-upload__empty {padding:30px 12px;margin-bottom:16px;border:1px dashed var(--rule,#cbc6b8);color:var(--muted,#777268);text-align:center;font:14px var(--sans,Arial,sans-serif);}
+.artwork-upload__actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;}
+.artwork-upload__actions .button {min-height:44px;padding:0 18px;font-size:12px;}
+.asset-remove {min-height:44px;padding:0;border:0;background:transparent;color:var(--muted,#777268);text-decoration:underline;font:12px var(--sans,Arial,sans-serif);cursor:pointer;}
+.artwork-upload__actions button:disabled {opacity:.5;cursor:wait;}
+.asset-link-options {margin:16px 0 20px;}
+.asset-link-options summary {cursor:pointer;font:12px/1.5 var(--sans,Arial,sans-serif);}
+.asset-link-options[open] summary {margin-bottom:14px;}
+.primary-media-upload {margin-top:24px;padding-top:20px;border-top:1px solid var(--rule,#cbc6b8);}
+.primary-media-upload h4 {margin:0 0 12px;font:700 16px var(--sans,Arial,sans-serif);}
+.asset-file-name {font:13px/1.5 var(--sans,Arial,sans-serif);overflow-wrap:anywhere;}
+
 .embed-dialog-open {overflow:hidden;}
 .embed-dialog {width:min(560px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);background:var(--paper);color:var(--ink);box-shadow:0 20px 80px #0004;overscroll-behavior:contain;}
 .embed-dialog:not([open]) {display:none;}

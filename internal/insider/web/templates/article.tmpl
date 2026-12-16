@@ -60,7 +60,7 @@
         <section class="paywall paywall--preview">
 	          {{if .ServiceClosed}}<h2>This preview remains available.</h2><p>Insider Edition has closed. Paid and subscriber access has ended.</p>{{else if eq .ArticleAccess "subscribers"}}
 	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
-	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{seriesLabel .Publication}} →</button></form>
+	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{.SubscribeLabel}} →</button></form>
 	          <a class="paywall-signin" href="/auth/login">Already subscribed? Sign in</a>
 	          {{else}}
 	          <h2>Keep reading past the member line.</h2><p>{{.AccessExplanation}}</p>

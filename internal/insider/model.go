@@ -40,6 +40,7 @@ const (
 type PublicationSeries string
 
 const (
+	SeriesArticles          PublicationSeries = "articles"
 	SeriesLastWeekInBitcoin PublicationSeries = "last-week-in-bitcoin"
 	SeriesBitcoinCore       PublicationSeries = "bitcoin-core"
 	SeriesDeepDives         PublicationSeries = "deep-dives"
@@ -249,7 +250,7 @@ func (p *Publication) ValidatePublicationPolicy() error {
 
 func (series PublicationSeries) Valid() bool {
 	switch series {
-	case SeriesLastWeekInBitcoin, SeriesBitcoinCore, SeriesDeepDives, SeriesInterviews, SeriesPodcasts, SeriesFridayShow:
+	case SeriesArticles, SeriesLastWeekInBitcoin, SeriesBitcoinCore, SeriesDeepDives, SeriesInterviews, SeriesPodcasts, SeriesFridayShow:
 		return true
 	default:
 		return false
@@ -258,6 +259,8 @@ func (series PublicationSeries) Valid() bool {
 
 func (series PublicationSeries) Label() string {
 	switch series {
+	case SeriesArticles:
+		return "Articles"
 	case SeriesLastWeekInBitcoin:
 		return "Last Week in Bitcoin"
 	case SeriesBitcoinCore:
@@ -277,6 +280,9 @@ func (series PublicationSeries) Label() string {
 
 func (series PublicationSeries) NewsletterStream() string {
 	switch series {
+	case SeriesArticles:
+		// Standalone articles have no implied newsletter audience.
+		return ""
 	case SeriesLastWeekInBitcoin, SeriesBitcoinCore, SeriesDeepDives, SeriesInterviews, SeriesPodcasts, SeriesFridayShow:
 		return "insider." + string(series)
 	default:

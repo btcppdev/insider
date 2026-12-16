@@ -162,7 +162,7 @@ an audit log or deletion feed.
 ### Create and edit
 
 Bodies must be JSON objects with `Content-Type: application/json`, at most 1 MiB.
-Unknown fields are rejected. Defaults are `article`, `deep-dives`, public access,
+Unknown fields are rejected. Defaults are `article`, `articles`, public access,
 draft status and **web-only** distribution. The caller is the author. A slug is
 generated from the title if omitted.
 
@@ -172,8 +172,9 @@ arrays clear optional text/list fields. Only `media`, `publish_at`,
 preserved verbatim and rendered on the server. The API does not accept status,
 HTML, author IDs, contributor assignments, statistics or creation timestamps.
 
-Supported series are `last-week-in-bitcoin`, `bitcoin-core`, `deep-dives`,
-`interviews`, `podcasts` and `friday-show`. Email stream names use the `insider.`
+Supported series are `articles`, `last-week-in-bitcoin`, `bitcoin-core`, `deep-dives`,
+`interviews`, `podcasts` and `friday-show`. `articles` is the standalone category
+and has no implicit newsletter audience. Email stream names use the `insider.`
 prefix, for example `insider.deep-dives`. Email delivery requires at least one
 stream. Destinations must include `web`; additional supported destinations are
 `email`, `nostr`, `x`, `youtube` and `podcast_rss`, subject to format/access rules.
@@ -331,12 +332,17 @@ same-origin client; keep bearer tokens out of article content, URLs and logs.
 
 ## Draft suggestions, comments and writing history
 
-Studio's **Editing / Suggesting** control keeps review proposals separate from an
-in-progress draft. Reviewers use Suggesting only; authors/editors can choose Editing or Suggesting.
+Studio's **Edit / Suggest edits** buttons keep review proposals separate from an
+in-progress draft. Reviewers suggest only; authors/editors can choose either mode.
 The store and API enforce the same boundary. Direct PATCH requests by reviewers
-return `403 suggestion_required`; use the reviews endpoint to submit changes. **My changes** compares
-unsaved writing with the saved draft, and **Review & history** shows proposals,
-passage comments/replies, and attributed versions. The original author or an editor
+return `403 suggestion_required`; use the reviews endpoint to submit changes.
+**My changes** compares unsaved writing with the saved draft. The editor's comment
+panel saves comments, replies, and thread resolutions without navigating away or
+replacing unsaved writing. Select text and choose **Comment** to attach a passage;
+Cmd/Ctrl+Alt+M opens a comment and Cmd/Ctrl+Enter sends it. Resolved threads stay
+under **Resolved**. **Suggestions** opens the first pending proposal with visible
+**Accept** and **Decline** actions; earlier versions remain under **History**.
+The original author or an editor
 can apply/decline proposals and restore earlier writing as a new version. The
 suggestion author can update or withdraw their own proposal. Assigned contributors
 can participate in Studio; API access still requires a reporter/editor role.

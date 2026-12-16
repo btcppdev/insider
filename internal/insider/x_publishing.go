@@ -31,6 +31,7 @@ type XPostStore interface {
 	FinishXPost(context.Context, XPost, string, string) error
 }
 type XPublisher struct {
+	TokenSource     func(context.Context) (string, error)
 	Token           string
 	Store           XPostStore
 	HTTP            *http.Client
@@ -48,8 +49,19 @@ func xAnnouncement(publication *Publication, canonical string) string {
 }
 
 func (x *XPublisher) Deliver(ctx context.Context, p *Publication, d *Delivery, canonical string) (DeliveryResult, error) {
-	if x == nil || x.Token == "" || x.Store == nil {
+	if x == nil || (x.Token == "" && x.TokenSource == nil) || x.Store == nil {
 		return DeliveryResult{}, ErrDestinationNotConfigured
+	}
+	if x.TokenSource != nil {
+		token, err := x.TokenSource(ctx)
+		if err != nil {
+			return DeliveryResult{}, err
+		}
+		// Keep the refreshed bearer token local to this delivery; concurrent jobs
+		// must not race on the shared publisher or fall back to a legacy account.
+		copy := *x
+		copy.Token, copy.TokenSource = token, nil
+		return copy.Deliver(ctx, p, d, canonical)
 	}
 	var saved XPost
 	var err error

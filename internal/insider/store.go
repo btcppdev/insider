@@ -117,6 +117,7 @@ type MemoryStore struct {
 	giftClaims                []giftClaim
 	stories                   map[string]*StoryCard
 	digestSchedules           map[string]WeeklyDigestSchedule
+	xConnection               *XConnection
 	youtubeConnection         *YouTubeConnection
 	youtubeUploads            map[string]YouTubeUpload
 	xPosts                    map[string]XPost

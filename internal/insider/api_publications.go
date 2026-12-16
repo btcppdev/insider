@@ -373,7 +373,7 @@ func (server *Server) apiCreatePublication(w http.ResponseWriter, r *http.Reques
 	if !apiDecode(w, r, &patch) {
 		return
 	}
-	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesDeepDives, Authors: []Author{user.Author}, Destinations: []Destination{DestinationWeb}}
+	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesArticles, Authors: []Author{user.Author}, Destinations: []Destination{DestinationWeb}}
 	if err := patch.apply(publication); err != nil {
 		apiInvalid(w, err)
 		return

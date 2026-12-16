@@ -2,13 +2,58 @@ package insider
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 )
+
+func TestXPreview(t *testing.T) {
+	if os.Getenv("X_PREVIEW") != "1" {
+		t.Skip("local preview only")
+	}
+	const base = "http://127.0.0.1:8892"
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/authorize":
+			query := r.URL.Query()
+			query.Set("code", "preview-code")
+			http.Redirect(w, r, base+"/auth/x/callback?"+query.Encode(), 303)
+		case "/token":
+			json.NewEncoder(w).Encode(xOAuthToken{AccessToken: "preview-access", RefreshToken: "preview-refresh", TokenType: "bearer", Scope: xOAuthScopes, ExpiresIn: 7200})
+		case "/2/users/me":
+			io.WriteString(w, `{"data":{"id":"12345","username":"btcinsider__","name":"bitcoin++ Insider"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	server := NewServer(ServerConfig{BaseURL: base, DemoMode: true, X: xTestConfig()}, NewMemoryStore(), log.New(io.Discard, "", 0))
+	server.xAuthorization.apiBase = provider.URL
+	server.xAuthorization.tokenEndpoint = provider.URL + "/token"
+	server.xAuthorization.authEndpoint = base + "/preview/authorize"
+	routes := server.Routes()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/preview/authorize" {
+			query := r.URL.Query()
+			query.Set("code", "preview-code")
+			http.Redirect(w, r, base+"/auth/x/callback?"+query.Encode(), 303)
+			return
+		}
+		if r.URL.Path == "/preview/login" {
+			server.sessions.Create(w, editorialUser("editor", "insider-editor"))
+			http.Redirect(w, r, "/studio/x", 303)
+			return
+		}
+		routes.ServeHTTP(w, r)
+	})
+	t.Log("Synthetic X preview: " + base + "/preview/login")
+	t.Fatal(http.ListenAndServe("127.0.0.1:8892", handler))
+}
 
 func TestPodcastPreview(t *testing.T) {
 	if os.Getenv("PODCAST_PREVIEW") != "1" {

@@ -17,12 +17,17 @@ jobs:
     environment: beta
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare committed source for Nix
+        run: |
+          mkdir -p "$RUNNER_TEMP/insider-source"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/insider-source"
+          echo "INSIDER_NIX_SOURCE=$RUNNER_TEMP/insider-source" >> "$GITHUB_ENV"
       - uses: DeterminateSystems/determinate-nix-action@527f17dd63d2d60d3e5552934bc84b9a33a14d11 # v3
       - uses: DeterminateSystems/magic-nix-cache-action@2cdbb78a6eed25b3bc8b97f863549be5f6567e55
         with:
           diagnostic-endpoint: ""
       - name: Build the x86_64 beta system
-        run: nix build .#nixosConfigurations.btcpp-insider-beta.config.system.build.toplevel --out-link result-system
+        run: nix build "path:$INSIDER_NIX_SOURCE#nixosConfigurations.btcpp-insider-beta.config.system.build.toplevel" --out-link result-system
       - name: Configure beta SSH identity
         env:
           BETA_SSH_KEY: ${{ secrets.BETA_SSH_KEY }}

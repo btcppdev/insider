@@ -18,15 +18,53 @@ type draftThreadView struct {
 	CanResolve bool
 }
 type draftReviewPage struct {
-	Review        *DraftReview
-	Selected      *DraftSuggestion
-	Version       *DraftVersion
-	Diff          []DraftFieldDiff
-	Threads       []draftThreadView
-	History       []*DraftVersion
-	CanApply      bool
-	CanManage     bool
-	OwnSuggestion bool
+	Review          *DraftReview
+	Selected        *DraftSuggestion
+	Version         *DraftVersion
+	Diff            []DraftFieldDiff
+	Threads         []draftThreadView
+	ResolvedThreads []draftThreadView
+	History         []*DraftVersion
+	OpenSuggestions int
+	CanApply        bool
+	CanManage       bool
+	OwnSuggestion   bool
+}
+
+func draftReviewView(p *Publication, user *User, review *DraftReview) *draftReviewPage {
+	page := &draftReviewPage{Review: review, CanManage: user.CanSchedule(p), CanApply: user.CanSchedule(p) && reviewableDraft(p), History: append([]*DraftVersion{}, review.Versions...)}
+	slices.Reverse(page.History)
+	for _, suggestion := range review.Suggestions {
+		if suggestion.State == "open" {
+			page.OpenSuggestions++
+		}
+	}
+	for _, c := range review.Comments {
+		if c.ID != c.ThreadID {
+			continue
+		}
+		thread := draftThreadView{Root: c, CanResolve: c.Author.ID == user.PersonID || page.CanManage}
+		content := draftContent(p)
+		if c.SuggestionID != "" {
+			if suggestion := review.suggestion(c.SuggestionID); suggestion != nil {
+				content = suggestion.Proposed
+			}
+		}
+		thread.Outdated = c.Quote != "" && c.ContentHash != content.hash()
+		for _, reply := range review.Comments {
+			if reply.ID != c.ID && reply.ThreadID == c.ID {
+				thread.Replies = append(thread.Replies, reply)
+			}
+		}
+		if c.Resolved {
+			page.ResolvedThreads = append(page.ResolvedThreads, thread)
+		} else {
+			page.Threads = append(page.Threads, thread)
+		}
+	}
+	slices.Reverse(page.Threads)
+	slices.Reverse(page.ResolvedThreads)
+	return page
 }
 
 func (server *Server) draftReviewPage(w http.ResponseWriter, r *http.Request) {
@@ -44,8 +82,7 @@ func (server *Server) draftReviewPage(w http.ResponseWriter, r *http.Request) {
 		server.editorialSaveError(w, err)
 		return
 	}
-	page := &draftReviewPage{Review: review, CanManage: user.CanSchedule(p), CanApply: user.CanSchedule(p) && reviewableDraft(p), History: append([]*DraftVersion{}, review.Versions...)}
-	slices.Reverse(page.History)
+	page := draftReviewView(p, user, review)
 	if id := r.URL.Query().Get("suggestion"); id != "" {
 		page.Selected = review.suggestion(id)
 		if page.Selected == nil {
@@ -64,30 +101,19 @@ func (server *Server) draftReviewPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if page.Selected == nil && page.Version == nil && r.URL.Query().Get("comments") != "1" {
+		for _, suggestion := range review.Suggestions {
+			if suggestion.State == "open" {
+				page.Selected = suggestion
+				break
+			}
+		}
+	}
 	if page.Selected != nil {
 		page.Diff = draftDiff(page.Selected.Base, page.Selected.Proposed)
 		page.OwnSuggestion = page.Selected.Author.ID == user.PersonID
 	} else if page.Version != nil {
 		page.Diff = draftDiff(page.Version.Content, draftContent(p))
-	}
-	for _, c := range review.Comments {
-		if c.ID != c.ThreadID {
-			continue
-		}
-		thread := draftThreadView{Root: c, CanResolve: c.Author.ID == user.PersonID || page.CanManage}
-		content := draftContent(p)
-		if c.SuggestionID != "" {
-			if v := review.suggestion(c.SuggestionID); v != nil {
-				content = v.Proposed
-			}
-		}
-		thread.Outdated = c.Quote != "" && c.ContentHash != content.hash()
-		for _, reply := range review.Comments {
-			if reply.ID != c.ID && reply.ThreadID == c.ID {
-				thread.Replies = append(thread.Replies, reply)
-			}
-		}
-		page.Threads = append(page.Threads, thread)
 	}
 	server.render(w, r, "draft_review.tmpl", pageData{Title: "Review · " + p.Title, User: user, Publication: p, DraftReviewPage: page, Notice: r.URL.Query().Get("notice")})
 }
@@ -119,6 +145,8 @@ func (server *Server) applyDraftReviewForm(w http.ResponseWriter, r *http.Reques
 			http.Error(w, err.Error(), 403)
 		case errors.Is(err, ErrNotFound):
 			http.NotFound(w, r)
+		case errors.Is(err, ErrDraftReviewConflict) && cmd.Action == "comment":
+			http.Error(w, "That passage is not in the saved draft. Save your edits first, or remove the quote to leave a general comment.", 409)
 		case errors.Is(err, ErrEditorialConflict), errors.Is(err, ErrDraftReviewConflict), errors.Is(err, ErrDraftReviewState):
 			http.Error(w, err.Error(), 409)
 		default:
@@ -128,6 +156,9 @@ func (server *Server) applyDraftReviewForm(w http.ResponseWriter, r *http.Reques
 	}
 	message := map[string]string{"suggest": "Suggestion submitted for review.", "update_suggestion": "Suggestion updated.", "rebase_suggestion": "Suggestion now compares against the current draft.", "accept": "Suggestion applied. A new version was saved.", "reject": "Suggestion declined.", "withdraw": "Suggestion withdrawn.", "restore": "Earlier writing restored as a new version.", "comment": "Comment added.", "resolve": "Thread resolved.", "reopen": "Thread reopened."}[cmd.Action]
 	query := url.Values{"notice": {message}}
+	if r.FormValue("comment_context") == "draft" {
+		query.Set("comments", "1")
+	}
 	if cmd.Action == "suggest" {
 		query.Set("suggestion", review.Suggestions[len(review.Suggestions)-1].ID)
 	} else if strings.Contains(cmd.Action, "suggestion") || cmd.Action == "accept" || cmd.Action == "reject" || cmd.Action == "withdraw" {

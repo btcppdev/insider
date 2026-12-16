@@ -221,18 +221,12 @@ document.querySelectorAll("[data-nostr-signing-panel]").forEach((panel) => {
   }, 2000);
 });
 
-const assetInput = document.querySelector("[data-asset-input]");
-const assetButton = document.querySelector("[data-asset-button]");
 const markdownEditor = document.querySelector("[data-markdown-editor]");
 const editorStatus = document.querySelector("[data-editor-status]");
 const previewBreakButton = document.querySelector("[data-preview-break]");
 const xEmbedButton = document.querySelector("[data-x-embed]");
 const youtubeEmbedButton = document.querySelector("[data-youtube-embed]");
 const publicationKind = document.querySelector('[name="kind"]');
-const primaryMedia = document.querySelector("[data-primary-media]");
-const mediaURL = document.querySelector("[data-media-url]");
-const mediaType = document.querySelector("[data-media-type]");
-const mediaBytes = document.querySelector("[data-media-bytes]");
 
 if (previewBreakButton && markdownEditor && editorStatus) {
   previewBreakButton.addEventListener("click", () => {
@@ -342,142 +336,6 @@ if (embedDialog && typeof embedDialog.showModal === "function" && markdownEditor
     editorStatus.textContent = activeEmbed.success;
     embedDialog.close("insert");
   });
-}
-
-if (assetInput && assetButton && markdownEditor && editorStatus) {
-  const csrf = document.querySelector('.editor-form input[name="csrf"]')?.value || "";
-
-  assetButton.addEventListener("click", () => assetInput.click());
-  assetInput.addEventListener("change", () => uploadAssets(Array.from(assetInput.files || [])));
-  const podcastAudioInput = document.querySelector("[data-podcast-audio-input]");
-  const podcastAudioButton = document.querySelector("[data-podcast-audio-button]");
-  const podcastAudioStatus = document.querySelector("[data-podcast-upload-status]");
-  podcastAudioButton?.addEventListener("click", () => podcastAudioInput.click());
-  podcastAudioInput?.addEventListener("change", () => uploadAssets(Array.from(podcastAudioInput.files || []), true));
-
-  markdownEditor.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer?.types.includes("Files")) return;
-    event.preventDefault();
-    markdownEditor.classList.add("markdown-input--drop");
-  });
-  markdownEditor.addEventListener("dragleave", () => markdownEditor.classList.remove("markdown-input--drop"));
-  markdownEditor.addEventListener("drop", (event) => {
-    markdownEditor.classList.remove("markdown-input--drop");
-    if (!event.dataTransfer?.files.length) return;
-    event.preventDefault();
-    uploadAssets(Array.from(event.dataTransfer.files));
-  });
-
-  async function uploadAssets(files, episodeAudio = false) {
-    if (!files.length) return;
-    const statuses = [editorStatus, ...(episodeAudio && podcastAudioStatus ? [podcastAudioStatus] : [])];
-    const status = (message, state = "") => statuses.forEach(element => {
-      element.className = `asset-status${state ? ` asset-status--${state}` : ""}`;
-      element.textContent = message;
-    });
-    assetButton.disabled = true;
-    if (podcastAudioButton) podcastAudioButton.disabled = true;
-    try {
-      for (let index = 0; index < files.length; index += 1) {
-        const file = files[index];
-        status(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
-        const prepared = await prepareUpload(file);
-        const headers = new Headers(prepared.headers || {});
-        if (!prepared.direct) { headers.set("X-CSRF-Token", csrf); headers.set("X-Insider-Publication", markdownEditor.form.dataset.publicationId || ""); }
-        const uploaded = await fetch(prepared.upload_url, {
-          method: prepared.method || "PUT",
-          headers,
-          body: file,
-          credentials: prepared.direct ? "omit" : "same-origin"
-        });
-        if (!uploaded.ok) throw new Error(await responseError(uploaded, `Upload failed for ${file.name}`));
-        if (!episodeAudio) insertMarkdown(prepared.markdown);
-        await populatePrimaryMedia(prepared, file, episodeAudio);
-      }
-      status(episodeAudio ? "Episode audio uploaded. Save the draft to keep these changes." : files.length === 1 ? "File uploaded and added to the story." : `${files.length} files uploaded and added to the story.`, "success");
-    } catch (error) {
-      status(error.message || "The upload failed.", "error");
-    } finally {
-      assetButton.disabled = false;
-      if (podcastAudioButton) podcastAudioButton.disabled = false;
-      if (podcastAudioInput) podcastAudioInput.value = "";
-      assetInput.value = "";
-      if (episodeAudio) podcastAudioButton?.focus({preventScroll: true});
-      else markdownEditor.focus();
-    }
-  }
-
-  async function populatePrimaryMedia(prepared, file, replace = false) {
-    if (!publicationKind || !mediaURL || !mediaType || !mediaBytes) return;
-    const matchesPublication = (prepared.kind === "video" && publicationKind.value === "video") || (prepared.kind === "audio" && publicationKind.value === "podcast");
-    if (!matchesPublication || (mediaURL.value && !replace)) return;
-    mediaURL.value = prepared.public_url;
-    mediaType.value = file.type || contentTypeFromName(file.name);
-    if (mediaType.value === "audio/x-m4a") mediaType.value = "audio/mp4";
-    mediaBytes.value = String(file.size);
-    if (primaryMedia) primaryMedia.open = true;
-    const durationInput = document.querySelector("[data-media-duration]");
-    if (durationInput) {
-      durationInput.value = "";
-      const duration = await localMediaDuration(file, prepared.kind);
-      if (duration !== null) durationInput.value = `${duration}s`;
-      durationInput.dispatchEvent(new Event("input", {bubbles: true}));
-    }
-    mediaURL.dispatchEvent(new Event("input", {bubbles: true}));
-  }
-
-  function localMediaDuration(file, kind) {
-    return new Promise(resolve => {
-      const media = document.createElement(kind === "video" ? "video" : "audio");
-      const objectURL = URL.createObjectURL(file);
-      let finished = false;
-      const finish = value => { if (finished) return; finished = true; clearTimeout(timer); URL.revokeObjectURL(objectURL); media.removeAttribute("src"); media.load(); resolve(value); };
-      const timer = setTimeout(() => finish(null), 5000);
-      media.preload = "metadata";
-      media.onloadedmetadata = () => finish(Number.isFinite(media.duration) && media.duration > 0 ? Math.round(media.duration) : null);
-      media.onerror = () => finish(null);
-      media.src = objectURL;
-    });
-  }
-
-  async function prepareUpload(file) {
-    const response = await fetch("/studio/assets/prepare", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf, "X-Insider-Publication": markdownEditor.form.dataset.publicationId || ""},
-      body: JSON.stringify({
-        name: file.name,
-        content_type: file.type || contentTypeFromName(file.name),
-        size: file.size,
-        alt: readableName(file.name)
-      })
-    });
-    if (!response.ok) throw new Error(await responseError(response, `Could not prepare ${file.name}`));
-    return response.json();
-  }
-
-  async function responseError(response, fallback) {
-    try {
-      const payload = await response.json();
-      return payload.error || fallback;
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  function readableName(name) {
-    return name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
-  }
-
-  function contentTypeFromName(name) {
-    const extension = name.toLowerCase().split(".").pop();
-    return ({
-      jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", avif: "image/avif",
-      mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime",
-      mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg", oga: "audio/ogg", wav: "audio/wav",
-      pdf: "application/pdf", zip: "application/zip", txt: "text/plain", md: "text/plain"
-    })[extension] || "application/octet-stream";
-  }
 }
 
 document.querySelectorAll("[data-home-stream]").forEach((player) => {

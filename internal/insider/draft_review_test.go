@@ -249,7 +249,7 @@ func TestDraftReviewHTTP(t *testing.T) {
 	state, _ := store.DraftReview(context.Background(), p.ID, contributor)
 	id := state.Suggestions[0].ID
 	w = editorialRequest(t, server, contributor, "GET", "/studio/articles/owned/reviews?suggestion="+id, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Revised title") || strings.Contains(w.Body.String(), ">Apply suggestion</button>") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Revised title") || strings.Contains(w.Body.String(), `name="action" value="accept"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	owner := editorialUser("reporter", "insider-reporter")
@@ -287,6 +287,70 @@ func TestDraftReviewHTTP(t *testing.T) {
 	server.Routes().ServeHTTP(w, r)
 	if w.Code != 400 {
 		t.Fatal("CSRF allowed", w.Code)
+	}
+}
+
+func TestDraftReviewInlineCommentContext(t *testing.T) {
+	server, store, p, _ := editorialFixture(t)
+	ctx := context.Background()
+	owner := editorialUser("reporter", "insider-reporter")
+	reviewer := editorialUser("contributor", "insider-contributor")
+	proposed := draftContent(p)
+	proposed.Title = "A more specific headline"
+	_, review, err := store.UpdateDraftReview(ctx, p.ID, reviewer, DraftReviewCommand{Action: "suggest", PublicationVersion: p.UpdatedAt, Content: proposed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	suggestion := review.Suggestions[0]
+	// The review page opens an actionable suggestion without a second selection.
+	w := editorialRequest(t, server, owner, "GET", "/studio/articles/owned/reviews", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), proposed.Title) || !strings.Contains(w.Body.String(), `name="action" value="accept"`) {
+		t.Fatal("pending suggestion was not opened", w.Code, w.Body.String())
+	}
+	// Editor comments stay on the draft even when there are pending suggestions.
+	w = editorialRequest(t, server, reviewer, "POST", "/studio/articles/owned/reviews", url.Values{
+		"action": {"comment"}, "comment_context": {"draft"}, "body": {"Check this passage"}, "field": {"markdown"}, "quote": {p.Markdown},
+	})
+	if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "comments=1") {
+		t.Fatal("draft discussion context lost", w.Code, w.Body.String())
+	}
+	w = editorialRequest(t, server, reviewer, "GET", w.Header().Get("Location"), nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Check this passage") || strings.Contains(w.Body.String(), `name="suggestion_id"`) {
+		t.Fatal("inline refresh attached the next comment to a suggestion", w.Code, w.Body.String())
+	}
+	current, _ := store.GetByID(ctx, p.ID)
+	if draftContent(current) != draftContent(p) || !current.UpdatedAt.Equal(p.UpdatedAt) {
+		t.Fatal("comment changed the editor's saved version")
+	}
+	review, _ = store.DraftReview(ctx, p.ID, reviewer)
+	comment := review.Comments[0]
+	if comment.SuggestionID != "" || comment.Quote != p.Markdown {
+		t.Fatal("comment lost its draft anchor")
+	}
+	_, review, err = store.UpdateDraftReview(ctx, p.ID, reviewer, DraftReviewCommand{Action: "resolve", ID: comment.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := draftReviewView(p, reviewer, review)
+	if len(view.Threads) != 0 || len(view.ResolvedThreads) != 1 || view.OpenSuggestions != 1 {
+		t.Fatal("resolved comment stayed in active discussion")
+	}
+	w = editorialRequest(t, server, reviewer, "GET", "/studio/articles/owned/edit", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `class="resolved-comments"`) || !strings.Contains(w.Body.String(), "Check this passage") || strings.Contains(w.Body.String(), `name="action" value="accept"`) {
+		t.Fatal("editor discussion lost permissions or resolved history", w.Code, w.Body.String())
+	}
+	// A comment on a suggestion retains that context after the inline refresh.
+	w = editorialRequest(t, server, reviewer, "POST", "/studio/articles/owned/reviews", url.Values{
+		"action": {"comment"}, "suggestion_id": {suggestion.ID}, "body": {"Suggested headline note"}, "field": {"title"}, "quote": {proposed.Title},
+	})
+	if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "suggestion="+suggestion.ID) {
+		t.Fatal("suggestion discussion context lost", w.Code, w.Body.String())
+	}
+	w = editorialRequest(t, server, reviewer, "POST", "/studio/articles/owned/reviews", url.Values{
+		"action": {"comment"}, "field": {"title"}, "quote": {"Unsaved headline"}, "body": {"Keep my comment"},
+	})
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "remove the quote") {
+		t.Fatal("missing actionable feedback for unsaved text", w.Code, w.Body.String())
 	}
 }
 

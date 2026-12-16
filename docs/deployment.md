@@ -206,6 +206,12 @@ x86_64 NixOS closure, copies it to the host, activates it, and verifies the
 health, discovery-feed, and podcast-feed endpoints. It never receives
 application secrets or a DigitalOcean API token.
 
+This repository uses SHA-256 Git objects. The workflows export the checked-out
+commit with `git archive` and give Nix an explicit `path:` input outside the
+checkout. This avoids Nix's libgit2 object-format limitation and includes only
+committed source. Use the same export for manual releases; do not point a
+`path:` input at the working tree, where ignored credentials and backups live.
+
 Useful operations:
 
 ```sh

@@ -110,6 +110,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "articles",
                 "last-week-in-bitcoin",
                 "bitcoin-core",
                 "deep-dives",
@@ -2811,6 +2812,7 @@
           "series": {
             "type": "string",
             "enum": [
+              "articles",
               "last-week-in-bitcoin",
               "bitcoin-core",
               "deep-dives",
@@ -2951,6 +2953,7 @@
           "series": {
             "type": "string",
             "enum": [
+              "articles",
               "last-week-in-bitcoin",
               "bitcoin-core",
               "deep-dives",
@@ -3102,6 +3105,7 @@
               "series": {
                 "type": "string",
                 "enum": [
+                  "articles",
                   "last-week-in-bitcoin",
                   "bitcoin-core",
                   "deep-dives",
@@ -3260,6 +3264,7 @@
           "series": {
             "type": "string",
             "enum": [
+              "articles",
               "last-week-in-bitcoin",
               "bitcoin-core",
               "deep-dives",
@@ -4669,7 +4674,16 @@
             ]
           },
           "series": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "articles",
+              "last-week-in-bitcoin",
+              "bitcoin-core",
+              "deep-dives",
+              "interviews",
+              "podcasts",
+              "friday-show"
+            ]
           },
           "access": {
             "type": "string",

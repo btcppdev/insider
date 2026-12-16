@@ -86,7 +86,7 @@ func TestReviewerSuggestionOnlyHTTP(t *testing.T) {
 	server, store, p, _ := editorialFixture(t)
 	for _, reviewer := range []*User{editorialUser("contributor", "insider-contributor"), editorialUser("another-reporter", "insider-reporter")} {
 		page := editorialRequest(t, server, reviewer, "GET", "/studio/articles/owned/edit", nil)
-		if page.Code != 200 || strings.Contains(page.Body.String(), `<option value="edit"`) || !strings.Contains(page.Body.String(), `name="edit_mode" value="suggest"`) || !strings.Contains(page.Body.String(), ">Submit suggestion</button>") {
+		if page.Code != 200 || strings.Contains(page.Body.String(), `name="edit_mode" value="edit"`) || !strings.Contains(page.Body.String(), `name="edit_mode" value="suggest"`) || !strings.Contains(page.Body.String(), ">Submit suggestion</button>") {
 			t.Fatal("reviewer offered direct editing", page.Code)
 		}
 		form := editorialForm(p, "draft")
@@ -109,7 +109,7 @@ func TestReviewerSuggestionOnlyHTTP(t *testing.T) {
 	}
 	for _, author := range []*User{editorialUser("reporter", "insider-reporter"), editorialUser("editor", "insider-editor")} {
 		page := editorialRequest(t, server, author, "GET", "/studio/articles/owned/edit", nil)
-		if page.Code != 200 || !strings.Contains(page.Body.String(), `<option value="edit"`) {
+		if page.Code != 200 || !strings.Contains(page.Body.String(), `name="edit_mode" value="edit"`) {
 			t.Fatal("author/editor cannot edit")
 		}
 	}
@@ -122,7 +122,7 @@ func TestReviewerSuggestionOnlyHTTP(t *testing.T) {
 	}
 	reviewer := editorialUser("contributor", "insider-contributor")
 	page := editorialRequest(t, server, reviewer, "GET", "/studio/articles/owned/edit", nil)
-	if strings.Contains(page.Body.String(), ">Approve saved changes</button>") || !strings.Contains(page.Body.String(), `<fieldset class="editor-writing-fields" disabled>`) {
+	if strings.Contains(page.Body.String(), `name="action" value="approve"`) || !strings.Contains(page.Body.String(), `<fieldset class="editor-writing-fields" disabled>`) {
 		t.Fatal("reviewer can edit/approve another revision")
 	}
 	form := editorialForm(p, "draft")

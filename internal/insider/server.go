@@ -24,6 +24,7 @@ import (
 var webFiles embed.FS
 
 type ServerConfig struct {
+	X                          XConfig
 	YouTube                    YouTubeConfig
 	XUserAccessToken           string
 	CommerceManagementEndpoint string
@@ -59,6 +60,7 @@ type ServerConfig struct {
 }
 
 type Server struct {
+	xAuthorization    *XAuthorization
 	youtube           *YouTubePublisher
 	directory         *emaildirectory.Client
 	config            ServerConfig
@@ -81,6 +83,9 @@ type Server struct {
 }
 
 type pageData struct {
+	XConnection         *XConnection
+	XConfigured         bool
+	XUsername           string
 	PodcastDesk         *podcastDesk
 	PodcastShow         *PodcastShow
 	StoryBoard          *storyBoardPage
@@ -120,6 +125,7 @@ type pageData struct {
 	FormError           string
 	SubscribeURL        string
 	SubscribeStream     string
+	SubscribeLabel      string
 	MembershipURL       string
 	DemoMode            bool
 	AssetUploads        bool
@@ -204,6 +210,12 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	}
 	if xStore, ok := store.(XPostStore); ok && config.XUserAccessToken != "" {
 		server.publisher.X = &XPublisher{Token: config.XUserAccessToken, Store: xStore, HTTP: server.httpClient}
+	}
+	if connectionStore, ok := store.(XConnectionStore); ok && config.X.Enabled() {
+		server.xAuthorization = &XAuthorization{Config: config.X, Store: connectionStore, HTTP: server.httpClient}
+		if xStore, ok := store.(XPostStore); ok {
+			server.publisher.X = &XPublisher{Store: xStore, HTTP: server.httpClient, TokenSource: func(ctx context.Context) (string, error) { return server.xAuthorization.access(ctx, true) }}
+		}
 	}
 	return server
 }
@@ -294,6 +306,12 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /studio/digests", server.saveDigestSettings)
 	mux.HandleFunc("POST /studio/digests/{id}/cancel", server.cancelDigest)
 	mux.HandleFunc("GET /studio/youtube", server.youtubeSettings)
+	mux.HandleFunc("GET /studio/x", server.xSettings)
+	mux.HandleFunc("POST /studio/x/connect", server.connectX)
+	mux.HandleFunc("POST /studio/x/check", server.checkXConnection)
+	mux.HandleFunc("POST /studio/x/publishing", server.setXPublishing)
+	mux.HandleFunc("POST /studio/x/disconnect", server.disconnectX)
+	mux.HandleFunc("GET /auth/x/callback", server.xCallback)
 	mux.HandleFunc("POST /studio/youtube/connect", server.connectYouTube)
 	mux.HandleFunc("POST /studio/youtube/disconnect", server.disconnectYouTube)
 	mux.HandleFunc("GET /auth/youtube/callback", server.youtubeCallback)
@@ -376,6 +394,11 @@ func (server *Server) publishDue(ctx context.Context) {
 		server.logger.Printf("generate weekly digests: %v", err)
 	}
 	configured := server.publisher.ConfiguredDestinations()
+	if server.xAuthorization != nil {
+		if connection, err := server.xAuthorization.Store.XConnection(ctx); err == nil && connection.PublishingEnabled && !connection.ReconnectRequired && strings.EqualFold(connection.Username, server.config.X.Username) {
+			configured = append(configured, DestinationX)
+		}
+	}
 	if server.youtube != nil && server.youtube.Config.Enabled() {
 		if connection, err := server.youtube.Store.YouTubeConnection(ctx); err == nil && connection.ChannelID == server.youtube.Config.ChannelID {
 			configured = append(configured, DestinationYouTube)
@@ -914,7 +937,7 @@ func (server *Server) newPublication(w http.ResponseWriter, r *http.Request) {
 	if user == nil {
 		return
 	}
-	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesDeepDives, Authors: []Author{user.Author}, Markdown: "## Start with the signal\n\nWrite the story in Markdown. The same source becomes the web article, email, and Nostr long-form post.", Destinations: []Destination{DestinationWeb, DestinationEmail, DestinationNostr, DestinationX}, EmailStreams: []string{SeriesDeepDives.NewsletterStream()}}
+	publication := &Publication{Kind: KindArticle, Status: StatusDraft, Access: AccessPublic, Series: SeriesArticles, Authors: []Author{user.Author}, Markdown: "## Start with the signal\n\nWrite the story in Markdown. The same source becomes the web article, email, and Nostr long-form post.", Destinations: []Destination{DestinationWeb, DestinationNostr, DestinationX}}
 	if r.URL.Query().Get("kind") == "podcast" {
 		publication.Kind = KindPodcast
 		publication.Series = SeriesPodcasts
@@ -1031,15 +1054,7 @@ func (server *Server) editPublication(w http.ResponseWriter, r *http.Request) {
 	nostrSigning, _ := server.store.NostrSigning(r.Context(), publication.ID)
 	nostrSigning = server.expireNostrSigning(r.Context(), nostrSigning)
 	nostrSigningCurrent := nostrSigningMatches(publication, server.config.BaseURL, nostrSigning) == nil
-	openSuggestions := 0
-	if review, err := server.store.DraftReview(r.Context(), publication.ID, user); err == nil {
-		for _, suggestion := range review.Suggestions {
-			if suggestion.State == "open" {
-				openSuggestions++
-			}
-		}
-	}
-	server.render(w, r, "editor.tmpl", pageData{OpenSuggestions: openSuggestions, Title: "Edit · " + publication.Title, Publication: publication, User: user, Notice: r.URL.Query().Get("notice"), Deliveries: deliveries, Stats: stats, OpenAccessCampaign: openAccessCampaign, NostrSigning: nostrSigning, NostrSigningCurrent: nostrSigningCurrent, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil})
+	server.render(w, r, "editor.tmpl", pageData{Title: "Edit · " + publication.Title, Publication: publication, User: user, Notice: r.URL.Query().Get("notice"), Deliveries: deliveries, Stats: stats, OpenAccessCampaign: openAccessCampaign, NostrSigning: nostrSigning, NostrSigningCurrent: nostrSigningCurrent, NostrConfigured: server.nostrSigner != nil && server.nostrPublisher != nil})
 }
 
 func (server *Server) refreshCampaignStats(ctx context.Context, publicationID string, deliveries []*Delivery) {
@@ -1393,7 +1408,7 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 	publication := clonePublication(existing)
 	wasPublished := existing != nil && existing.Status == StatusPublished
 	if publication == nil {
-		publication = &Publication{Authors: []Author{user.Author}, Series: SeriesDeepDives}
+		publication = &Publication{Authors: []Author{user.Author}, Series: SeriesArticles}
 	}
 	publication.Title = strings.TrimSpace(r.FormValue("title"))
 	publication.Slug = slugify(r.FormValue("slug"))
@@ -1408,7 +1423,7 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 		publication.Series = series
 	}
 	if publication.Series == "" {
-		publication.Series = SeriesDeepDives
+		publication.Series = SeriesArticles
 	}
 	publication.AccessReason = strings.TrimSpace(r.FormValue("access_reason"))
 	publication.Tags = splitTags(r.FormValue("tags"))
@@ -1554,6 +1569,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.User = user
 	}
 	if name == "editor.tmpl" && data.Publication != nil {
+		if data.Publication.ID != "" {
+			if review, err := server.store.DraftReview(r.Context(), data.Publication.ID, data.User); err == nil {
+				data.DraftReviewPage = draftReviewView(data.Publication, data.User, review)
+				data.OpenSuggestions = data.DraftReviewPage.OpenSuggestions
+			}
+		}
 		data.SuggestionOnly = !data.User.CanEditPublication(data.Publication) && reviewableDraft(data.Publication)
 		data.ReviewLocked = !data.User.CanEditPendingRevision(data.Publication)
 		data.HasPendingRevision = data.Publication.PendingRevision != nil
@@ -1561,6 +1582,14 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		if data.HasPendingRevision {
 			data.Publication = publicationForEditing(data.Publication)
 		}
+		// Validation errors render the editor directly, so signing status must not
+		// depend on which handler supplied the page data. Check the submitted copy.
+		data.NostrConfigured = server.nostrSigner != nil && server.nostrPublisher != nil
+		if data.NostrSigning == nil && data.Publication.ID != "" {
+			data.NostrSigning, _ = server.store.NostrSigning(r.Context(), data.Publication.ID)
+		}
+		data.NostrSigning = server.expireNostrSigning(r.Context(), data.NostrSigning)
+		data.NostrSigningCurrent = nostrSigningMatches(data.Publication, server.config.BaseURL, data.NostrSigning) == nil
 		if data.User.CanAssignContributors(data.Publication) {
 			people, err := server.contributorDirectory(r.Context())
 			if err != nil {
@@ -1619,7 +1648,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.SubscribeURL = "/subscribe"
 	data.SubscribeStream = SeriesLastWeekInBitcoin.NewsletterStream()
 	if data.Publication != nil {
-		data.SubscribeStream = data.Publication.Series.NewsletterStream()
+		if stream := data.Publication.Series.NewsletterStream(); stream != "" {
+			data.SubscribeStream = stream
+		}
+	}
+	if stream, ok := newsletterStream(data.SubscribeStream); ok {
+		data.SubscribeLabel = stream.Name
 	}
 	data.MembershipURL = strings.TrimRight(server.config.BaseURL, "/") + "/account"
 	data.AssetUploads = server.assets != nil
@@ -1630,6 +1664,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
 	funcs := template.FuncMap{
+		"reviewThreadContext": func(thread draftThreadView) any {
+			return struct {
+				Thread draftThreadView
+				Page   pageData
+			}{thread, data}
+		},
 		"storyDeadline": storyDeadline,
 		"storySchedule": func(at *time.Time) string {
 			if at == nil {
@@ -1722,7 +1762,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			}
 		},
 	}
-	tmpl, err := template.New("base.tmpl").Funcs(funcs).ParseFS(webFiles, "web/templates/base.tmpl", "web/templates/"+name)
+	tmpl, err := template.New("base.tmpl").Funcs(funcs).ParseFS(webFiles, "web/templates/base.tmpl", "web/templates/review_comments.tmpl", "web/templates/"+name)
 	if err != nil {
 		server.internalError(w, err)
 		return
@@ -1780,7 +1820,7 @@ func (server *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com https://x.com")
 		next.ServeHTTP(w, r)
 	})
 }

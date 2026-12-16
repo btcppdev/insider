@@ -1,0 +1,26 @@
+{{define "content"}}
+<section class="studio-panel editor-shell">
+  <header class="studio-page-heading"><div><h1>Insider on X<span aria-hidden="true">.</span></h1><p>Connect @{{.XUsername}} to publish posts and native Articles.</p></div></header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+  <section class="editor-review-panel">
+    {{if .XConnection}}
+      <h2><a href="https://x.com/{{.XConnection.Username}}" target="_blank" rel="noopener">@{{.XConnection.Username}}</a></h2>
+      {{if .XConnection.ReconnectRequired}}<p>Authorization needs renewing. Reconnect this account to continue.</p>
+      {{else if .XConnection.PublishingEnabled}}<p>X publishing is enabled.</p>
+      {{else}}<p>Connected. X publishing is paused.</p>{{end}}
+      {{if .XConfigured}}
+      <form method="post" action="/studio/x/check"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary">Check connection</button></form>
+      <form method="post" action="/studio/x/publishing"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="enabled" value="{{if .XConnection.PublishingEnabled}}false{{else}}true{{end}}">
+        {{if .XConnection.PublishingEnabled}}<button class="button button--secondary">Pause X publishing</button>{{else}}<p>Enabling publishing also resumes X deliveries waiting for a connection. Review those in Studio first.</p><button class="button" {{if .XConnection.ReconnectRequired}}disabled{{end}}>Enable X publishing</button>{{end}}
+      </form>
+      <form method="post" action="/studio/x/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary">Reconnect @{{.XUsername}}</button></form>
+      <form method="post" action="/studio/x/disconnect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary">Disconnect</button></form>
+      {{else}}<p>X connection settings are unavailable. Contact the site administrator.</p>{{end}}
+    {{else if .XConfigured}}
+      <h2>Connect @{{.XUsername}}</h2><p>Sign in to this account on X and approve Insider’s access. Connecting leaves publishing paused.</p>
+      <form method="post" action="/studio/x/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Connect X →</button></form>
+    {{else}}<h2>Connection not configured</h2><p>The X app credentials need to be installed before connecting.</p>{{end}}
+  </section>
+  <section class="editor-test-panel"><div><h2>Publish from your article.</h2><p>In Settings &amp; publishing, select X and choose Link post or Native Article. Your saved schedule controls delivery. Insider refreshes the account authorization automatically.</p><p>Native Articles require an eligible X account. Public stories include the full text; protected stories include their preview and continuation link. Images remain links.</p></div></section>
+</section>
+{{end}}

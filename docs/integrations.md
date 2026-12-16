@@ -131,9 +131,32 @@ link to the canonical article. The link is part of the exact event approved in
 Bunker; previously signed protected drafts need approval again when this copy
 changes. Public articles keep their complete body.
 
-For native X posts and Articles, set `X_USER_ACCESS_TOKEN` to an OAuth 2.0 **user** token
-with `tweet.write`, `tweet.read`, and `users.read` permissions. Rotate or refresh
-the token operationally; Insider does not run an X OAuth authorization flow.
+For native X posts and Articles, configure `INSIDER_X_CLIENT_ID`,
+`INSIDER_X_CLIENT_SECRET`, `INSIDER_X_USERNAME=btcinsider__`, and an independent
+32+ character `INSIDER_X_TOKEN_KEY`. Use X's **Web app, automated app or bot**
+OAuth 2.0 client type and register `https://beta.btcpp.dev/auth/x/callback`.
+The Developer Console's app-only Bearer Token and Consumer Key cannot authorize
+this publishing connection.
+
+An editor opens `/studio/x` and selects **Connect X**. The authorization requests
+`tweet.read`, `tweet.write`, `users.read`, and `offline.access`, uses PKCE and a
+single-use callback bound to the initiating editor, and verifies the returned
+username against the configured account. Access and refresh tokens are encrypted
+in PostgreSQL, bound to the client and X user ID. Keep the encryption key across
+deployments. Refreshes persist rotated credentials while holding a database row
+lock, so multiple workers cannot spend the same refresh token concurrently.
+
+Connecting leaves publishing paused. **Check connection** verifies account access
+without publishing; it does not prove Article entitlement. **Enable X publishing**
+allows scheduled and waiting X deliveries to run, so review outstanding deliveries
+before enabling it. An uncertain refresh response or rejected credentials requires
+reconnection. Disconnecting removes Insider's saved tokens, not existing X posts
+or the authorization in X's account settings.
+
+The legacy `X_USER_ACCESS_TOKEN` setting remains supported without automatic
+refresh. When OAuth settings are configured, their connection takes precedence
+over the static token and webhook, including when disconnected or paused.
+
 In Studio's **Settings & publishing → Distribution**, select X and choose its
 format: **Link post** or **Native Article**. Existing publications default to link
 posts. The editorial API and portable editorial Markdown expose `x_format`

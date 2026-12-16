@@ -458,7 +458,10 @@ func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceI
 		AccessReason: accessReason, Title: title, Dek: strings.TrimSpace(importField(row, "subtitle", "description")),
 		Markdown: markdown, HTML: string(RenderMarkdown(markdown)), CoverURL: strings.TrimSpace(importField(row, "coverimage", "coverurl")),
 		CoverAlt: "Cover image for " + title, Tags: parseImportTags(importField(row, "posttags", "tags")), Authors: authors,
-		PublishedAt: publishedAt, Destinations: []Destination{DestinationWeb}, EmailStreams: []string{series.NewsletterStream()},
+		PublishedAt: publishedAt, Destinations: []Destination{DestinationWeb},
+	}
+	if stream := series.NewsletterStream(); stream != "" {
+		publication.EmailStreams = []string{stream}
 	}
 	if kind == KindPodcast {
 		publication.Destinations = append(publication.Destinations, DestinationPodcast)

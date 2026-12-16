@@ -31,10 +31,11 @@
   <link rel="alternate" type="application/rss+xml" title="bitcoin++ Insider Podcast" href="/podcast/feed.xml">
   <link rel="stylesheet" href="/static/app.css?v=gift-reads-1">
   {{if .GiftPage}}<link rel="stylesheet" href="/static/gift_reads.css?v=1">{{end}}
-  <link rel="stylesheet" href="/static/editor-assets.css?v=no-eyebrows-1">
-  {{if .StudioSection}}<link rel="stylesheet" href="/static/editorial-tools.css?v=1">{{end}}
-  <script src="/static/app.js?v=podcast-workflow-1" defer></script>
-  {{if .StudioSection}}<script src="/static/draft-review.js?v=1" defer></script>{{end}}
+  <link rel="stylesheet" href="/static/editor-assets.css?v=direct-uploads-1">
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/editorial-tools.css?v=review-inline-2">{{end}}
+  <script src="/static/app.js?v=direct-uploads-1" defer></script>
+  <script src="/static/editor-uploads.js?v=direct-uploads-1" defer></script>
+  {{if .StudioSection}}<script src="/static/draft-review.js?v=review-inline-2" defer></script>{{end}}
   {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=no-eyebrows-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
   {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=fit-window-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
@@ -118,6 +119,7 @@
   {{if .User.CanEdit}}
   <a href="/studio/access" {{if eq .StudioSection "Access grants"}}class="active" aria-current="page"{{end}}>Access grants</a>
   <a href="/studio/youtube" {{if eq .StudioSection "YouTube channel"}}class="active" aria-current="page"{{end}}>YouTube channel</a>
+  <a href="/studio/x" {{if eq .StudioSection "X account"}}class="active" aria-current="page"{{end}}>X account</a>
   {{end}}
   <a href="/studio/earnings" {{if eq .StudioSection "Earnings"}}class="active" aria-current="page"{{end}}>Earnings</a>
   <a href="/podcast/feed.xml">Podcast feed <span aria-hidden="true">↗</span></a>
