@@ -234,8 +234,12 @@ Scheduled and published content must be changed through this revision workflow.
 Proposing changes leaves the existing publication and schedule intact: if its
 scheduled time arrives first, the **current approved text** can still publish.
 Unschedule it explicitly if publication must wait. Approving a scheduled
-revision returns it to `in_review`, requiring its owner or an editor to schedule
-it again. Approving a published correction updates the web content; it does not
+revision keeps its scheduled time. X Article previews are replaced automatically;
+older private X drafts remain for manual deletion because the official API has no
+draft-delete endpoint. If an edit changes the Nostr event, `nostr_approval_required`
+is true and publication waits for a new signature. The editor displays a renewed
+signature prompt. Signing the updated event resumes the existing schedule; if its
+time has passed, it becomes eligible on the next scheduler tick. Approving a published correction updates the web content; it does not
 resend email or republish existing social deliveries. Published distribution
 settings are locked.
 
@@ -384,8 +388,11 @@ merges changes to separate lines and refuses overlapping edits with `409
 review_conflict`; stale publication/suggestion versions return `412`. Preserve the
 reviewer's proposed content when resolving conflicts. Rebase is explicit and
 should follow an inspection of the current draft, since it changes the comparison
-base. Suggestions and restores apply only to draft/review posts without a pending
-live revision; scheduled/published revisions also require original-author/editor approval.
+base. Suggestions and restores apply to draft, review, and scheduled posts without
+a pending full revision; acceptance still requires original-author/editor approval.
+Applying a scheduled suggestion preserves its time, refreshes the X preview, and
+requires renewed Nostr approval if the signed event changes. Published posts use
+the full revision workflow.
 Reviewers cannot modify another person’s pending revision, including older
 revisions without a recorded owner ID.
 

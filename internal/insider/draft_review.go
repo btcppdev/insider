@@ -147,7 +147,7 @@ func (s *DraftReview) comment(id string) *DraftComment {
 	return nil
 }
 func reviewableDraft(p *Publication) bool {
-	return (p.Status == StatusDraft || p.Status == StatusReview) && p.PendingRevision == nil && p.Kind != KindDigest
+	return (p.Status == StatusDraft || p.Status == StatusReview || p.Status == StatusScheduled) && p.PendingRevision == nil && p.Kind != KindDigest
 }
 
 // Mutate a cloned review state while holding the publication lock. A rejected

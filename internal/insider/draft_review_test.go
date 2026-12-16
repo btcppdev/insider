@@ -168,8 +168,8 @@ func testDraftReview(t *testing.T, store Store) {
 	if err = store.SaveEditorial(ctx, p, owner, p.UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = command(owner, DraftReviewCommand{Action: "restore", ID: oldID, PublicationVersion: p.UpdatedAt}); !errors.Is(err, ErrDraftReviewState) {
-		t.Fatal("scheduled writing restored", err)
+	if restored, _, err := command(owner, DraftReviewCommand{Action: "restore", ID: oldID, PublicationVersion: p.UpdatedAt}); err != nil || restored.Status != StatusScheduled || !equalOptionalTime(restored.PublishAt, p.PublishAt) {
+		t.Fatal("restoring scheduled writing lost the schedule", err)
 	}
 }
 func TestDraftReviewMemory(t *testing.T)   { testDraftReview(t, NewMemoryStore()) }

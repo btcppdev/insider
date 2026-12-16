@@ -282,8 +282,8 @@ func testEditorialAPIWorkflow(t *testing.T, store Store) {
 	w = apiTestRequest(t, server, "reporter", "POST", path+"/revision/approve", "", version)
 	p = apiTestData(t, w, 200)
 	version = w.Header().Get("ETag")
-	if p.Status != StatusReview || p.Title != "New headline" {
-		t.Fatal("approved scheduled revision did not require rescheduling")
+	if p.Status != StatusScheduled || p.Title != "New headline" || !p.PublishAt.Equal(future) {
+		t.Fatal("approved scheduled revision lost its schedule")
 	}
 	w = apiTestRequest(t, server, "editor", "POST", path+"/schedule", `{}`, version)
 	apiTestData(t, w, 200)

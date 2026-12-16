@@ -38,6 +38,7 @@ func (server *Server) apiSubmitReview(w http.ResponseWriter, r *http.Request, us
 		server.apiStoredError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	server.apiPublicationJSON(w, 200, p, user)
 }
 
@@ -135,14 +136,11 @@ func (server *Server) apiReviewRevision(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		revision.Status = p.Status
-		if revision.Status == StatusScheduled {
-			revision.Status = StatusReview
-		}
 		if err := apiValidatePublication(revision); err != nil {
 			apiInvalid(w, err)
 			return
 		}
-		if revision.Status == StatusPublished {
+		if revision.Status == StatusPublished || revision.Status == StatusScheduled {
 			if err := revision.ValidatePublicationPolicy(); err != nil {
 				apiInvalid(w, err)
 				return
@@ -159,6 +157,7 @@ func (server *Server) apiReviewRevision(w http.ResponseWriter, r *http.Request, 
 		server.apiStoredError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	server.apiPublicationJSON(w, 200, p, user)
 }
 
@@ -263,6 +262,7 @@ func (server *Server) apiSchedulePublication(w http.ResponseWriter, r *http.Requ
 		server.apiStoredError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	server.apiPublicationJSON(w, 200, p, user)
 }
 
@@ -292,6 +292,7 @@ func (server *Server) apiUnschedulePublication(w http.ResponseWriter, r *http.Re
 		server.apiStoredError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	server.apiPublicationJSON(w, 200, p, user)
 }
 

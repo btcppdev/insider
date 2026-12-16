@@ -199,8 +199,8 @@ func TestEditorialLiveChangesWaitForReview(t *testing.T) {
 			if state == StatusPublished && approved.Status != StatusPublished {
 				t.Fatal("approval unpublished live post")
 			}
-			if state == StatusScheduled && approved.Status != StatusReview {
-				t.Fatal("changed scheduled post did not require rescheduling")
+			if state == StatusScheduled && (approved.Status != StatusScheduled || !equalOptionalTime(approved.PublishAt, owned.PublishAt)) {
+				t.Fatal("scheduled edit lost its publishing time")
 			}
 		})
 	}

@@ -1,10 +1,14 @@
 {{define "content"}}
 <section class="studio-panel editor-shell">
   <header class="studio-page-heading"><div><h1>{{if .Publication.ID}}Edit publication{{else}}New publication{{end}}<span aria-hidden="true">.</span></h1></div></header>
-  <header class="editor-topbar"><div class="editor-location"><a href="/studio">← Publications</a>{{if .User.CanReport}}<a href="/studio/board">Story board</a>{{end}}<span class="status-pill status-pill--{{.Publication.Status}}">{{.Publication.Status}}</span></div><div class="editor-topbar-actions"><button class="button button--secondary" type="submit" form="publication-editor" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if eq .Publication.Status "published"}}Save changes{{else}}Save draft{{end}}</button>{{if not .SuggestionOnly}}<a class="button" href="#publication-options" data-open-settings>Settings &amp; publishing <span aria-hidden="true">→</span></a>{{end}}</div></header>
+  <header class="editor-topbar"><div class="editor-location"><a href="/studio">← Publications</a>{{if .User.CanReport}}<a href="/studio/board">Story board</a>{{end}}<span class="status-pill status-pill--{{.Publication.Status}}">{{.Publication.Status}}</span></div><div class="editor-topbar-actions"><button class="button button--secondary" type="submit" form="publication-editor" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if or (eq .Publication.Status "published") (eq .Publication.Status "scheduled")}}Save changes{{else}}Save draft{{end}}</button>{{if not .SuggestionOnly}}<a class="button" href="#publication-options" data-open-settings>Settings &amp; publishing <span aria-hidden="true">→</span></a>{{end}}</div></header>
   {{if .Notice}}<div class="notice notice--editor" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
+  {{if and .Publication.NostrApprovalRequired (.User.CanSchedule .Publication)}}
+  <div class="notice notice--editor" role="alert"><b>New Nostr signature required.</b> Your changes and scheduled time are saved. Publishing will wait until you approve the updated article.
+    <form method="post" action="/studio/articles/{{.Publication.ID}}/nostr-signing"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .NostrSigningActive}}{{if .NostrSigning.AuthorizationURL}}<a class="button" href="{{.NostrSigning.AuthorizationURL}}" target="_blank" rel="noopener noreferrer">Review in Bunker ↗</a>{{else}}<span>Connecting to Bunker…</span>{{end}}{{else}}<button class="button button--secondary" type="submit">Request updated signature</button>{{end}}</form>
+  </div>{{end}}
   {{if .Publication.ID}}<div class="editor-review-tools">
-    {{if and (not .HasPendingRevision) (or (eq .Publication.Status "draft") (eq .Publication.Status "in_review"))}}
+    {{if and (not .HasPendingRevision) (or (eq .Publication.Status "draft") (eq .Publication.Status "in_review") (eq .Publication.Status "scheduled"))}}
       {{if .User.CanEditPublication .Publication}}<fieldset class="review-mode-switch" aria-label="Writing mode"><label><input type="radio" form="publication-editor" name="edit_mode" value="edit" checked data-edit-mode><span>✎ Edit</span></label><label><input type="radio" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode><span>Suggest edits</span></label></fieldset>
       {{else}}<input type="hidden" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode><span class="suggesting-indicator">✎ Suggesting edits</span>{{end}}
     {{end}}
@@ -136,8 +140,14 @@
       {{if .User.CanAssignContributors .Publication}}<section class="settings-group"><h3>Schedule &amp; contributors</h3>{{if and (.User.CanSchedule .Publication) (not .HasPendingRevision)}}<label>Publish schedule<input form="publication-editor" type="datetime-local" name="publish_at" value="{{datetimeLocal .Publication.PublishAt}}" data-schedule-time><small data-schedule-resolution>Shown in {{.EditorialTimezone}}; saved as an exact UTC instant.</small></label>{{end}}
 	      {{if .User.CanAssignContributors .Publication}}<details class="contributor-settings" open><summary>Contributors</summary><p class="access-policy">Assigned contributors can view, edit and review this post. They cannot schedule or publish it.</p>{{if .ContributorError}}<p role="status">{{.ContributorError}}</p>{{else}}<input form="publication-editor" type="hidden" name="contributors_present" value="1"><label>Find a contributor<input form="publication-editor" type="search" data-contributor-filter placeholder="Filter by name" autocomplete="off"></label><div class="contributor-options">{{range .ContributorOptions}}<label class="checkbox-option" data-contributor-option><input form="publication-editor" type="checkbox" name="contributors" value="{{.PersonID}}" {{if assignedContributor $.Publication .PersonID}}checked{{end}}> {{.Name}}</label>{{else}}<p>No contributors yet. Assign the Insider contributor role in bitcoin++ to add people here.</p>{{end}}</div><p data-contributor-empty hidden>No matching contributors.</p>{{end}}</details>{{end}}
     </section>{{end}}
-    </div><div class="editor-actions settings-actions"><button form="publication-editor" type="submit" class="button button--secondary" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if eq .Publication.Status "published"}}Save changes{{else}}Save draft{{end}}</button><button form="publication-editor" type="submit" class="button button--secondary" name="action" value="review">Send to review</button>{{if and (.User.CanSchedule .Publication) (not .HasPendingRevision)}}<button form="publication-editor" type="submit" class="button button--secondary" name="action" value="schedule">Schedule</button>{{end}}</div></fieldset></section>
+    </div><div class="editor-actions settings-actions"><button form="publication-editor" type="submit" class="button button--secondary" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if or (eq .Publication.Status "published") (eq .Publication.Status "scheduled")}}Save changes{{else}}Save draft{{end}}</button><button form="publication-editor" type="submit" class="button button--secondary" name="action" value="review">Send to review</button>{{if and (.User.CanSchedule .Publication) (not .HasPendingRevision)}}<button form="publication-editor" type="submit" class="button button--secondary" name="action" value="schedule">{{if eq .Publication.Status "scheduled"}}Save schedule{{else}}Schedule{{end}}</button>{{if eq .Publication.Status "scheduled"}}<button form="publication-editor" type="submit" class="button button--secondary" name="action" value="unschedule">Return to draft</button>{{end}}{{end}}</div></fieldset></section>
 
+      {{with .XArticlePreview}}
+      <section class="email-test-panel" data-x-draft-panel data-status-url="/studio/articles/{{$.Publication.ID}}/x-draft">
+        <div><h2>X Article preview</h2><p data-x-draft-message>{{.Message}}</p><p data-x-draft-cleanup {{if not .HasObsolete}}hidden{{end}}>Older private drafts remain on X for manual deletion. Only the current draft is scheduled.</p></div>
+        <a class="button button--secondary" href="https://x.com/i/articles" target="_blank" rel="noopener noreferrer" data-x-draft-link {{if not .Current}}hidden{{end}}>Open X drafts ↗</a>
+      </section>
+      {{end}}
 	  {{if and .Publication.ID .User.Email}}
 	  <section class="email-test-panel">
 	    <div><h2>Send yourself a test.</h2><p>Renders the current saved draft through the shared bitcoin++ mailer. It sends only to your verified bitcoin++ address, has no open tracker, and never touches the subscriber audience.</p></div>
@@ -145,7 +155,7 @@
 	  </section>
 	  {{end}}
 	  {{if and .Publication.ID (.User.CanSchedule .Publication) (not .HasPendingRevision) (hasDestination .Publication "nostr")}}
-	  <section class="nostr-signing-panel" data-nostr-signing-panel data-status-url="/studio/articles/{{.Publication.ID}}/nostr-signing" data-state="{{if .NostrSigning}}{{.NostrSigning.State}}{{else}}not_started{{end}}" data-current="{{.NostrSigningCurrent}}" data-authorization-url="{{if .NostrSigning}}{{.NostrSigning.AuthorizationURL}}{{end}}">
+	  <section id="nostr-signing" class="nostr-signing-panel" data-nostr-signing-panel data-status-url="/studio/articles/{{.Publication.ID}}/nostr-signing" data-state="{{if .NostrSigning}}{{.NostrSigning.State}}{{else}}not_started{{end}}" data-current="{{.NostrSigningCurrent}}" data-authorization-url="{{if .NostrSigning}}{{.NostrSigning.AuthorizationURL}}{{end}}">
 	    <div class="nostr-signing-panel__intro">
 	      <h2>Approve the exact relay event.</h2>
 	      <p>Insider never receives the organization key. Scheduling binds one Bunker approval to this exact story, access representation, canonical URL, and publication time.</p>
@@ -166,7 +176,9 @@
 	      {{else if not .NostrSigning}}
 	        <b class="nostr-signing-state">Not approved</b>
 	        <p>Save the final draft and publication time first, then request an item-specific signature.</p>
-	      {{else if eq .NostrSigning.State "requesting"}}
+	      {{else if and (not .NostrSigningActive) (or (eq .NostrSigning.State "requesting") (eq .NostrSigning.State "awaiting_approval"))}}
+            <b class="nostr-signing-state nostr-signing-state--failed">Signing request is outdated</b><p>The saved article changed. Request a new signature for the latest version.</p>
+          {{else if eq .NostrSigning.State "requesting"}}
 	        <b class="nostr-signing-state nostr-signing-state--working">Connecting to Bunker…</b>
 	        <p>This page will update when the authorization challenge is ready.</p>
 	      {{else if eq .NostrSigning.State "awaiting_approval"}}
@@ -179,13 +191,13 @@
 	        <code>{{.NostrSigning.EventID}}</code>
 	      {{else if eq .NostrSigning.State "signed"}}
 	        <b class="nostr-signing-state nostr-signing-state--failed">Signature is stale</b>
-	        <p>The article or schedule changed after approval. Review and sign the updated event before scheduling.</p>
+	        <p>The article or schedule changed after approval. Request a new signature for the saved article. Your scheduled time is kept; publishing waits for approval.</p>
 	      {{else}}
 	        <b class="nostr-signing-state nostr-signing-state--failed">Signing failed</b>
 	        <p>{{if .NostrSigning.LastError}}{{.NostrSigning.LastError}}{{else}}The exact event was not signed. It is safe to retry.{{end}}</p>
 	      {{end}}
 	      {{if and .NostrConfigured (ne .Publication.Status "published")}}
-	        <form method="post" action="/studio/articles/{{.Publication.ID}}/nostr-signing"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary" type="submit" {{if and .NostrSigning (or (eq .NostrSigning.State "requesting") (eq .NostrSigning.State "awaiting_approval"))}}disabled{{end}}>{{if .NostrSigning}}Request updated signature{{else}}Request signature{{end}}</button></form>
+	        <form method="post" action="/studio/articles/{{.Publication.ID}}/nostr-signing"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary" type="submit" {{if .NostrSigningActive}}disabled{{end}}>{{if .NostrSigning}}Request updated signature{{else}}Request signature{{end}}</button></form>
 	      {{end}}
 	    </div>
 	  </section>

@@ -108,6 +108,7 @@ type Publication struct {
 	PublicAt                     *time.Time
 	Destinations                 []Destination
 	XFormat                      string // "post" (or legacy empty) or "article".
+	NostrApprovalRequired        bool   `json:"-"`
 	EmailStreams                 []string
 	EmailSubject                 string
 	EmailPreview                 string

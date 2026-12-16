@@ -192,9 +192,34 @@ document.querySelectorAll("[data-schedule-time]").forEach((input) => {
   if (input.value) resolveTime();
 });
 
+document.querySelectorAll("[data-x-draft-panel]").forEach((panel) => {
+  let polls = 0;
+  const timer = window.setInterval(async () => {
+    if (++polls > 180) { window.clearInterval(timer); return; }
+    try {
+      const response = await fetch(panel.dataset.statusUrl, {credentials: "same-origin", headers: {Accept: "application/json"}});
+      if (!response.ok) return;
+      const {data: status} = await response.json();
+      if (!status || typeof status.message !== "string") return;
+      panel.querySelector("[data-x-draft-message]").textContent = status.message;
+      panel.querySelector("[data-x-draft-link]").hidden = !status.current;
+      panel.querySelector("[data-x-draft-cleanup]").hidden = !status.has_obsolete;
+      if (status.state === "inactive") window.clearInterval(timer);
+    } catch (_) {
+      // Status updates never reload the editor or discard unsaved writing.
+    }
+  }, 5000);
+});
+
 document.querySelectorAll("[data-nostr-signing-panel]").forEach((panel) => {
   const activeStates = new Set(["requesting", "awaiting_approval"]);
   if (!activeStates.has(panel.dataset.state)) return;
+  let writingChanged = false;
+  const markChanged = (event) => {
+    if (event.target.form?.id === "publication-editor") writingChanged = true;
+  };
+  document.addEventListener("input", markChanged);
+  document.addEventListener("change", markChanged);
   let polls = 0;
   const timer = window.setInterval(async () => {
     polls += 1;
@@ -213,7 +238,9 @@ document.querySelectorAll("[data-nostr-signing-panel]").forEach((panel) => {
       const authorizationURL = status.authorization_url || "";
       if (status.state !== panel.dataset.state || current !== panel.dataset.current || authorizationURL !== panel.dataset.authorizationUrl) {
         window.clearInterval(timer);
-        window.location.reload();
+        // A signature can arrive while someone is writing the next edit.
+        // Saving will render fresh status without discarding that work.
+        if (!writingChanged) window.location.reload();
       }
     } catch (_) {
       // A transient poll failure does not cancel the server-side signing request.

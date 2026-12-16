@@ -27,6 +27,7 @@ type apiMedia struct {
 }
 
 type apiPublicationView struct {
+	NostrApprovalRequired        bool              `json:"nostr_approval_required"`
 	ID                           string            `json:"id"`
 	Version                      string            `json:"version"`
 	Title                        string            `json:"title"`
@@ -71,7 +72,7 @@ type apiRevisionView struct {
 }
 
 func (server *Server) apiView(publication *Publication, user *User, detail bool) *apiPublicationView {
-	view := &apiPublicationView{
+	view := &apiPublicationView{NostrApprovalRequired: publication.NostrApprovalRequired,
 		ID: publication.ID, Version: publication.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		Title: publication.Title, Subtitle: publication.Dek, Slug: publication.Slug,
 		Kind: publication.Kind, Status: publication.Status, Series: publication.Series,

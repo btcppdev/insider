@@ -79,10 +79,12 @@ type Server struct {
 	nostrSigner       NostrSigner
 	nostrPublisher    NostrEventPublisher
 	transactionalWake chan struct{}
+	xStagingWake      chan struct{}
 	nostrSigning      nostrSigningCoordinator
 }
 
 type pageData struct {
+	XArticlePreview     *xArticlePreview
 	XConnection         *XConnection
 	XConfigured         bool
 	XUsername           string
@@ -150,6 +152,7 @@ type pageData struct {
 	MarkdownDigest      string
 	MarkdownURL         string
 	NostrSigning        *NostrSigning
+	NostrSigningActive  bool
 	NostrSigningCurrent bool
 	NostrConfigured     bool
 	PreferencePage      *subscriberPreferencePage
@@ -193,7 +196,7 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 		timezone, location = "UTC", time.UTC
 	}
 	config.EditorialTimezone = timezone
-	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1)}
+	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1), xStagingWake: make(chan struct{}, 1)}
 	server.sessions.UserAllowed = server.sessionUserAllowed
 	server.socialCards = newSocialCardCache()
 	if persistence, ok := store.(sessionPersistence); ok {
@@ -331,6 +334,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /studio/articles/{id}/publish", server.withPublicationAccess(server.publishPublication))
 	mux.HandleFunc("POST /studio/articles/{id}/nostr-signing", server.withPublicationAccess(server.beginNostrSigning))
 	mux.HandleFunc("GET /studio/articles/{id}/nostr-signing", server.withPublicationAccess(server.nostrSigningStatus))
+	mux.HandleFunc("GET /studio/articles/{id}/x-draft", server.withPublicationAccess(server.xArticleDraftStatus))
 	mux.HandleFunc("POST /studio/articles/{id}/open-access", server.withPublicationAccess(server.configureOpenAccessCampaign))
 	mux.HandleFunc("POST /studio/articles/{id}/deliveries/{destination}/cancel", server.withPublicationAccess(server.cancelDelivery))
 	mux.HandleFunc("GET /studio/articles/{id}/email", server.withPublicationAccess(server.previewEmail))
@@ -353,6 +357,7 @@ func (server *Server) Routes() http.Handler {
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
+	go server.runXArticleStaging(ctx)
 	if !server.config.DemoMode {
 		go server.runServiceClosure(ctx)
 	}
@@ -1109,7 +1114,7 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if r.FormValue("edit_mode") == "suggest" || (!user.CanEditPublication(existing) && reviewableDraft(existing)) {
+	if r.FormValue("edit_mode") == "suggest" || (!user.CanEditPublication(existing) && reviewableDraft(existing) && existing.Status != StatusScheduled) {
 		if r.FormValue("action") == "schedule" {
 			http.Error(w, "Switch to Editing before scheduling.", 409)
 			return
@@ -1160,7 +1165,7 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Only the owning reporter or an editor can schedule publication.", http.StatusForbidden)
 		return
 	}
-	if publication.Status == StatusScheduled && publication.DeliversTo(DestinationNostr) {
+	if publication.Status == StatusScheduled && existing.Status != StatusScheduled && publication.DeliversTo(DestinationNostr) {
 		signing, signingErr := server.store.NostrSigning(r.Context(), publication.ID)
 		if signingErr != nil || nostrSigningMatches(publication, server.config.BaseURL, signing) != nil {
 			server.render(w, r, "editor.tmpl", pageData{
@@ -1197,6 +1202,7 @@ func (server *Server) updatePublication(w http.ResponseWriter, r *http.Request) 
 		server.editorialSaveError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape(message), http.StatusSeeOther)
 }
 
@@ -1454,40 +1460,48 @@ func (server *Server) publicationFieldsFromForm(r *http.Request, existing *Publi
 		publication.Status = StatusReview
 	case "schedule":
 		publication.Status = StatusScheduled
+	case "unschedule":
+		if publication.Status != StatusScheduled {
+			return publication, errors.New("only scheduled stories can be returned to draft")
+		}
+		publication.Status = StatusDraft
 	default:
-		if publication.Status != StatusPublished {
+		if publication.Status != StatusPublished && publication.Status != StatusScheduled {
 			publication.Status = StatusDraft
 		}
 	}
-	if !wasPublished && user.CanSchedule(publication) {
+	if !wasPublished && user.CanSchedule(publication) && r.Form.Has("publish_at") {
+		previous := publication.PublishAt
 		publication.PublishAt = nil
 		if value := strings.TrimSpace(r.FormValue("publish_at")); value != "" {
-			parsed, err := server.parseEditorialTime(value)
+			parsed, err := server.calendarFormTime(value, previous)
 			if err != nil {
 				return publication, errors.New("publication time is invalid")
 			}
-			publication.PublishAt = &parsed
+			publication.PublishAt = parsed
 		}
 	}
-	if user.CanSchedule(publication) {
+	if user.CanSchedule(publication) && r.Form.Has("public_at") {
+		previous := publication.PublicAt
 		publication.PublicAt = nil
 		if value := strings.TrimSpace(r.FormValue("public_at")); value != "" {
-			parsed, err := server.parseEditorialTime(value)
+			parsed, err := server.calendarFormTime(value, previous)
 			if err != nil {
 				return publication, errors.New("public release time is invalid")
 			}
-			publication.PublicAt = &parsed
+			publication.PublicAt = parsed
 		}
 	}
 	publication.PermanentPaywallAcknowledged = r.FormValue("permanent_paywall_acknowledged") != ""
-	if !wasPublished && user.CanSchedule(publication) {
+	if !wasPublished && user.CanSchedule(publication) && r.Form.Has("email_send_at") {
+		previous := publication.EmailSendAt
 		publication.EmailSendAt = nil
 		if value := strings.TrimSpace(r.FormValue("email_send_at")); value != "" {
-			parsed, err := server.parseEditorialTime(value)
+			parsed, err := server.calendarFormTime(value, previous)
 			if err != nil {
 				return publication, errors.New("email delivery time is invalid")
 			}
-			publication.EmailSendAt = &parsed
+			publication.EmailSendAt = parsed
 		}
 	}
 	if publication.Kind == KindPodcast || publication.Kind == KindVideo {
@@ -1579,6 +1593,9 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.ReviewLocked = !data.User.CanEditPendingRevision(data.Publication)
 		data.HasPendingRevision = data.Publication.PendingRevision != nil
 		data.CanonicalStatus = data.Publication.Status
+		if canStageXArticle(data.Publication) {
+			data.XArticlePreview = server.xArticlePreview(r.Context(), data.Publication)
+		}
 		if data.HasPendingRevision {
 			data.Publication = publicationForEditing(data.Publication)
 		}
@@ -1590,6 +1607,10 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		}
 		data.NostrSigning = server.expireNostrSigning(r.Context(), data.NostrSigning)
 		data.NostrSigningCurrent = nostrSigningMatches(data.Publication, server.config.BaseURL, data.NostrSigning) == nil
+		if data.NostrSigning != nil && (data.NostrSigning.State == NostrSigningRequesting || data.NostrSigning.State == NostrSigningAwaitingApproval) {
+			expected := publicationNostrEvent(data.Publication, server.config.BaseURL, time.Unix(data.NostrSigning.UnsignedEvent.CreatedAt, 0))
+			data.NostrSigningActive = data.NostrSigning.SourceDigest == nostrSourceDigest(expected)
+		}
 		if data.User.CanAssignContributors(data.Publication) {
 			people, err := server.contributorDirectory(r.Context())
 			if err != nil {

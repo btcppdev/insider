@@ -214,13 +214,41 @@ func publicationNostrEvent(publication *Publication, baseURL string, createdAt t
 }
 
 func nostrSigningMatches(publication *Publication, baseURL string, signing *NostrSigning) error {
+	var createdAt int64
+	if signing != nil {
+		createdAt = signing.UnsignedEvent.CreatedAt
+	}
+	return nostrSigningMatchesEvent(publicationNostrEvent(publication, baseURL, time.Unix(createdAt, 0)), signing)
+}
+
+// Storage can validate edits against the canonical URL frozen in the signed
+// event. The server additionally checks its configured BaseURL before delivery.
+func scheduledNostrApprovalRequired(publication *Publication, signing *NostrSigning) bool {
+	if publication.Status != StatusScheduled || !publication.DeliversTo(DestinationNostr) {
+		return false
+	}
+	if signing == nil {
+		return true
+	}
+	canonical := ""
+	for _, tag := range signing.UnsignedEvent.Tags {
+		if len(tag) > 1 && tag[0] == "r" {
+			canonical = tag[1]
+			break
+		}
+	}
+	expected := longFormNostrEvent(publication, canonical)
+	expected.CreatedAt = signing.UnsignedEvent.CreatedAt
+	return nostrSigningMatchesEvent(expected, signing) != nil
+}
+
+func nostrSigningMatchesEvent(expected NostrEvent, signing *NostrSigning) error {
 	if signing == nil || signing.State != NostrSigningSigned || signing.SignedEvent == nil {
 		return errors.New("approve the exact Nostr event before scheduling this publication")
 	}
 	if signing.UnsignedEvent.CreatedAt <= 0 {
 		return errors.New("the frozen Nostr event is missing its signing timestamp; approve it again")
 	}
-	expected := publicationNostrEvent(publication, baseURL, time.Unix(signing.UnsignedEvent.CreatedAt, 0))
 	if signing.SourceDigest != nostrSourceDigest(expected) {
 		return errors.New("the Nostr signature is stale; save these changes and approve the updated event")
 	}

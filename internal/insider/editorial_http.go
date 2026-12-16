@@ -175,11 +175,8 @@ func (server *Server) reviewRevision(w http.ResponseWriter, r *http.Request) {
 	case "approve":
 		revision := publicationForEditing(publication)
 		revision.Status = publication.Status
-		if revision.Status == StatusScheduled {
-			revision.Status = StatusReview
-		}
 		publication = revision
-		if publication.Status == StatusPublished {
+		if publication.Status == StatusPublished || publication.Status == StatusScheduled {
 			if err := publication.ValidatePublicationPolicy(); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
@@ -208,5 +205,6 @@ func (server *Server) reviewRevision(w http.ResponseWriter, r *http.Request) {
 		server.editorialSaveError(w, err)
 		return
 	}
+	server.wakeXArticleStaging()
 	http.Redirect(w, r, "/studio/articles/"+publication.ID+"/edit?notice="+url.QueryEscape(message), http.StatusSeeOther)
 }

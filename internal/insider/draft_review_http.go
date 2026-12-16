@@ -155,6 +155,11 @@ func (server *Server) applyDraftReviewForm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	message := map[string]string{"suggest": "Suggestion submitted for review.", "update_suggestion": "Suggestion updated.", "rebase_suggestion": "Suggestion now compares against the current draft.", "accept": "Suggestion applied. A new version was saved.", "reject": "Suggestion declined.", "withdraw": "Suggestion withdrawn.", "restore": "Earlier writing restored as a new version.", "comment": "Comment added.", "resolve": "Thread resolved.", "reopen": "Thread reopened."}[cmd.Action]
+	server.wakeXArticleStaging()
+	if p.NostrApprovalRequired && (cmd.Action == "accept" || cmd.Action == "restore") {
+		http.Redirect(w, r, "/studio/articles/"+p.ID+"/edit?notice="+url.QueryEscape(message), http.StatusSeeOther)
+		return
+	}
 	query := url.Values{"notice": {message}}
 	if r.FormValue("comment_context") == "draft" {
 		query.Set("comments", "1")

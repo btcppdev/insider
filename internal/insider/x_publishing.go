@@ -160,6 +160,8 @@ func (s *MemoryStore) reserveXPost(_ context.Context, d *Delivery, next XPost) (
 			return XPost{}, ErrDeliveryUncertain
 		}
 		next = old
+	} else if staged := s.xArticleStages[d.PublicationID]; next.Format == "article" && staged != nil && staged.State == "ready" && staged.SourceDigest == xArticleDigest(next.Payload) {
+		next.ArticleID = staged.ArticleID
 	}
 	next.Key, next.Attempt, next.State = d.IdempotencyKey, randomUUID(), xAttemptState(next)
 	s.xPosts[next.Key] = next
@@ -205,9 +207,17 @@ func (s *PostgresStore) reserveXPost(ctx context.Context, d *Delivery, next XPos
 		next = old
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return XPost{}, err
+	} else if next.Format == "article" {
+		stage, stageErr := scanXArticleStage(tx.QueryRow(ctx, xArticleStageSelect+` WHERE publication_id=$1::uuid`, d.PublicationID))
+		if stageErr != nil && !errors.Is(stageErr, ErrNotFound) {
+			return XPost{}, stageErr
+		}
+		if stage != nil && stage.State == "ready" && stage.SourceDigest == xArticleDigest(next.Payload) {
+			next.ArticleID = stage.ArticleID
+		}
 	}
 	next.Key, next.Attempt, next.State = d.IdempotencyKey, randomUUID(), xAttemptState(next)
-	_, err = tx.Exec(ctx, `INSERT INTO insider_x_posts(job_key,text,attempt,state,format,payload) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(job_key) DO UPDATE SET attempt=excluded.attempt,state=excluded.state`, next.Key, next.Text, next.Attempt, next.State, next.Format, nonemptyJSONObject(next.Payload))
+	_, err = tx.Exec(ctx, `INSERT INTO insider_x_posts(job_key,text,attempt,state,format,payload,article_id) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) ON CONFLICT(job_key) DO UPDATE SET attempt=excluded.attempt,state=excluded.state`, next.Key, next.Text, next.Attempt, next.State, next.Format, nonemptyJSONObject(next.Payload), next.ArticleID)
 	if err != nil {
 		return XPost{}, err
 	}

@@ -120,6 +120,7 @@ type MemoryStore struct {
 	xConnection               *XConnection
 	youtubeConnection         *YouTubeConnection
 	youtubeUploads            map[string]YouTubeUpload
+	xArticleStages            map[string]*XArticleStage
 	xPosts                    map[string]XPost
 	campaignReportAfter       map[string]time.Time
 	mailerResults             map[string]directMailerResult
@@ -239,6 +240,9 @@ func (s *MemoryStore) BeginNostrSigning(_ context.Context, signing *NostrSigning
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nostrSignings[signing.PublicationID] = cloneNostrSigning(signing)
+	if p := s.publications[signing.PublicationID]; p != nil {
+		p.NostrApprovalRequired = scheduledNostrApprovalRequired(p, signing)
+	}
 	return nil
 }
 
@@ -253,6 +257,9 @@ func (s *MemoryStore) UpdateNostrSigning(_ context.Context, signing *NostrSignin
 		return ErrNotFound
 	}
 	s.nostrSignings[signing.PublicationID] = cloneNostrSigning(signing)
+	if p := s.publications[signing.PublicationID]; p != nil {
+		p.NostrApprovalRequired = scheduledNostrApprovalRequired(p, signing)
+	}
 	return nil
 }
 
@@ -267,6 +274,7 @@ func (s *MemoryStore) Save(_ context.Context, publication *Publication) error {
 }
 
 func (s *MemoryStore) saveLocked(publication *Publication) {
+	publication.NostrApprovalRequired = scheduledNostrApprovalRequired(publication, s.nostrSignings[publication.ID])
 	redactPublicationAttribution(publication, s.accountDeletions)
 	if publication.ID == "" {
 		publication.ID = randomID()
@@ -410,7 +418,7 @@ func (s *MemoryStore) PublishDue(_ context.Context, now time.Time, limit int) ([
 	}
 	var due []*Publication
 	for _, publication := range s.publications {
-		isDue := publication.Status == StatusScheduled && publication.PublishAt != nil && !publication.PublishAt.After(now)
+		isDue := publication.Status == StatusScheduled && !publication.NostrApprovalRequired && publication.PublishAt != nil && !publication.PublishAt.After(now)
 		needsRepair := publication.Status == StatusPublished && memoryOutboxIncomplete(publication, s.deliveries[publication.ID], now)
 		if len(due) >= limit || (!isDue && !needsRepair) {
 			continue

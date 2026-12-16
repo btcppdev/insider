@@ -110,11 +110,20 @@ func (store *PostgresStore) BeginNostrSigning(ctx context.Context, signing *Nost
 	if signing == nil {
 		return errors.New("Nostr signing request is required")
 	}
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	publication, err := scanPublication(tx.QueryRow(ctx, publicationSelect+` WHERE id=$1::uuid FOR UPDATE`, signing.PublicationID))
+	if err != nil {
+		return err
+	}
 	unsigned, err := json.Marshal(signing.UnsignedEvent)
 	if err != nil {
 		return err
 	}
-	_, err = store.pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO insider_nostr_signings(
 		  publication_id,request_id,state,source_digest,unsigned_event,authorization_url,
 		  requested_by,last_error,requested_at,updated_at
@@ -127,12 +136,27 @@ func (store *PostgresStore) BeginNostrSigning(ctx context.Context, signing *Nost
 	`, signing.PublicationID, signing.RequestID, signing.State, signing.SourceDigest, unsigned,
 		signing.AuthorizationURL, signing.RequestedBy, boundedError(signing.LastError),
 		signing.RequestedAt, signing.UpdatedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE insider_publications SET nostr_approval_required=$2 WHERE id=$1::uuid`, publication.ID, scheduledNostrApprovalRequired(publication, signing)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (store *PostgresStore) UpdateNostrSigning(ctx context.Context, signing *NostrSigning) error {
 	if signing == nil {
 		return ErrNotFound
+	}
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	publication, err := scanPublication(tx.QueryRow(ctx, publicationSelect+` WHERE id=$1::uuid FOR UPDATE`, signing.PublicationID))
+	if err != nil {
+		return err
 	}
 	unsigned, err := json.Marshal(signing.UnsignedEvent)
 	if err != nil {
@@ -146,7 +170,7 @@ func (store *PostgresStore) UpdateNostrSigning(ctx context.Context, signing *Nos
 		}
 		signed = encoded
 	}
-	result, err := store.pool.Exec(ctx, `
+	result, err := tx.Exec(ctx, `
 		UPDATE insider_nostr_signings SET state=$3,source_digest=$4,unsigned_event=$5::jsonb,
 		  signed_event=$6::jsonb,authorization_url=$7,event_id=$8,signer_pubkey=$9,
 		  last_error=$10,signed_at=$11,updated_at=$12
@@ -160,7 +184,10 @@ func (store *PostgresStore) UpdateNostrSigning(ctx context.Context, signing *Nos
 	if result.RowsAffected() != 1 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err = tx.Exec(ctx, `UPDATE insider_publications SET nostr_approval_required=$2 WHERE id=$1::uuid`, publication.ID, scheduledNostrApprovalRequired(publication, signing)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (store *PostgresStore) get(ctx context.Context, query string, argument any) (*Publication, error) {
@@ -175,7 +202,21 @@ func (store *PostgresStore) Save(ctx context.Context, publication *Publication) 
 	if err := publication.Validate(); err != nil {
 		return err
 	}
-	return savePublication(ctx, store.pool, publication)
+	tx, err := store.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if publication.ID != "" {
+		var id string
+		if err = tx.QueryRow(ctx, `SELECT id::text FROM insider_publications WHERE id=$1::uuid FOR UPDATE`, publication.ID).Scan(&id); err != nil {
+			return err
+		}
+	}
+	if err = savePublication(ctx, tx, publication); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 type publicationQuerier interface {
@@ -183,6 +224,18 @@ type publicationQuerier interface {
 }
 
 func savePublication(ctx context.Context, target publicationQuerier, publication *Publication) error {
+	publication.NostrApprovalRequired = false
+	if publication.Status == StatusScheduled && publication.DeliversTo(DestinationNostr) {
+		var signing *NostrSigning
+		if publication.ID != "" {
+			var err error
+			signing, err = scanNostrSigning(target.QueryRow(ctx, nostrSigningSelect+` WHERE publication_id=$1::uuid`, publication.ID))
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+		publication.NostrApprovalRequired = scheduledNostrApprovalRequired(publication, signing)
+	}
 	podcastMetadata, _ := json.Marshal(publication.Podcast)
 	digestLinks, _ := json.Marshal(publication.DigestLinks)
 	if publication.DigestLinks == nil {
@@ -217,8 +270,8 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 				cover_url,cover_alt,tags,authors,media,podcast_guid,publish_at,published_at,public_at,
 				destinations,email_streams,email_subject,email_preview,email_send_at,
 				permanent_paywall_acknowledged,public_access_credit,public_access_credits,
-				public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format,podcast_metadata
-			) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33,$34::jsonb)
+				public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format,podcast_metadata,nostr_approval_required
+			) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33,$34::jsonb,$35)
 			RETURNING id::text,created_at,updated_at
 		`, publication.Slug, publication.Kind, publication.Status, publication.Access, publication.Series,
 			publication.AccessReason, publication.Title, publication.Dek, publication.Markdown, publication.HTML,
@@ -226,7 +279,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 			publication.PublishedAt, publication.PublicAt, destinations, emailStreams,
 			publication.EmailSubject, publication.EmailPreview, publication.EmailSendAt,
 			publication.PermanentPaywallAcknowledged, nullableJSON(publicAccessCredit), publicAccessCredits,
-			publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat, podcastMetadata,
+			publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat, podcastMetadata, publication.NostrApprovalRequired,
 		).Scan(&publication.ID, &publication.CreatedAt, &publication.UpdatedAt)
 	}
 	return target.QueryRow(ctx, `
@@ -236,7 +289,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 			podcast_guid=$17,publish_at=$18,published_at=$19,public_at=$20,destinations=$21,email_streams=$22,
 			email_subject=$23,email_preview=$24,email_send_at=$25,
 			permanent_paywall_acknowledged=$26,public_access_credit=$27,public_access_credits=$28,
-			public_access_contributor_count=$29,contributors=$30,pending_revision=$31,revision_author=$32,digest_links=$33::jsonb,x_format=$34,podcast_metadata=$35::jsonb,updated_at=now()
+			public_access_contributor_count=$29,contributors=$30,pending_revision=$31,revision_author=$32,digest_links=$33::jsonb,x_format=$34,podcast_metadata=$35::jsonb,nostr_approval_required=$36,updated_at=now()
 		WHERE id=$1::uuid RETURNING updated_at
 	`, publication.ID, publication.Slug, publication.Kind, publication.Status, publication.Access,
 		publication.Series, publication.AccessReason, publication.Title, publication.Dek, publication.Markdown,
@@ -244,7 +297,7 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 		publication.PodcastGUID, publication.PublishAt, publication.PublishedAt, publication.PublicAt, destinations, emailStreams,
 		publication.EmailSubject, publication.EmailPreview, publication.EmailSendAt,
 		publication.PermanentPaywallAcknowledged, nullableJSON(publicAccessCredit), publicAccessCredits,
-		publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat, podcastMetadata,
+		publication.PublicAccessContributorCount, contributors, nullableJSON(pendingRevision), publication.RevisionAuthor, nonemptyJSONObject(digestLinks), publication.XFormat, podcastMetadata, publication.NostrApprovalRequired,
 	).Scan(&publication.UpdatedAt)
 }
 
@@ -408,7 +461,7 @@ func (store *PostgresStore) PublishDue(ctx context.Context, now time.Time, limit
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, publicationSelect+`
-		WHERE (status='scheduled' AND publish_at <= $1)
+		WHERE (status='scheduled' AND NOT nostr_approval_required AND publish_at <= $1)
 		   OR (status='published' AND (
 			(kind <> 'digest' AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='web'))
 			OR ('email'=ANY(destinations) AND NOT EXISTS (SELECT 1 FROM insider_deliveries d WHERE d.publication_id=insider_publications.id AND d.destination='email'))
@@ -668,7 +721,7 @@ func (store *PostgresStore) UpdateCampaignStats(ctx context.Context, publication
 	return err
 }
 
-const publicationSelect = `SELECT id::text,slug,kind,status,access,series,access_reason,title,dek,markdown,html,cover_url,cover_alt,tags,authors,media,podcast_guid,created_at,updated_at,publish_at,published_at,public_at,destinations,email_streams,email_subject,email_preview,email_send_at,permanent_paywall_acknowledged,public_access_credit,public_access_credits,public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format,podcast_metadata FROM insider_publications`
+const publicationSelect = `SELECT id::text,slug,kind,status,access,series,access_reason,title,dek,markdown,html,cover_url,cover_alt,tags,authors,media,podcast_guid,created_at,updated_at,publish_at,published_at,public_at,destinations,email_streams,email_subject,email_preview,email_send_at,permanent_paywall_acknowledged,public_access_credit,public_access_credits,public_access_contributor_count,contributors,pending_revision,revision_author,digest_links,x_format,podcast_metadata,nostr_approval_required FROM insider_publications`
 
 const deliverySelect = `SELECT id::text,publication_id::text,destination,status,external_id,attempts,last_error,idempotency_key,available_at,lease_until,leased_by,max_attempts,completed_at,payload,created_at,updated_at FROM insider_deliveries`
 const nostrSigningSelect = `SELECT publication_id::text,request_id::text,state,source_digest,unsigned_event,signed_event,authorization_url,event_id,signer_pubkey,requested_by,last_error,requested_at,signed_at,updated_at FROM insider_nostr_signings`
@@ -679,7 +732,7 @@ func scanPublication(row rowScanner) (*Publication, error) {
 	publication := new(Publication)
 	var authors, media, publicAccessCredit, publicAccessCredits, contributors, pendingRevision, digestLinks, podcastMetadata []byte
 	var destinations []string
-	err := row.Scan(&publication.ID, &publication.Slug, &publication.Kind, &publication.Status, &publication.Access, &publication.Series, &publication.AccessReason, &publication.Title, &publication.Dek, &publication.Markdown, &publication.HTML, &publication.CoverURL, &publication.CoverAlt, &publication.Tags, &authors, &media, &publication.PodcastGUID, &publication.CreatedAt, &publication.UpdatedAt, &publication.PublishAt, &publication.PublishedAt, &publication.PublicAt, &destinations, &publication.EmailStreams, &publication.EmailSubject, &publication.EmailPreview, &publication.EmailSendAt, &publication.PermanentPaywallAcknowledged, &publicAccessCredit, &publicAccessCredits, &publication.PublicAccessContributorCount, &contributors, &pendingRevision, &publication.RevisionAuthor, &digestLinks, &publication.XFormat, &podcastMetadata)
+	err := row.Scan(&publication.ID, &publication.Slug, &publication.Kind, &publication.Status, &publication.Access, &publication.Series, &publication.AccessReason, &publication.Title, &publication.Dek, &publication.Markdown, &publication.HTML, &publication.CoverURL, &publication.CoverAlt, &publication.Tags, &authors, &media, &publication.PodcastGUID, &publication.CreatedAt, &publication.UpdatedAt, &publication.PublishAt, &publication.PublishedAt, &publication.PublicAt, &destinations, &publication.EmailStreams, &publication.EmailSubject, &publication.EmailPreview, &publication.EmailSendAt, &publication.PermanentPaywallAcknowledged, &publicAccessCredit, &publicAccessCredits, &publication.PublicAccessContributorCount, &contributors, &pendingRevision, &publication.RevisionAuthor, &digestLinks, &publication.XFormat, &podcastMetadata, &publication.NostrApprovalRequired)
 	if err != nil {
 		return nil, err
 	}
