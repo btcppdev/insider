@@ -4725,7 +4725,7 @@
           "x_cover_position": {
             "type": "string",
             "enum": ["", "center", "top", "bottom", "left", "right"],
-            "description": "Part of the cover to retain in the X Article header; empty defaults to center."
+            "description": "Part of the cover to retain in the shared X Article and Nostr header; empty defaults to center."
           },
           "email_streams": {
             "type": "array",

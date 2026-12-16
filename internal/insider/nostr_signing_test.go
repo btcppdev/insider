@@ -129,6 +129,7 @@ func nostrEventTag(tags [][]string, name string) string {
 
 func TestNostrSigningApprovalAndDeliveryPipeline(t *testing.T) {
 	publication := testPublication()
+	publication.CoverURL = "/static/insider_white.png"
 	publication.Status = StatusDraft
 	publication.PublishedAt = nil
 	publication.PublishAt = nil

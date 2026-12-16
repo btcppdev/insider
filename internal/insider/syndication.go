@@ -41,7 +41,7 @@ func longFormNostrEvent(publication *Publication, canonicalURL string) NostrEven
 		tags = append(tags, []string{"r", canonicalURL})
 	}
 	if publication.CoverURL != "" {
-		tags = append(tags, []string{"image", publication.CoverURL})
+		tags = append(tags, []string{"image", nostrHeaderURL(publication, canonicalURL)})
 	}
 	for _, tag := range publication.Tags {
 		tags = append(tags, []string{"t", tag})

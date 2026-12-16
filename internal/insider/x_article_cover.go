@@ -16,7 +16,8 @@ import (
 	"golang.org/x/image/draw"
 )
 
-// Bump when the X cover treatment changes so scheduled previews are replaced.
+// Bump when the shared header treatment changes. This replaces X previews and
+// changes Nostr image URLs; migrations must hold affected schedules for approval.
 const xCoverDesign = "insider-watermark-2"
 
 // Cover uploads are private and may safely retry. A failed upload must never

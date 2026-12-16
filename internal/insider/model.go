@@ -129,7 +129,7 @@ func (p *Publication) Validate() error {
 		return errors.New("X format must be post or article")
 	}
 	if !validXCoverPosition(p.XCoverPosition) {
-		return errors.New("X header crop must be center, top, bottom, left, or right")
+		return errors.New("social header crop must be center, top, bottom, left, or right")
 	}
 	if strings.TrimSpace(p.Slug) == "" {
 		return errors.New("slug is required")

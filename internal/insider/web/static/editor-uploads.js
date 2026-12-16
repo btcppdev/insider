@@ -40,7 +40,8 @@
     if (!section || !preview) return;
     const url = coverURL?.value.trim();
     const format = form.elements.namedItem("x_format");
-    section.hidden = !url || (format && format.value !== "article");
+    const nostr = form.querySelector('input[name="destinations"][value="nostr"]') || document.querySelector('input[form="publication-editor"][name="destinations"][value="nostr"]');
+    section.hidden = !url || (format?.value !== "article" && !nostr?.checked);
     if (url) preview.src = url;
     else preview.removeAttribute("src");
     preview.style.objectPosition = ({bottom: "50% 100%", top: "50% 0%", left: "0% 50%", right: "100% 50%"})[xCoverPosition?.value] || "50% 50%";
@@ -70,6 +71,7 @@
   coverAlt?.addEventListener("input", refreshCover);
   xCoverPosition?.addEventListener("change", refreshXCover);
   form.elements.namedItem("x_format")?.addEventListener("change", refreshXCover);
+  document.querySelectorAll('input[name="destinations"]').forEach(input => input.addEventListener("change", refreshXCover));
   mediaURL?.addEventListener("input", refreshMedia);
   kind?.addEventListener("change", refreshMedia);
   find("cover-remove")?.addEventListener("click", () => {

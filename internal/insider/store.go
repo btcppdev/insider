@@ -109,6 +109,7 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	articleHeaders            map[string][]byte
 	podcastShow               *PodcastShow
 	draftReviews              map[string]*DraftReview
 	publicationTemplates      map[string]*PublicationTemplate

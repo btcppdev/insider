@@ -82,16 +82,16 @@
         <p class="asset-status" data-cover-status role="status" aria-live="polite"></p>
       </div>
       <details class="asset-link-options" {{if not .AssetUploads}}open{{end}}><summary>Use an image URL</summary><label>Cover image URL<input form="publication-editor" type="url" name="cover_url" value="{{.Publication.CoverURL}}" placeholder="https://…" data-cover-url></label></details>
-      <section class="x-cover-crop" data-x-cover-crop {{if or (not .Publication.CoverURL) (ne .Publication.XFormat "article")}}hidden{{end}}>
-        <label>X header crop<select form="publication-editor" name="x_cover_position" data-x-cover-position>
+      <section class="x-cover-crop" data-x-cover-crop {{if or (not .Publication.CoverURL) (and (ne .Publication.XFormat "article") (not (hasDestination .Publication "nostr")))}}hidden{{end}}>
+        <label>Social header crop<select form="publication-editor" name="x_cover_position" data-x-cover-position>
           <option value="center" {{if or (eq .Publication.XCoverPosition "") (eq .Publication.XCoverPosition "center")}}selected{{end}}>Center</option>
           <option value="bottom" {{if eq .Publication.XCoverPosition "bottom"}}selected{{end}}>Keep bottom</option>
           <option value="top" {{if eq .Publication.XCoverPosition "top"}}selected{{end}}>Keep top</option>
           <option value="left" {{if eq .Publication.XCoverPosition "left"}}selected{{end}}>Keep left</option>
           <option value="right" {{if eq .Publication.XCoverPosition "right"}}selected{{end}}>Keep right</option>
         </select></label>
-        <div class="x-cover-crop__preview"><img data-x-cover-preview alt="X header crop preview"><img class="x-cover-crop__logo" src="/static/insider_black.svg" alt="bitcoin++ Insider Edition"></div>
-        <p class="asset-help">Keep the subject in view. Save to update the scheduled X draft.</p>
+        <div class="x-cover-crop__preview"><img data-x-cover-preview alt="X and Nostr header preview"><img class="x-cover-crop__logo" src="/static/insider_black.svg" alt="bitcoin++ Insider Edition"></div>
+        <p class="asset-help">Used for X Articles and Nostr. Save to update the X draft and request a new Nostr signature.</p>
       </section>
       <label>Cover alt text<input form="publication-editor" name="cover_alt" value="{{.Publication.CoverAlt}}" placeholder="Describe the image" data-cover-alt></label>{{if .Publication.ID}}<details class="social-card-preview"><summary>Link preview</summary><p class="access-policy">Your saved headline, cover and byline become the image shown when this story is shared. Save changes to refresh it.</p><a href="/studio/articles/{{.Publication.ID}}/social.jpg?v={{editorialVersion .Publication.UpdatedAt}}" target="_blank" rel="noopener"><img src="/studio/articles/{{.Publication.ID}}/social.jpg?v={{editorialVersion .Publication.UpdatedAt}}" alt="Link preview for {{.Publication.Title}}" width="1200" height="630" loading="lazy"></a>{{if .HasPendingRevision}}<p class="access-policy">This shows the proposed revision. The public preview changes after approval.</p>{{end}}</details>{{end}}
       <section data-podcast-fields {{if ne .Publication.Kind "podcast"}}hidden{{end}}>
@@ -169,7 +169,7 @@
 	  <section id="nostr-signing" class="nostr-signing-panel" data-nostr-signing-panel data-status-url="/studio/articles/{{.Publication.ID}}/nostr-signing" data-state="{{if .NostrSigning}}{{.NostrSigning.State}}{{else}}not_started{{end}}" data-current="{{.NostrSigningCurrent}}" data-authorization-url="{{if .NostrSigning}}{{.NostrSigning.AuthorizationURL}}{{end}}">
 	    <div class="nostr-signing-panel__intro">
 	      <h2>Approve the exact relay event.</h2>
-	      <p>Insider never receives the organization key. Scheduling binds one Bunker approval to this exact story, access representation, canonical URL, and publication time.</p>
+	      <p>Insider never receives the organization key. Scheduling binds one Bunker approval to this exact story, header image, access representation, canonical URL, and publication time.</p>
 	    </div>
 	    <div class="nostr-signing-panel__access nostr-signing-panel__access--{{.Publication.Access}}">
 	      {{if eq .Publication.Access "public"}}

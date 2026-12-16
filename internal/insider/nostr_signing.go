@@ -218,7 +218,19 @@ func nostrSigningMatches(publication *Publication, baseURL string, signing *Nost
 	if signing != nil {
 		createdAt = signing.UnsignedEvent.CreatedAt
 	}
-	return nostrSigningMatchesEvent(publicationNostrEvent(publication, baseURL, time.Unix(createdAt, 0)), signing)
+	expected := publicationNostrEvent(publication, baseURL, time.Unix(createdAt, 0))
+	err := nostrSigningMatchesEvent(expected, signing)
+	// An already published event may still be retrying relay delivery with the
+	// original cover URL. Verify its exact legacy event without replacing it.
+	if err != nil && publication.Status == StatusPublished && publication.CoverURL != "" {
+		for i, tag := range expected.Tags {
+			if len(tag) > 1 && tag[0] == "image" {
+				expected.Tags[i] = []string{"image", publication.CoverURL}
+			}
+		}
+		return nostrSigningMatchesEvent(expected, signing)
+	}
+	return err
 }
 
 // Storage can validate edits against the canonical URL frozen in the signed
@@ -373,22 +385,26 @@ func (server *Server) runNostrSigning(ctx context.Context, cancel context.Cancel
 			server.logger.Printf("update Nostr signing request %s: %v", signing.RequestID, err)
 		}
 	}
-	signed, err := server.nostrSigner.Sign(ctx, signing.UnsignedEvent, func(authorizationURL string) {
-		if !safeBunkerAuthorizationURL(authorizationURL) {
+	var signed *SignedNostrEvent
+	err := server.ensureNostrHeader(ctx, publication)
+	if err == nil {
+		signed, err = server.nostrSigner.Sign(ctx, signing.UnsignedEvent, func(authorizationURL string) {
+			if !safeBunkerAuthorizationURL(authorizationURL) {
+				update(func(current *NostrSigning) {
+					current.State = NostrSigningFailed
+					current.AuthorizationURL = ""
+					current.LastError = "Bunker returned an unsafe authorization URL"
+				})
+				cancel()
+				return
+			}
 			update(func(current *NostrSigning) {
-				current.State = NostrSigningFailed
-				current.AuthorizationURL = ""
-				current.LastError = "Bunker returned an unsafe authorization URL"
+				current.State = NostrSigningAwaitingApproval
+				current.AuthorizationURL = authorizationURL
+				current.LastError = ""
 			})
-			cancel()
-			return
-		}
-		update(func(current *NostrSigning) {
-			current.State = NostrSigningAwaitingApproval
-			current.AuthorizationURL = authorizationURL
-			current.LastError = ""
 		})
-	})
+	}
 	if err != nil {
 		update(func(current *NostrSigning) {
 			current.State = NostrSigningFailed

@@ -184,14 +184,21 @@ to the X Article header's 5:2 frame, resized to at most 2000×800, flattened ont
 white, and converted to JPEG under X's 5 MB limit. The official bitcoin++ Insider
 Edition logo is composited inside the finished header's bottom-right corner,
 with a 3%-of-width inset and slight transparency, without a shadow.
-This treatment applies only to the X upload;
-the original artwork is retained. The cover design version participates in preview
+This treatment is shared with the Nostr article header;
+the original website artwork is retained. The cover design version participates in preview
 matching so a watermark update replaces existing scheduled drafts.
-In **Artwork & media → X header crop**, choose Center or keep the bottom, top,
+In **Artwork & media → Social header crop**, choose Center or keep the bottom, top,
 left, or right of the image. The preview updates immediately; saving replaces a
 scheduled X draft. `x_cover_position` is also available in the editorial API,
-templates, and editorial Markdown. The setting affects only X and does not change
-the Nostr event or its approval.
+templates, and editorial Markdown. The setting changes both X and Nostr headers.
+Changing it requires a new Nostr approval while preserving the scheduled time.
+Before contacting Bunker, Insider renders and stores the JPEG at a stable public
+`/article-headers/<source-digest>.jpg` URL, which becomes the NIP-23 `image` tag.
+The stored bytes never change or depend on the source remaining available.
+Failed image preparation fails the signing request; it cannot approve a missing
+header. Existing published events with their original cover URL can still retry
+relay delivery. Deploying this treatment puts scheduled Nostr articles with
+covers on hold until their new image URL is approved.
 A missing or rejected selected cover fails the draft with a visible retry/reconnect
 message instead of silently omitting artwork.
 Changing the cover URL replaces a scheduled X draft, just like changing its text.

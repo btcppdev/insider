@@ -144,11 +144,11 @@ func testXCoverPositionSave(t *testing.T, store Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.XCoverPosition != "bottom" || saved.Status != StatusScheduled || !equalOptionalTime(saved.PublishAt, p.PublishAt) || saved.NostrApprovalRequired {
-		t.Fatal("crop edit lost position, schedule, or Nostr approval", saved)
+	if saved.XCoverPosition != "bottom" || saved.Status != StatusScheduled || !equalOptionalTime(saved.PublishAt, p.PublishAt) || !saved.NostrApprovalRequired {
+		t.Fatal("crop edit lost position, schedule, or renewed approval requirement", saved)
 	}
-	if nostrSourceDigest(publicationNostrEvent(saved, server.config.BaseURL, time.Now())) != signing.SourceDigest {
-		t.Fatal("X crop changed the signed Nostr event")
+	if nostrSourceDigest(publicationNostrEvent(saved, server.config.BaseURL, time.Unix(signing.UnsignedEvent.CreatedAt, 0))) == signing.SourceDigest {
+		t.Fatal("crop change did not invalidate the Nostr signature")
 	}
 	after, _ := xArticlePayload(saved, server.publisher.canonicalURL(saved))
 	stage, claimed, err = stages.ReserveXArticleStage(ctx, saved, xArticleDigest(after), time.Now())

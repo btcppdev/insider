@@ -240,6 +240,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /podcasts", server.podcasts)
 	mux.HandleFunc("GET /social/site.jpg", server.siteSocialCard)
 	mux.HandleFunc("GET /p/{slug}/social.jpg", server.publicationSocialCard)
+	mux.HandleFunc("GET /article-headers/{file}", server.articleHeader)
 	mux.HandleFunc("GET /p/{slug}/source.md", server.articleMarkdown)
 	mux.HandleFunc("GET /p/{slug}", server.article)
 	mux.HandleFunc("GET /articles/{slug}", server.article)
