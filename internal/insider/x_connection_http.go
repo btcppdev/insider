@@ -93,7 +93,7 @@ func (server *Server) xCallback(w http.ResponseWriter, r *http.Request) {
 	server.sessions.expireCookie(w, "insider_x_oauth")
 	var attempt oauthAttempt
 	if server.sessions.persistence != nil {
-		attempt, err = server.sessions.persistence.takeOAuthAttempt(r.Context(), "x:"+cookie.Value)
+		attempt, err = server.sessions.persistence.takeOAuthAttempt(r.Context(), "x:"+cookie.Value, r.URL.Query().Get("state"))
 	} else {
 		server.sessions.mu.Lock()
 		attempt = server.sessions.attempts["x:"+cookie.Value]

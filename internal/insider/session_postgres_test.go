@@ -3,6 +3,7 @@ package insider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -118,6 +119,12 @@ func TestPersistentOAuthAttemptConsumedAcrossServers(t *testing.T) {
 	location, _ := url.Parse(out.Header().Get("Location"))
 	r := httptest.NewRequest("GET", "/auth/callback?code=code&state="+url.QueryEscape(location.Query().Get("state")), nil)
 	r.AddCookie(out.Result().Cookies()[0])
+	stale := httptest.NewRequest("GET", "/auth/callback?code=old-code&state=older-tab", nil)
+	stale.AddCookie(out.Result().Cookies()[0])
+	staleOut := httptest.NewRecorder()
+	if _, _, err := second.CompleteOAuth(staleOut, stale, config, provider.Client()); !errors.Is(err, errOAuthAttemptUnavailable) || len(staleOut.Result().Cookies()) != 0 || exchanges != 0 {
+		t.Fatal("older callback consumed or cleared a newer attempt", err)
+	}
 	user, to, err := second.CompleteOAuth(httptest.NewRecorder(), r, config, provider.Client())
 	if err != nil || user.PersonID != "reader" || to != "/account" {
 		t.Fatal("cross-process OAuth failed", err, to)

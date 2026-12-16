@@ -98,7 +98,10 @@ required credentials, GitHub Actions release setup, backups, and the eventual
 
 Register a confidential OAuth client in the bitcoin++ account dashboard. Use
 `https://beta.btcpp.dev/auth/callback` for beta and
-`https://insider.btcpp.dev/auth/callback` after cutover. Copy `.env.example`,
+`https://insider.btcpp.dev/auth/callback` after cutover. Allow
+`identity:self:read`, `profile:self:read`, and `offline_access`. Existing clients
+need `offline_access` added before deploying remembered sign-in; readers approve
+that additional permission once. Copy `.env.example`,
 generate a random `SESSION_SECRET`, disable demo mode, and configure:
 
 ```text

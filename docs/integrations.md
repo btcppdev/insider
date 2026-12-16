@@ -90,12 +90,28 @@ and [card address verification](https://docs.stripe.com/disputes/prevention/veri
 
 With `INSIDER_DATABASE_URL`, OAuth PKCE attempts and sessions persist in Postgres
 across deploys and server instances. OAuth attempts are consumed once. Session
-cookie tokens are stored as hashes; access/refresh tokens are not retained.
+cookie tokens are stored as hashes; OAuth access/refresh tokens are encrypted
+using a key derived from the stable `SESSION_SECRET` and bound to the individual
+session, provider, client, and account.
 Logout revokes the shared record, and account deletion removes linked sessions.
-Session duration remains one hour; OAuth attempts expire after ten minutes.
+OAuth sign-ins last up to 30 days. Insider verifies current identity and roles
+every 15 minutes on use and renews expired access tokens without interrupting
+editing. Concurrent requests share a database lock during renewal. Revocation
+ends access on the next verification; temporary provider failures deny stale
+authenticated access while preserving recoverable credentials. Email-link and
+demo sessions remain one hour; OAuth attempts expire after ten minutes.
+An unavailable login attempt now leads to a clean restart page with a “Sign in
+again” action. Reloading a completed callback keeps an existing signed-in session.
+Callbacks match their browser state before consuming the saved attempt, so an
+older tab cannot discard a newer login. Login redirects and callbacks are not
+cached and do not send their URLs as referrers.
 
 Register the correct `/auth/callback` origin with bitcoin++ and configure
-`BTCPP_OAUTH_CLIENT_ID` and `BTCPP_OAUTH_CLIENT_SECRET`. Demo mode remains local
+`BTCPP_OAUTH_CLIENT_ID` and `BTCPP_OAUTH_CLIENT_SECRET`. The client must allow
+`identity:self:read`, `profile:self:read`, and `offline_access`; add the last scope
+to existing registrations before deploying migration `021`. The next sign-in
+requests that additional consent once. Existing sessions keep their original
+expiry. Demo mode remains local
 only. Memory storage is also local only.
 
 ## Email

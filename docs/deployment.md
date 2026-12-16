@@ -34,7 +34,10 @@ sockets. The DigitalOcean and NixOS firewalls expose only SSH, HTTP, and HTTPS.
    `EMAIL_DIRECTORY_INSIDER_TOKEN` on btcpp.dev. It is required for production
    startup and is included in the application secret allowlist.
 4. Register a confidential bitcoin++ OAuth client with the exact callback
-   `https://beta.btcpp.dev/auth/callback`.
+   `https://beta.btcpp.dev/auth/callback` and allow `identity:self:read`,
+   `profile:self:read`, and `offline_access`. Add the last scope to existing
+   clients before deploying remembered sign-in (migration 021). Existing sessions
+   retain their original expiry; the next sign-in establishes the 30-day session.
 5. Configure the dedicated media Space as described below. Terraform manages
    its CORS, CDN, HTTPS certificate, and `media.insider.btcpp.dev` DNS record.
    The app uses a separate bucket-scoped upload key.

@@ -228,7 +228,7 @@ func (server *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	server.sessions.expireCookie(w, "insider_youtube_oauth")
 	var attempt oauthAttempt
 	if server.sessions.persistence != nil {
-		attempt, err = server.sessions.persistence.takeOAuthAttempt(r.Context(), "youtube:"+cookie.Value)
+		attempt, err = server.sessions.persistence.takeOAuthAttempt(r.Context(), "youtube:"+cookie.Value, r.URL.Query().Get("state"))
 	} else {
 		server.sessions.mu.Lock()
 		attempt = server.sessions.attempts["youtube:"+cookie.Value]

@@ -199,6 +199,7 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	config.EditorialTimezone = timezone
 	server := &Server{config: config, store: store, sessions: NewSessionManager(secure), httpClient: &http.Client{Timeout: 15 * time.Second}, logger: logger, assets: config.AssetStorage, maxAssetBytes: maximum, location: location, workerID: "insider-" + randomID(), contextLinks: make(map[string]contextLinkCacheEntry), nostrSigner: config.NostrSigner, nostrPublisher: config.NostrPublisher, transactionalWake: make(chan struct{}, 1), xStagingWake: make(chan struct{}, 1)}
 	server.sessions.UserAllowed = server.sessionUserAllowed
+	server.sessions.oauth, server.sessions.httpClient = config.OAuth, server.httpClient
 	server.socialCards = newSocialCardCache()
 	if persistence, ok := store.(sessionPersistence); ok {
 		server.sessions.persistence = persistence
@@ -268,6 +269,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /o/{token}", server.trackOpen)
 	mux.HandleFunc("GET /auth/login", server.login)
 	mux.HandleFunc("GET /auth/callback", server.oauthCallback)
+	mux.HandleFunc("GET /auth/restart", server.restartLogin)
 	mux.HandleFunc("GET /auth/subscriber", server.subscriberAccess)
 	mux.HandleFunc("GET /auth/demo", server.demoLogin)
 	mux.HandleFunc("POST /auth/logout", server.logout)
@@ -881,8 +883,24 @@ func (server *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	user, returnTo, err := server.sessions.CompleteOAuth(w, r, server.config.OAuth, server.httpClient)
 	if err != nil {
+		if errors.Is(err, errOAuthAttemptUnavailable) {
+			// Reloaded callbacks may follow a completed sign-in. Keep the existing
+			// session; never exchange an unbound code or weaken the state check.
+			if current, _ := server.sessions.Current(r); current != nil {
+				destination := "/account"
+				if current.CanWrite() {
+					destination = "/studio"
+				}
+				http.Redirect(w, r, destination, http.StatusSeeOther)
+				return
+			}
+			http.Redirect(w, r, "/auth/restart", http.StatusSeeOther)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
@@ -904,6 +922,11 @@ func (server *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		destination = "/"
 	}
 	http.Redirect(w, r, destination, http.StatusSeeOther)
+}
+
+func (server *Server) restartLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	server.render(w, r, "auth_restart.tmpl", pageData{Title: "Sign in again · bitcoin++ Insider"})
 }
 
 func (server *Server) demoLogin(w http.ResponseWriter, r *http.Request) {

@@ -21,6 +21,7 @@ type OAuthConfig struct {
 	ClientID     string
 	ClientSecret string
 	RedirectURL  string
+	TokenKey     string
 }
 
 type oauthAttempt struct {
@@ -30,10 +31,14 @@ type oauthAttempt struct {
 	ExpiresAt time.Time
 }
 
+var errOAuthAttemptUnavailable = errors.New("OAuth sign-in attempt is missing or expired")
+
 type session struct {
-	User      *User
-	CSRF      string
-	ExpiresAt time.Time
+	User        *User
+	CSRF        string
+	ExpiresAt   time.Time
+	VerifiedAt  time.Time
+	TokenCipher []byte
 }
 
 type SessionManager struct {
@@ -44,6 +49,9 @@ type SessionManager struct {
 	attempts    map[string]oauthAttempt
 	secure      bool
 	now         func() time.Time
+	oauth       OAuthConfig
+	httpClient  *http.Client
+	renewLocks  [64]sync.Mutex
 }
 
 func NewSessionManager(secure bool) *SessionManager {
@@ -51,6 +59,8 @@ func NewSessionManager(secure bool) *SessionManager {
 }
 
 func (manager *SessionManager) StartOAuth(w http.ResponseWriter, r *http.Request, config OAuthConfig) error {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if config.ClientID == "" {
 		return errors.New("bitcoin++ OAuth client is not configured")
 	}
@@ -73,29 +83,41 @@ func (manager *SessionManager) StartOAuth(w http.ResponseWriter, r *http.Request
 		"scope": {"identity:self:read profile:self:read"}, "state": {state},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challengeBytes[:])}, "code_challenge_method": {"S256"},
 	}
+	if len(config.TokenKey) >= 32 {
+		query.Set("scope", "identity:self:read profile:self:read offline_access")
+	}
 	http.Redirect(w, r, strings.TrimRight(config.BaseURL, "/")+"/oauth/authorize?"+query.Encode(), http.StatusSeeOther)
 	return nil
 }
 
 func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Request, config OAuthConfig, client *http.Client) (*User, string, error) {
 	cookie, err := r.Cookie("insider_oauth")
-	if err != nil {
-		return nil, "", errors.New("OAuth attempt cookie is missing")
+	state := r.URL.Query().Get("state")
+	if err != nil || cookie.Value == "" || state == "" {
+		return nil, "", errOAuthAttemptUnavailable
 	}
 	var attempt oauthAttempt
 	var ok bool
 	if manager.persistence != nil {
-		attempt, err = manager.persistence.takeOAuthAttempt(r.Context(), cookie.Value)
+		attempt, err = manager.persistence.takeOAuthAttempt(r.Context(), cookie.Value, state)
 		ok = err == nil
 	} else {
 		manager.mu.Lock()
 		attempt, ok = manager.attempts[cookie.Value]
-		delete(manager.attempts, cookie.Value)
+		if ok && attempt.State == state {
+			delete(manager.attempts, cookie.Value)
+		} else {
+			ok = false
+		}
 		manager.mu.Unlock()
 	}
+	// An older tab must not consume or clear a newer tab's login attempt.
+	if !ok || state != attempt.State {
+		return nil, "", errOAuthAttemptUnavailable
+	}
 	manager.expireCookie(w, "insider_oauth")
-	if !ok || !manager.now().Before(attempt.ExpiresAt) || r.URL.Query().Get("state") != attempt.State {
-		return nil, "", errors.New("OAuth state is invalid or expired")
+	if !manager.now().Before(attempt.ExpiresAt) {
+		return nil, "", errOAuthAttemptUnavailable
 	}
 	if oauthError := r.URL.Query().Get("error"); oauthError != "" {
 		return nil, "", fmt.Errorf("OAuth authorization failed: %s", oauthError)
@@ -108,26 +130,9 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {config.RedirectURL},
 		"client_id": {config.ClientID}, "code_verifier": {attempt.Verifier},
 	}
-	request, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(config.BaseURL, "/")+"/oauth/token", strings.NewReader(values.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if config.ClientSecret != "" {
-		request.SetBasicAuth(config.ClientID, config.ClientSecret)
-	}
-	response, err := client.Do(request)
+	token, err := exchangeSessionToken(r.Context(), client, config, values)
 	if err != nil {
-		return nil, "", fmt.Errorf("exchange OAuth code: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
-		return nil, "", fmt.Errorf("exchange OAuth code: %s: %s", response.Status, strings.TrimSpace(string(body)))
-	}
-	var token struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-	}
-	if err := json.NewDecoder(response.Body).Decode(&token); err != nil {
-		return nil, "", fmt.Errorf("decode OAuth token: %w", err)
+		return nil, "", err
 	}
 	user, err := fetchBitcoinPlusPlusProfile(r.Context(), client, config.BaseURL, token.AccessToken)
 	if err != nil {
@@ -139,7 +144,15 @@ func (manager *SessionManager) CompleteOAuth(w http.ResponseWriter, r *http.Requ
 			return nil, "", errors.New("account is unavailable")
 		}
 	}
-	if err := manager.CreateContext(r.Context(), w, user); err != nil {
+	var credentials *sessionOAuthToken
+	if len(config.TokenKey) >= 32 {
+		if token.RefreshToken == "" || token.ExpiresIn <= 0 {
+			return nil, "", errors.New("bitcoin++ did not grant remembered sign-in; allow offline_access for this OAuth client and sign in again")
+		}
+		token.ExpiresAt = manager.now().Add(time.Duration(token.ExpiresIn) * time.Second)
+		credentials = &token
+	}
+	if err := manager.createSession(r.Context(), w, user, credentials, config); err != nil {
 		return nil, "", err
 	}
 	return user, attempt.ReturnTo, nil
@@ -161,12 +174,15 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/v1/me", nil)
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
-	response, err := client.Do(request)
+	response, err := sessionHTTPClient(client).Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("load bitcoin++ profile: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+			return nil, errSessionAuthorization
+		}
 		return nil, fmt.Errorf("load bitcoin++ profile: %s", response.Status)
 	}
 	var payload struct {
@@ -184,8 +200,11 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 			} `json:"emails"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("decode bitcoin++ profile: %w", err)
+	}
+	if payload.Data.ID == "" {
+		return nil, errSessionAuthorization
 	}
 	photo := resolveRemoteURL(baseURL, payload.Data.Photo)
 	profileURL := resolveRemoteURL(baseURL, payload.Data.ProfileURL)
@@ -216,6 +235,10 @@ func cloneSessionUser(user *User) *User {
 }
 
 func (manager *SessionManager) CreateContext(ctx context.Context, w http.ResponseWriter, user *User) error {
+	return manager.createSession(ctx, w, user, nil, OAuthConfig{})
+}
+
+func (manager *SessionManager) createSession(ctx context.Context, w http.ResponseWriter, user *User, credentials *sessionOAuthToken, config OAuthConfig) error {
 	if user == nil {
 		return errors.New("session user is required")
 	}
@@ -238,6 +261,16 @@ func (manager *SessionManager) CreateContext(ctx context.Context, w http.Respons
 	id := secureRandom(32)
 	user.AccessToken, user.RefreshToken = "", ""
 	item := session{User: user, CSRF: secureRandom(32), ExpiresAt: manager.now().Add(time.Hour)}
+	lifetime := time.Hour
+	if credentials != nil {
+		var err error
+		item.TokenCipher, err = encryptSessionToken(config, id, user.PersonID, *credentials)
+		if err != nil {
+			return err
+		}
+		lifetime = rememberedSessionLifetime
+		item.ExpiresAt, item.VerifiedAt = manager.now().Add(lifetime), manager.now()
+	}
 	if manager.persistence != nil {
 		if err := manager.persistence.putSession(ctx, id, item); err != nil {
 			return err
@@ -254,7 +287,7 @@ func (manager *SessionManager) CreateContext(ctx context.Context, w http.Respons
 		_ = manager.deleteSession(ctx, id)
 		return err
 	}
-	manager.setCookie(w, "insider_session", id, time.Hour)
+	manager.setCookie(w, "insider_session", id, lifetime)
 	return nil
 }
 
@@ -305,6 +338,12 @@ func (manager *SessionManager) Current(r *http.Request) (*User, string) {
 	}
 	if !ok || !manager.now().Before(current.ExpiresAt) {
 		return nil, ""
+	}
+	if len(current.TokenCipher) > 0 && !manager.now().Before(current.VerifiedAt.Add(sessionVerificationInterval)) {
+		current, err = manager.renewSession(r.Context(), cookie.Value)
+		if err != nil || current.User == nil || !manager.now().Before(current.ExpiresAt) {
+			return nil, ""
+		}
 	}
 	if manager.UserAllowed != nil {
 		allowed, err := manager.UserAllowed(r.Context(), current.User)

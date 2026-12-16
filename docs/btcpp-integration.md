@@ -31,7 +31,17 @@ The [editorial API](editorial-api.md) adds operation scopes `insider:read`, `ins
 
 Subscriber API clients separately request `insider:subscriber:read` (their own subscription, email choices and receipts) and/or `insider:subscriber:write` (their own renewal cancellation and email choices). These also use `/api/v1/me/insider?scope=…`, without requiring an editorial role. Existing editorial grants do not acquire subscriber permissions automatically. See [the subscriber API](subscriber-api.md).
 
-Insider requests the existing `identity:self:read` and `profile:self:read` scopes. The private profile response supplies stable identity and byline fields:
+Insider requests `identity:self:read`, `profile:self:read`, and `offline_access`.
+The last permission enables server-side refresh for a 30-day browser session;
+existing client registrations must allow it before deploying remembered sign-in.
+Existing readers approve the extra permission once. bitcoin++ reuses active
+consent covering all requested scopes; new permissions, revoked consent, and
+explicit `prompt=consent` still show an approval screen. Insider rechecks identity
+and roles every 15 minutes on use and never extends an email-link session through
+this mechanism. Keep `SESSION_SECRET` stable across deploys: rotating it ends
+remembered sign-ins when their encrypted credentials are next checked.
+
+The private profile response supplies stable identity and byline fields:
 
 ```json
 {
@@ -227,7 +237,7 @@ Register `bitcoin++ Insider` with:
 
 ```text
 redirect URI: https://insider.btcpp.dev/auth/callback
-allowed scopes: identity:self:read profile:self:read
+allowed scopes: identity:self:read profile:self:read offline_access
 token endpoint auth: client_secret_basic
 ```
 

@@ -51,7 +51,7 @@ func main() {
 		ProjectionEndpoint:       os.Getenv("BTCPP_PROJECTION_ENDPOINT"),
 		ProjectionToken:          os.Getenv("BTCPP_PROJECTION_TOKEN"),
 		AssetStorage:             assetStorage,
-		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback"},
+		OAuth:                    insider.OAuthConfig{BaseURL: btcppURL, ClientID: os.Getenv("BTCPP_OAUTH_CLIENT_ID"), ClientSecret: os.Getenv("BTCPP_OAUTH_CLIENT_SECRET"), RedirectURL: strings.TrimRight(baseURL, "/") + "/auth/callback", TokenKey: sessionSecret},
 	}
 	if err := config.YouTube.Validate(); err != nil {
 		logger.Fatal(err)
