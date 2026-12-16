@@ -50,6 +50,26 @@ func TestXCoverChangeInvalidatesPreview(t *testing.T) {
 	if server.xArticlePreview(context.Background(), p).Current {
 		t.Fatal("coverless preview reported current after adding artwork")
 	}
+	// An existing covered draft must also be replaced when its watermark
+	// treatment changes, even though the article and source URL are unchanged.
+	if source.CoverDesign == "" {
+		t.Fatal("cover design is missing from preview identity")
+	}
+	source.CoverDesign = ""
+	legacy, _ := json.Marshal(source)
+	if err := store.Save(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	stage, _, err = store.ReserveXArticleStage(context.Background(), p, xArticleDigest(legacy), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteXArticleStage(context.Background(), stage, "124", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if server.xArticlePreview(context.Background(), p).Current {
+		t.Fatal("unwatermarked draft reported current")
+	}
 }
 
 func TestXCoverFailureRetriesFrozenSource(t *testing.T) {
@@ -83,7 +103,7 @@ func TestXCoverFailureRetriesFrozenSource(t *testing.T) {
 		case "/draft":
 			drafts++
 			var body xArticleSource
-			if json.NewDecoder(r.Body).Decode(&body) != nil || body.CoverURL != "" || body.Cover == nil || body.Cover.ID != "555" {
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.CoverURL != "" || body.CoverDesign != "" || body.Cover == nil || body.Cover.ID != "555" {
 				t.Error("draft missing cover or leaked internal source URL")
 			}
 			w.WriteHeader(201)

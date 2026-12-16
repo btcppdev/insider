@@ -16,6 +16,9 @@ import (
 	"golang.org/x/image/draw"
 )
 
+// Bump when the X cover treatment changes so scheduled previews are replaced.
+const xCoverDesign = "insider-watermark-1"
+
 // Cover uploads are private and may safely retry. A failed upload must never
 // silently create or publish an Article without the selected artwork.
 func (x *XPublisher) prepareArticleCover(ctx context.Context, token string, payload []byte) ([]byte, error) {
@@ -61,6 +64,9 @@ func xCoverJPEG(source image.Image) ([]byte, error) {
 	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, bounds, draw.Over, nil)
+	if err := xCoverWatermark(canvas); err != nil {
+		return nil, err
+	}
 	var result bytes.Buffer
 	if err := jpeg.Encode(&result, canvas, &jpeg.Options{Quality: 90}); err != nil {
 		return nil, err
@@ -69,6 +75,27 @@ func xCoverJPEG(source image.Image) ([]byte, error) {
 		return nil, errors.New("X cover exceeds 5 MB; upload a smaller image")
 	}
 	return result.Bytes(), nil
+}
+
+func xCoverWatermark(canvas *image.RGBA) error {
+	fonts, err := loadSocialFonts()
+	if err != nil {
+		return errors.New("could not load the Insider logo for the X cover")
+	}
+	logo := fonts.logo
+	bounds := canvas.Bounds()
+	// Keep the full official lockup legible without dominating the artwork.
+	// Cap its height for very wide covers and leave a proportional edge inset.
+	inset := min(bounds.Dx(), bounds.Dy()) * 3 / 100
+	width := max(1, min(bounds.Dx()*22/100, bounds.Dy()*16/100*logo.Bounds().Dx()/logo.Bounds().Dy()))
+	height := max(1, width*logo.Bounds().Dy()/logo.Bounds().Dx())
+	mark := image.NewNRGBA(image.Rect(0, 0, width, height))
+	draw.CatmullRom.Scale(mark, mark.Bounds(), logo, logo.Bounds(), draw.Src, nil)
+	box := image.Rect(bounds.Max.X-inset-width, bounds.Max.Y-inset-height, bounds.Max.X-inset, bounds.Max.Y-inset)
+	shadow := max(1, min(bounds.Dx(), bounds.Dy())/512)
+	draw.DrawMask(canvas, box.Add(image.Pt(shadow, shadow)), image.NewUniform(color.NRGBA{A: 160}), image.Point{}, mark, image.Point{}, draw.Over)
+	draw.DrawMask(canvas, box, mark, image.Point{}, image.NewUniform(color.Alpha{A: 230}), image.Point{}, draw.Over)
+	return nil
 }
 
 func (x *XPublisher) uploadArticleCover(ctx context.Context, token string, data []byte) (string, error) {

@@ -181,8 +181,13 @@ The saved cover is uploaded through `POST /2/media/upload` and attached as
 `cover_media` when creating the draft. Cover sources use the existing bounded,
 public-address image loader; local uploads are read directly. Images are converted
 to JPEG, flattened onto white, and resized proportionally to at most 2048 pixels
-per side and under X's 5 MB limit. A missing or rejected selected cover fails the
-draft with a visible retry/reconnect message instead of silently omitting artwork.
+per side and under X's 5 MB limit. The official bitcoin++ Insider Edition logo is
+composited in the bottom-right with a proportional inset, slight transparency,
+and a dark shadow for contrast. This treatment applies only to the X upload;
+the original artwork is retained. The cover design version participates in preview
+matching so a watermark update replaces existing scheduled drafts.
+A missing or rejected selected cover fails the draft with a visible retry/reconnect
+message instead of silently omitting artwork.
 Changing the cover URL replaces a scheduled X draft, just like changing its text.
 The saved source URL participates in preview matching and frozen delivery retries;
 uploaded media IDs are only added to the outgoing X request. Inline images and

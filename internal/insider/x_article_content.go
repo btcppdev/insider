@@ -22,11 +22,12 @@ type xArticleCover struct {
 	ID       string `json:"media_id"`
 }
 
-// Persist the source URL for stable preview matching and delivery retries.
-// This internal field is replaced with uploaded cover_media before sending to X.
+// Persist the source URL and design for preview matching and delivery retries.
+// These internal fields are replaced with uploaded cover_media before sending to X.
 type xArticleSource struct {
 	xArticleDraft
-	CoverURL string `json:"insider_cover_url,omitempty"`
+	CoverURL    string `json:"insider_cover_url,omitempty"`
+	CoverDesign string `json:"insider_cover_design,omitempty"`
 }
 type xArticleContent struct {
 	Blocks   []xArticleBlock  `json:"blocks"`
@@ -103,6 +104,7 @@ func xArticlePayload(p *Publication, canonical string) (json.RawMessage, error) 
 			return nil, errors.New("the X Article cover needs a valid image URL")
 		}
 		source.CoverURL = cover.String()
+		source.CoverDesign = xCoverDesign
 	}
 	return json.Marshal(source)
 }
