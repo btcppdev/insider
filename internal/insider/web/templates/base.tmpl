@@ -45,6 +45,7 @@
   {{if .Reach}}<link rel="stylesheet" href="/static/reach.css?v=daily-2"><script src="/static/reach-chart.js?v=1" defer></script>{{end}}
   {{if .ReaderCheckout}}<link rel="stylesheet" href="/static/checkout.css?v=readable-type-1"><script src="/static/checkout.js?v=author-archives-1" defer></script>{{end}}
   {{if eq .BodyClass "podcast-page-body"}}<link rel="stylesheet" href="/static/podcasts.css?v=readable-type-1">{{end}}
+  {{if or (eq .BodyClass "home-page") (eq .BodyClass "article-page") (eq .BodyClass "search-page-body") (eq .BodyClass "podcast-page-body")}}<link rel="stylesheet" href="/static/edition.css?v=1">{{end}}
   {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=reader-funnel-1">{{end}}
   {{if .PodcastDesk}}<link rel="stylesheet" href="/static/podcast-studio.css?v=1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
