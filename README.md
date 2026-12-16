@@ -233,6 +233,10 @@ Publication and delivery state live in PostgreSQL. Publishing commits the canoni
 
 See [the architecture](docs/architecture.md), [the visual system](docs/design.md), [the shared billing boundary](docs/billing.md), [the required btcpp.dev changes](docs/btcpp-integration.md), and [the delivery roadmap](docs/roadmap.md).
 
+The [Substack importer](docs/substack-import.md) validates exports, rehearses
+changes in a rolled-back database transaction, and applies reviewed articles and
+reader preferences without sending historical content.
+
 ## Verification
 
 ```sh

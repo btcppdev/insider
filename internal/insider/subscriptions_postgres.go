@@ -85,6 +85,11 @@ func (store *PostgresStore) GetOrCreateSubscriber(ctx context.Context, email, pe
 			return nil, fmt.Errorf("initialize Insider stream %s: %w", stream.ID, err)
 		}
 	}
+	if personID != "" {
+		if _, err := resolveLegacyMembershipsTx(ctx, tx, subscriberID, personID, time.Now().UTC()); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}

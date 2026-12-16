@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -42,12 +44,35 @@ type SubstackEpisodeMapping struct {
 }
 
 type SubstackImportConfig struct {
-	Authors          []SubstackAuthorMapping           `json:"authors"`
-	DefaultAuthor    *Author                           `json:"default_author,omitempty"`
-	Sections         map[string]PublicationSeries      `json:"sections,omitempty"`
-	Episodes         map[string]SubstackEpisodeMapping `json:"episodes,omitempty"`
-	Streams          []string                          `json:"streams,omitempty"`
-	SubscriberPeople map[string]string                 `json:"subscriber_people,omitempty"`
+	Phase                   string                            `json:"phase,omitempty"`
+	PostMetadata            map[string]SubstackPostMetadata   `json:"post_metadata,omitempty"`
+	DeferredPosts           map[string]string                 `json:"deferred_posts,omitempty"`
+	SubscriberStreams       map[string][]string               `json:"subscriber_streams,omitempty"`
+	SubscriberSections      map[string][]string               `json:"subscriber_sections,omitempty"`
+	AssetURLs               map[string]string                 `json:"asset_urls,omitempty"`
+	SubscriberPlanOverrides map[string]SubstackPlanOverride   `json:"subscriber_plan_overrides,omitempty"`
+	Authors                 []SubstackAuthorMapping           `json:"authors"`
+	DefaultAuthor           *Author                           `json:"default_author,omitempty"`
+	Sections                map[string]PublicationSeries      `json:"sections,omitempty"`
+	Episodes                map[string]SubstackEpisodeMapping `json:"episodes,omitempty"`
+	Streams                 []string                          `json:"streams,omitempty"`
+	SubscriberPeople        map[string]string                 `json:"subscriber_people,omitempty"`
+}
+
+type SubstackPostMetadata struct {
+	Bylines   []SubstackByline  `json:"bylines"`
+	Section   string            `json:"section,omitempty"`
+	Series    PublicationSeries `json:"series,omitempty"`
+	SourceURL string            `json:"source_url"`
+}
+type SubstackByline struct {
+	ID     string `json:"id,omitempty"`
+	Handle string `json:"handle,omitempty"`
+	Name   string `json:"name"`
+}
+type SubstackPlanOverride struct {
+	Plan   string `json:"plan"`
+	Reason string `json:"reason"`
 }
 
 type SubstackImportIssue struct {
@@ -61,56 +86,67 @@ type SubstackImportIssue struct {
 type SubstackPostImport struct {
 	SourceID       string
 	SourceFile     string
+	SourceURL      string
 	SourceChecksum [sha256.Size]byte
 	Publication    *Publication
 }
 
 type SubstackSubscriberImport struct {
-	SourceID       string
-	SourceChecksum [sha256.Size]byte
-	Email          string
-	PersonID       string
-	Subscribed     bool
-	ConsentedAt    time.Time
-	UnsubscribedAt *time.Time
-	Plan           string
-	PaidThrough    *time.Time
+	SourceID         string
+	SourceChecksum   [sha256.Size]byte
+	Email            string
+	PersonID         string
+	Subscribed       bool
+	ConsentedAt      time.Time
+	UnsubscribedAt   *time.Time
+	Plan             string
+	PaidThrough      *time.Time
+	Streams          []string
+	SourceSections   []string
+	PlanReviewReason string
 }
 
 type SubstackImportPlan struct {
-	SourcePath      string
-	PostsCSV        string
-	SubscribersCSV  string
-	GeneratedAt     time.Time
-	Streams         []string
-	PostsSeen       int
-	SubscribersSeen int
-	Posts           []SubstackPostImport
-	Subscribers     []SubstackSubscriberImport
-	Issues          []SubstackImportIssue
+	SourcePath         string
+	PostsCSV           string
+	SubscribersCSV     string
+	GeneratedAt        time.Time
+	Streams            []string
+	PostsSeen          int
+	SubscribersSeen    int
+	Posts              []SubstackPostImport
+	Subscribers        []SubstackSubscriberImport
+	Issues             []SubstackImportIssue
+	SubscriberTypes    map[string]int
+	SubscriberSections map[string]int
+	PostsDeferred      int
 }
 
 type SubstackImportSummary struct {
-	PostsSeen             int      `json:"posts_seen"`
-	PostsReady            int      `json:"posts_ready"`
-	PublishedPosts        int      `json:"published_posts"`
-	DraftPosts            int      `json:"draft_posts"`
-	PublicPosts           int      `json:"public_posts"`
-	FreeSubscriberPosts   int      `json:"free_subscriber_posts"`
-	PaidMemberPosts       int      `json:"paid_member_posts"`
-	PodcastEpisodes       int      `json:"podcast_episodes"`
-	SubscribersSeen       int      `json:"subscribers_seen"`
-	SubscribersReady      int      `json:"subscribers_ready"`
-	SubscribedReaders     int      `json:"subscribed_readers"`
-	UnsubscribedReaders   int      `json:"unsubscribed_readers"`
-	ActivePaidTerms       int      `json:"active_paid_terms"`
-	PaidTermsWithIdentity int      `json:"paid_terms_with_identity"`
-	PendingPaidIdentities int      `json:"pending_paid_identities"`
-	ExpiredPaidTerms      int      `json:"expired_paid_terms"`
-	Streams               []string `json:"streams"`
+	PostsDeferred            int            `json:"posts_deferred"`
+	PostsSeen                int            `json:"posts_seen"`
+	PostsReady               int            `json:"posts_ready"`
+	PublishedPosts           int            `json:"published_posts"`
+	DraftPosts               int            `json:"draft_posts"`
+	PublicPosts              int            `json:"public_posts"`
+	FreeSubscriberPosts      int            `json:"free_subscriber_posts"`
+	PaidMemberPosts          int            `json:"paid_member_posts"`
+	PodcastEpisodes          int            `json:"podcast_episodes"`
+	SubscribersSeen          int            `json:"subscribers_seen"`
+	SubscribersReady         int            `json:"subscribers_ready"`
+	SubscribedReaders        int            `json:"subscribed_readers"`
+	UnsubscribedReaders      int            `json:"unsubscribed_readers"`
+	ActivePaidTerms          int            `json:"active_paid_terms"`
+	PaidTermsWithIdentity    int            `json:"paid_terms_with_identity"`
+	PendingPaidIdentities    int            `json:"pending_paid_identities"`
+	ExpiredPaidTerms         int            `json:"expired_paid_terms"`
+	Streams                  []string       `json:"streams"`
+	SourceSubscriberTypes    map[string]int `json:"source_subscriber_types,omitempty"`
+	SourceSubscriberSections map[string]int `json:"source_subscriber_sections,omitempty"`
 }
 
 type SubstackImportReport struct {
+	PlanDigest     string                `json:"plan_digest"`
 	Mode           string                `json:"mode"`
 	Source         string                `json:"source"`
 	PostsCSV       string                `json:"posts_csv,omitempty"`
@@ -123,6 +159,7 @@ type SubstackImportReport struct {
 }
 
 type SubstackImportResult struct {
+	SubscribersMatched        int `json:"subscribers_matched"`
 	PostsCreated              int `json:"posts_created"`
 	PostsReplayed             int `json:"posts_replayed"`
 	SubscribersCreated        int `json:"subscribers_created"`
@@ -155,11 +192,13 @@ func (plan *SubstackImportPlan) Report(mode string, applied *SubstackImportResul
 	report.GeneratedAt, report.Blocking = plan.GeneratedAt, plan.Blocking()
 	report.Issues = append([]SubstackImportIssue(nil), plan.Issues...)
 	report.Summary = plan.Summary()
+	report.PlanDigest = plan.Digest()
 	return report
 }
 
 func (plan *SubstackImportPlan) Summary() SubstackImportSummary {
-	summary := SubstackImportSummary{PostsSeen: plan.PostsSeen, PostsReady: len(plan.Posts), SubscribersSeen: plan.SubscribersSeen, SubscribersReady: len(plan.Subscribers), Streams: append([]string(nil), plan.Streams...)}
+	summary := SubstackImportSummary{PostsSeen: plan.PostsSeen, PostsReady: len(plan.Posts), SubscribersSeen: plan.SubscribersSeen, SubscribersReady: len(plan.Subscribers), Streams: append([]string(nil), plan.Streams...), SourceSubscriberTypes: plan.SubscriberTypes, SourceSubscriberSections: plan.SubscriberSections}
+	summary.PostsDeferred = plan.PostsDeferred
 	for _, item := range plan.Posts {
 		if item.Publication.Status == StatusPublished {
 			summary.PublishedPosts++
@@ -239,6 +278,33 @@ func BuildSubstackImportPlan(ctx context.Context, sourcePath string, config Subs
 }
 
 func normalizeSubstackImportConfig(config SubstackImportConfig) (SubstackImportConfig, error) {
+	if config.Phase != "" && config.Phase != "published-articles" {
+		return config, errors.New("unsupported import phase")
+	}
+	for key, streams := range config.SubscriberStreams {
+		if !strings.HasPrefix(key, "email-") {
+			return config, errors.New("subscriber stream mappings require stable source IDs")
+		}
+		seen := map[string]bool{}
+		for _, stream := range streams {
+			if !validNewsletterStream(stream) || seen[stream] {
+				return config, errors.New("invalid subscriber stream mapping")
+			}
+			seen[stream] = true
+		}
+		sort.Strings(streams)
+	}
+	for _, override := range config.SubscriberPlanOverrides {
+		if !isSubstackPaidTier(override.Plan) || strings.TrimSpace(override.Reason) == "" {
+			return config, errors.New("plan overrides require a known paid tier and review reason")
+		}
+	}
+	for source, destination := range config.AssetURLs {
+		u, err := url.Parse(destination)
+		if strings.TrimSpace(source) == "" || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return config, errors.New("asset mappings require an exact source and public HTTPS destination")
+		}
+	}
 	if config.Sections == nil {
 		config.Sections = map[string]PublicationSeries{}
 	}
@@ -257,11 +323,7 @@ func normalizeSubstackImportConfig(config SubstackImportConfig) (SubstackImportC
 		cleanSections[section] = series
 	}
 	config.Sections = cleanSections
-	if len(config.Streams) == 0 {
-		for _, stream := range NewsletterStreams() {
-			config.Streams = append(config.Streams, stream.ID)
-		}
-	}
+	// An import must not silently subscribe readers to every Insider stream.
 	seenStreams := make(map[string]bool)
 	for index, stream := range config.Streams {
 		stream = strings.TrimSpace(stream)
@@ -319,6 +381,9 @@ func normalizeImportedAuthor(author Author) Author {
 }
 
 func validateImportedAuthor(author Author) error {
+	if author.validHistoricalByline() {
+		return nil
+	}
 	if author.PersonID == "" || author.Name == "" || author.PublicID == "" || author.ProfileURL == "" {
 		return errors.New("bitcoin++ person_id, public_id, name, and profile_url are required")
 	}
@@ -341,21 +406,70 @@ func (plan *SubstackImportPlan) planPosts(ctx context.Context, archive substackA
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if config.Phase == "published-articles" {
+			published, known := parseImportPublished(row, importField(row, "postdate", "publishedat", "publicationdate") != "")
+			kind, supported := substackContentKind(importField(row, "type", "posttype"))
+			if known && supported && (!published || kind != KindArticle) {
+				plan.PostsDeferred++
+				continue
+			}
+		}
 		sourceID := importField(row, "postid", "id")
 		if sourceID == "" {
 			sourceID = fmt.Sprintf("row-%d", index+2)
 			plan.addIssue("error", "post", sourceID, "post_id", "post row has no stable post ID")
 			continue
 		}
+		// Full exports use "123.original-slug" as post_id, unlike the
+		// separate numeric ID and slug columns in other export variants.
+		if id, slug, ok := splitSubstackPostID(sourceID); ok {
+			sourceID = id
+			if explicit := importField(row, "slug"); explicit != "" && explicit != slug {
+				plan.addIssue("error", "post", sourceID, "slug", "slug column conflicts with the slug in post_id")
+				continue
+			}
+			row["slug"] = slug
+		}
 		if seenSource[sourceID] {
 			plan.addIssue("error", "post", sourceID, "post_id", "duplicate post ID")
 			continue
 		}
 		seenSource[sourceID] = true
+		if reason, ok := config.DeferredPosts[sourceID]; ok {
+			if strings.TrimSpace(reason) == "" {
+				plan.addIssue("error", "post", sourceID, "deferred", "deferring a post requires a review reason")
+			} else {
+				plan.PostsDeferred++
+				plan.addIssue("warning", "post", sourceID, "deferred", reason)
+			}
+			continue
+		}
+		if metadata, ok := config.PostMetadata[sourceID]; ok {
+			if metadata.SourceURL == "" || len(metadata.Bylines) == 0 {
+				plan.addIssue("error", "post", sourceID, "bylines", "recovered bylines require source evidence")
+				continue
+			}
+			encoded, _ := json.Marshal(metadata.Bylines)
+			row["publishedbylines"] = string(encoded)
+			if metadata.Section != "" {
+				row["section"] = metadata.Section
+			}
+		}
 		publication, sourceFile, issues := buildSubstackPublication(archive, row, sourceID, config)
 		plan.Issues = append(plan.Issues, issues...)
 		if publication == nil {
 			continue
+		}
+		if metadata := config.PostMetadata[sourceID]; metadata.Series != "" {
+			if !metadata.Series.Valid() {
+				plan.addIssue("error", "post", sourceID, "series", "invalid reviewed series")
+				continue
+			}
+			publication.Series = metadata.Series
+			publication.EmailStreams = nil
+			if stream := metadata.Series.NewsletterStream(); stream != "" {
+				publication.EmailStreams = []string{stream}
+			}
 		}
 		if seenSlug[publication.Slug] {
 			plan.addIssue("error", "post", sourceID, "slug", "duplicate post slug "+publication.Slug)
@@ -369,12 +483,13 @@ func (plan *SubstackImportPlan) planPosts(ctx context.Context, archive substackA
 		checksum, err := importChecksum(struct {
 			SourceID    string
 			SourceFile  string
+			SourceURL   string
 			Publication *Publication
-		}{sourceID, sourceFile, publication})
+		}{sourceID, sourceFile, config.PostMetadata[sourceID].SourceURL, publication})
 		if err != nil {
 			return err
 		}
-		plan.Posts = append(plan.Posts, SubstackPostImport{SourceID: sourceID, SourceFile: sourceFile, SourceChecksum: checksum, Publication: publication})
+		plan.Posts = append(plan.Posts, SubstackPostImport{SourceID: sourceID, SourceFile: sourceFile, SourceURL: config.PostMetadata[sourceID].SourceURL, SourceChecksum: checksum, Publication: publication})
 	}
 	return nil
 }
@@ -416,7 +531,7 @@ func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceI
 		if kind == KindPodcast {
 			series = SeriesPodcasts
 		} else {
-			series = SeriesDeepDives
+			series = SeriesArticles
 		}
 		if section != "" {
 			issue("warning", "section_slug", "unmapped section "+strconv.Quote(section)+" was assigned to "+series.Label())
@@ -439,6 +554,17 @@ func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceI
 	}
 	markdown := ""
 	if bodyHTML != "" {
+		missingImage := strings.Contains(bodyHTML, `src="/img/missing-image.png"`)
+		if missingImage {
+			issue("warning", "image", "an image was already missing in the Substack export; its placeholder is retained as a text note")
+		}
+		if len(config.AssetURLs) > 0 || missingImage {
+			var err error
+			bodyHTML, err = rewriteSubstackAssets(bodyHTML, config.AssetURLs)
+			if err != nil {
+				issue("error", "assets", "could not rewrite reviewed image URLs")
+			}
+		}
 		converted, err := htmltomarkdown.ConvertString(bodyHTML)
 		if err != nil {
 			issue("error", "body_html", "convert exported HTML to Markdown: "+err.Error())
@@ -459,6 +585,9 @@ func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceI
 		Markdown: markdown, HTML: string(RenderMarkdown(markdown)), CoverURL: strings.TrimSpace(importField(row, "coverimage", "coverurl")),
 		CoverAlt: "Cover image for " + title, Tags: parseImportTags(importField(row, "posttags", "tags")), Authors: authors,
 		PublishedAt: publishedAt, Destinations: []Destination{DestinationWeb},
+	}
+	if replacement, ok := config.AssetURLs[publication.CoverURL]; ok {
+		publication.CoverURL = replacement
 	}
 	if stream := series.NewsletterStream(); stream != "" {
 		publication.EmailStreams = []string{stream}
@@ -487,6 +616,9 @@ func buildSubstackPublication(archive substackArchive, row importCSVRow, sourceI
 			duration = parseImportDuration(importField(row, "podcastduration", "duration"))
 		}
 		publication.Media = &Media{URL: mediaURL, MIMEType: mediaType, Bytes: mediaBytes, Duration: duration}
+		if err := publication.podcastMediaError(); err != nil {
+			issue("error", "podcast_media", err.Error())
+		}
 		if strings.TrimSpace(publication.PodcastGUID) == "" {
 			issue("error", "podcast_guid", "podcast GUID is missing; copy the exact GUID from the existing podcast feed into the episode mapping")
 		}
@@ -510,10 +642,18 @@ func (plan *SubstackImportPlan) planSubscribers(ctx context.Context, archive sub
 		return nil
 	}
 	plan.SubscribersSeen = len(rows)
+	plan.SubscriberTypes, plan.SubscriberSections = map[string]int{}, map[string]int{}
+	if len(rows) > 0 && len(config.Streams) == 0 && config.SubscriberStreams == nil {
+		plan.addIssue("error", "export", "", "streams", "no destination newsletter streams were explicitly selected; none were inferred")
+	}
 	seenSource, seenEmail := make(map[string]bool), make(map[string]bool)
 	for index, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		plan.SubscriberTypes[importField(row, "type", "subscriptiontype", "tier", "plan")]++
+		if sections := importField(row, "sections"); sections != "" {
+			plan.SubscriberSections[sections]++
 		}
 		email := normalizeEmail(importField(row, "email", "emailaddress"))
 		sourceID := strings.TrimSpace(importField(row, "subscriberid", "subscriptionid", "id"))
@@ -543,7 +683,7 @@ func (plan *SubstackImportPlan) planSubscribers(ctx context.Context, archive sub
 			plan.addIssue("error", "subscriber", sourceID, "status", "unknown subscription status; no consent was inferred")
 			valid = false
 		}
-		consentedAt, timeErr := parseOptionalImportTime(importField(row, "subscriptioncreatedat", "subscribedat", "createdat"))
+		consentedAt, timeErr := parseOptionalImportTime(importField(row, "subscriptioncreatedat", "subscribedat", "createdat", "startdate"))
 		if timeErr != nil {
 			plan.addIssue("error", "subscriber", sourceID, "subscribed_at", timeErr.Error())
 			valid = false
@@ -558,17 +698,36 @@ func (plan *SubstackImportPlan) planSubscribers(ctx context.Context, archive sub
 			plan.addIssue("error", "subscriber", sourceID, "unsubscribed_at", timeErr.Error())
 			valid = false
 		}
-		if !subscribed && unsubscribedAt == nil {
+		if known && !subscribed && unsubscribedAt == nil {
 			value := plan.GeneratedAt
 			unsubscribedAt = &value
 			plan.addIssue("warning", "subscriber", sourceID, "unsubscribed_at", "opt-out timestamp is missing; import time will be recorded explicitly")
 		}
 		planName := normalizedImportValue(importField(row, "plan", "tier", "subscriptiontype", "type"))
+		planReason := ""
+		if override, ok := config.SubscriberPlanOverrides[sourceID]; ok {
+			planName = normalizedImportValue(override.Plan)
+			planReason = override.Reason
+		}
 		paidTier := isSubstackPaidTier(planName)
-		paidThrough, timeErr := parseOptionalImportTime(importField(row, "paidthrough", "subscriptionexpiresat", "expiresat", "currentperiodend", "renewalat"))
+		paidThrough, timeErr := parseOptionalImportTime(importField(row, "paidthrough", "subscriptionexpiresat", "expiresat", "currentperiodend", "renewalat", "expirationdate", "expiry"))
 		if timeErr != nil {
 			plan.addIssue("error", "subscriber", sourceID, "paid_through", timeErr.Error())
 			valid = false
+		}
+		// active_subscription describes a paid/comp term, not email consent.
+		// Unknown active plans must be reviewed instead of becoming free rows.
+		if value := importField(row, "activesubscription"); value != "" {
+			active, err := strconv.ParseBool(value)
+			if err != nil {
+				plan.addIssue("error", "subscriber", sourceID, "active_subscription", "invalid active_subscription boolean")
+				valid = false
+			} else if active && !paidTier {
+				plan.addIssue("error", "subscriber", sourceID, "plan", "active subscription has an unrecognized plan; review its membership entitlement")
+				valid = false
+			} else if !active && planName == "other" && paidThrough == nil {
+				planName = "free"
+			}
 		}
 		if paidTier && paidThrough == nil {
 			plan.addIssue("error", "subscriber", sourceID, "paid_through", "paid/founding/complimentary row has no paid-through date; no membership grant will be inferred")
@@ -578,25 +737,68 @@ func (plan *SubstackImportPlan) planSubscribers(ctx context.Context, archive sub
 			continue
 		}
 		item := SubstackSubscriberImport{SourceID: sourceID, Email: email, PersonID: config.SubscriberPeople[email], Subscribed: subscribed, ConsentedAt: consentedAt.UTC(), UnsubscribedAt: unsubscribedAt, Plan: planName}
+		item.Streams = append([]string{}, config.Streams...)
+		if config.SubscriberStreams != nil {
+			streams, exists := config.SubscriberStreams[sourceID]
+			if !exists {
+				plan.addIssue("error", "subscriber", sourceID, "streams", "subscriber has no explicit newsletter mapping (use an empty list to leave unselected)")
+				continue
+			}
+			item.Streams = append([]string{}, streams...)
+		}
+		item.PlanReviewReason = planReason
+		item.SourceSections = append([]string{}, config.SubscriberSections[sourceID]...)
+		sort.Strings(item.SourceSections)
 		if paidTier {
 			item.PaidThrough = paidThrough
 		}
-		checksum, err := importChecksum(struct {
-			SourceID       string
-			Email          string
-			Subscribed     bool
-			ConsentedAt    time.Time
-			UnsubscribedAt *time.Time
-			Plan           string
-			PaidThrough    *time.Time
-		}{item.SourceID, item.Email, item.Subscribed, item.ConsentedAt, item.UnsubscribedAt, item.Plan, item.PaidThrough})
+		checksum, err := importChecksum(item)
 		if err != nil {
 			return err
 		}
 		item.SourceChecksum = checksum
 		plan.Subscribers = append(plan.Subscribers, item)
 	}
+	if len(plan.SubscriberSections) > 0 && config.SubscriberStreams == nil {
+		plan.addIssue("error", "export", "", "sections", "per-reader Substack section choices need an explicit migration mapping; a single stream list cannot preserve them")
+	}
 	return nil
+}
+
+// Rewrites only exact, reviewed asset references, never prose or ordinary links.
+// Network transfers happen separately; source validation remains offline.
+func rewriteSubstackAssets(source string, replacements map[string]string) (string, error) {
+	doc, err := html.Parse(strings.NewReader(source))
+	if err != nil {
+		return "", err
+	}
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if n.Data == "img" {
+				for _, a := range n.Attr {
+					if a.Key == "src" && a.Val == "/img/missing-image.png" {
+						n.Type, n.Data, n.Attr = html.TextNode, "[Image unavailable in the original Substack export.]", nil
+						return
+					}
+				}
+			}
+			for i, a := range n.Attr {
+				if (n.Data == "img" && a.Key == "src") || (n.Data == "a" && a.Key == "href") {
+					if replacement, ok := replacements[a.Val]; ok {
+						n.Attr[i].Val = replacement
+					}
+				}
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	visit(doc)
+	var output strings.Builder
+	err = html.Render(&output, doc)
+	return output.String(), err
 }
 
 func (plan *SubstackImportPlan) addIssue(severity, kind, sourceID, field, message string) {
@@ -817,23 +1019,37 @@ func classifySubstackConsent(row importCSVRow) (bool, bool) {
 	if importField(row, "unsubscribedat") != "" {
 		return false, true
 	}
+	// An explicit email opt-out overrides subscription/billing state.
+	emailDisabled := importField(row, "emaildisabled")
+	if emailDisabled != "" {
+		disabled, err := strconv.ParseBool(emailDisabled)
+		if err != nil {
+			return false, false
+		}
+		if disabled {
+			return false, true
+		}
+	}
 	status := normalizedImportValue(importField(row, "subscriptionstatus", "status"))
 	if status == "" {
 		status = normalizedImportValue(importField(row, "type", "subscriptiontype"))
 	}
 	switch status {
-	case "active", "subscribed", "free", "paid", "founding", "founding-member", "comp", "complimentary", "canceled", "cancelled", "past-due":
+	case "active", "subscribed", "free", "paid", "founding", "founding-member", "comp", "complimentary", "canceled", "cancelled", "past-due", "monthly-subscriber", "yearly-subscriber":
 		return true, true
 	case "unsubscribed", "not-subscribed", "bounced", "complained", "spam", "suppressed", "deleted":
 		return false, true
 	default:
+		if status == "" && emailDisabled != "" {
+			return true, true
+		}
 		return false, false
 	}
 }
 
 func isSubstackPaidTier(value string) bool {
 	switch normalizedImportValue(value) {
-	case "paid", "founding", "founding-member", "founding-members", "comp", "complimentary":
+	case "paid", "founding", "founding-member", "founding-members", "comp", "complimentary", "monthly", "yearly", "monthly-subscriber", "yearly-subscriber":
 		return true
 	default:
 		return false
@@ -908,12 +1124,12 @@ func planPostHTMLFile(names []string, sourceID, slug string) string {
 		switch {
 		case base == strings.ToLower(sourceID):
 			score = 100
+		case slug != "" && base == strings.ToLower(sourceID+"."+slug):
+			score = 100
 		case slug != "" && base == strings.ToLower(slug):
 			score = 90
-		case strings.Contains(base, strings.ToLower(sourceID)):
+		case slug == "" && strings.HasPrefix(base, strings.ToLower(sourceID)+"."):
 			score = 70
-		case slug != "" && strings.Contains(base, strings.ToLower(slug)):
-			score = 60
 		}
 		if score > 0 {
 			matches = append(matches, match{name, score})
@@ -929,12 +1145,25 @@ func planPostHTMLFile(names []string, sourceID, slug string) string {
 	return matches[0].name
 }
 
+func splitSubstackPostID(value string) (string, string, bool) {
+	id, slug, found := strings.Cut(value, ".")
+	if !found || id == "" || slug == "" {
+		return "", "", false
+	}
+	for _, digit := range id {
+		if digit < '0' || digit > '9' {
+			return "", "", false
+		}
+	}
+	return id, slug, true
+}
+
 func locateArchiveCSV(names, accepted []string) (string, error) {
 	var matches []string
 	for _, name := range names {
 		base := strings.ToLower(filepath.Base(name))
 		for _, candidate := range accepted {
-			if base == candidate {
+			if base == candidate || candidate == "subscribers.csv" && strings.HasPrefix(base, "subscriber-export-") && strings.HasSuffix(base, ".csv") || candidate == "email_list.csv" && strings.HasPrefix(base, "email_list.") && strings.HasSuffix(base, ".csv") {
 				matches = append(matches, name)
 			}
 		}
@@ -1033,6 +1262,9 @@ func openSubstackArchive(path string) (substackArchive, error) {
 		}
 		sort.Strings(archive.names)
 		return archive, nil
+	}
+	if strings.EqualFold(filepath.Ext(path), ".csv") {
+		return &directorySubstackArchive{root: filepath.Dir(path), names: []string{filepath.Base(path)}}, nil
 	}
 	reader, err := zip.OpenReader(path)
 	if err != nil {

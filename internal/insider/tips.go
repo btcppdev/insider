@@ -67,6 +67,10 @@ func (server *Server) createTip(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !publication.hasLinkedAuthors() {
+		writeJSONError(w, "Tips are unavailable until the author profiles are linked", http.StatusConflict)
+		return
+	}
 	mediaType, _, mediaTypeErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaTypeErr != nil || mediaType != "application/json" {
 		writeJSONError(w, "tip request must be JSON", http.StatusUnsupportedMediaType)

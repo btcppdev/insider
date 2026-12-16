@@ -44,7 +44,10 @@
             "-w"
           ];
           doCheck = false;
-          subPackages = [ "cmd/insider" ];
+          subPackages = [
+            "cmd/insider"
+            "cmd/substack-import"
+          ];
         };
     in
     {

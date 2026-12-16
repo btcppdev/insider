@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,32 @@ type Author struct {
 	Name       string
 	PhotoURL   string
 	ProfileURL string
+	// LegacyID preserves an imported credit without manufacturing an account.
+	// It never grants editorial permissions or identifies a payment recipient.
+	LegacyID string `json:",omitempty"`
+}
+
+func (a Author) validHistoricalByline() bool {
+	if a.PersonID != "" || a.PublicID != "" || strings.TrimSpace(a.Name) == "" || !strings.HasPrefix(a.LegacyID, "substack:") || len(a.LegacyID) <= len("substack:") || len(a.LegacyID) > 200 {
+		return false
+	}
+	if a.ProfileURL == "" {
+		return true
+	}
+	u, err := url.Parse(a.ProfileURL)
+	return err == nil && u.Scheme == "https" && u.Host == "substack.com" && strings.HasPrefix(u.Path, "/@") && u.User == nil
+}
+
+func (p *Publication) hasLinkedAuthors() bool {
+	if p == nil || len(p.Authors) == 0 {
+		return false
+	}
+	for _, a := range p.Authors {
+		if strings.TrimSpace(a.PersonID) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // PublicAccessCredit is the public bitcoin++ identity attached to a
@@ -177,7 +204,7 @@ func (p *Publication) Validate() error {
 	if !p.Series.Valid() {
 		return fmt.Errorf("unsupported publication series %q", p.Series)
 	}
-	if len(p.Authors) == 0 || strings.TrimSpace(p.Authors[0].PersonID) == "" {
+	if len(p.Authors) == 0 || (strings.TrimSpace(p.Authors[0].PersonID) == "" && !p.Authors[0].validHistoricalByline()) {
 		return errors.New("at least one bitcoin++ author is required")
 	}
 	if p.Kind == KindPodcast {

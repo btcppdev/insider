@@ -151,3 +151,32 @@ func tipTestServer(endpoint string) *Server {
 		TipToken:        "tip-secret",
 	}, NewMemoryStore(testPublication()), log.New(io.Discard, "", 0))
 }
+
+func TestHistoricalBylineCannotReceiveTipsOrOwnArticle(t *testing.T) {
+	p := testPublication()
+	p.Authors = []Author{{Name: "Original writer", LegacyID: "substack:original-writer", ProfileURL: "https://substack.com/@original-writer"}}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []*User{nil, {}, {Author: Author{PersonID: "unrelated"}, Roles: []string{"insider-reporter"}}} {
+		if u.OwnsPublication(p) || u.CanEditPublication(p) {
+			t.Fatal("historical byline granted account permissions")
+		}
+	}
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+	defer upstream.Close()
+	server := NewServer(ServerConfig{BaseURL: "https://insider.btcpp.dev", BitcoinPlusPlus: "https://btcpp.dev", TipEndpoint: upstream.URL, TipToken: "secret"}, NewMemoryStore(p), log.New(io.Discard, "", 0))
+	response := httptest.NewRecorder()
+	server.Routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/p/relay-policy", nil))
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `data-testid="article-tip-widget"`) || !strings.Contains(response.Body.String(), "Original writer") {
+		t.Fatal("historical article lost credit or offered tips", response.Code)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/articles/relay-policy/tips", strings.NewReader(`{"amount_sats":2100}`))
+	request.Header.Set("Content-Type", "application/json")
+	response = httptest.NewRecorder()
+	server.Routes().ServeHTTP(response, request)
+	if response.Code != http.StatusConflict || calls.Load() != 0 {
+		t.Fatal("tip reached an unlinked recipient", response.Code, calls.Load())
+	}
+}

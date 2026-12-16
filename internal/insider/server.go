@@ -1709,6 +1709,9 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
 	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
 	data.TipsEnabled = !data.ServiceClosed && server.tipsEnabled()
+	if data.Publication != nil && !data.Publication.hasLinkedAuthors() {
+		data.TipsEnabled = false
+	}
 	data.OpenAccessCheckout = !data.ServiceClosed && !server.config.LegacyCheckoutDisabled && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
