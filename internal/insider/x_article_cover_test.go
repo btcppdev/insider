@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -21,12 +23,50 @@ func TestXCoverJPEG(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil || decoded.Bounds().Dx() != 2048 || decoded.Bounds().Dy() != 1024 || len(data) > 5_000_000 {
-		t.Fatal("cover did not preserve aspect ratio and limits", err)
+	if err != nil || decoded.Bounds().Dx() != 2000 || decoded.Bounds().Dy() != 800 || len(data) > 5_000_000 {
+		t.Fatal("cover did not use the 5:2 header ratio and upload limits", err)
 	}
 	r, g, b, _ := decoded.At(0, 0).RGBA()
 	if r < 65000 || g < 65000 || b < 65000 {
 		t.Fatal("transparent pixels were not flattened to white")
+	}
+	// On a white cover, the logo may be slightly off-white but must never add
+	// a dark shadow around its lettering or border.
+	for y := 0; y < decoded.Bounds().Dy(); y++ {
+		for x := 0; x < decoded.Bounds().Dx(); x++ {
+			r, g, b, _ := decoded.At(x, y).RGBA()
+			if min(r, g, b) < 225*257 {
+				t.Fatal("watermark added a dark shadow")
+			}
+		}
+	}
+}
+
+func TestXCoverCenterCrop(t *testing.T) {
+	for _, bounds := range []image.Rectangle{image.Rect(10, 20, 210, 220), image.Rect(10, 20, 1010, 100)} {
+		source := image.NewRGBA(bounds)
+		draw.Draw(source, bounds, image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+		// Both fixtures have the same 200×80 green center, with red outside
+		// the intended header crop. A stretched/full-frame export retains red.
+		center := image.Rect(bounds.Min.X+(bounds.Dx()-200)/2, bounds.Min.Y+(bounds.Dy()-80)/2, bounds.Min.X+(bounds.Dx()+200)/2, bounds.Min.Y+(bounds.Dy()+80)/2)
+		draw.Draw(source, center, image.NewUniform(color.RGBA{G: 200, A: 255}), image.Point{}, draw.Src)
+		data, err := xCoverJPEG(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := jpeg.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Bounds().Dx()*2 != decoded.Bounds().Dy()*5 {
+			t.Fatal("X header is not 5:2", decoded.Bounds())
+		}
+		for _, point := range []image.Point{image.Pt(2, 2), image.Pt(decoded.Bounds().Dx()/2, decoded.Bounds().Dy()/2)} {
+			r, g, b, _ := decoded.At(point.X, point.Y).RGBA()
+			if r > 20*257 || g < 180*257 || b > 20*257 {
+				t.Fatal("X header was not center-cropped", bounds, point)
+			}
+		}
 	}
 }
 

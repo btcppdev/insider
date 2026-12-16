@@ -17,7 +17,7 @@ import (
 )
 
 // Bump when the X cover treatment changes so scheduled previews are replaced.
-const xCoverDesign = "insider-watermark-1"
+const xCoverDesign = "insider-watermark-2"
 
 // Cover uploads are private and may safely retry. A failed upload must never
 // silently create or publish an Article without the selected artwork.
@@ -54,16 +54,22 @@ func xCoverJPEG(source image.Image) ([]byte, error) {
 	if width < 1 || height < 1 || width > 8192 || height > 8192 || int64(width)*int64(height) > 16_000_000 {
 		return nil, errors.New("X cover dimensions are too large; upload an image no larger than 16 megapixels")
 	}
-	// Retain the full image and aspect ratio, flatten transparency onto white,
-	// and stay comfortably below X's 5 MB image limit.
-	if width >= height && width > 2048 {
-		height, width = max(1, height*2048/width), 2048
-	} else if height > 2048 {
-		width, height = max(1, width*2048/height), 2048
+	// Match the 5:2 Article header before adding the watermark. Otherwise X's
+	// center crop can discard a logo placed at the bottom of a square source.
+	crop := bounds
+	if width*2 > height*5 {
+		crop.Min.X += (width - max(1, height*5/2)) / 2
+		crop.Max.X = crop.Min.X + max(1, height*5/2)
+	} else {
+		crop.Min.Y += (height - max(1, width*2/5)) / 2
+		crop.Max.Y = crop.Min.Y + max(1, width*2/5)
 	}
+	// Use exact 5:2 dimensions, at most 2000×800, and flatten transparency.
+	width = max(5, min(2000, crop.Dx()/5*5))
+	height = width * 2 / 5
 	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, bounds, draw.Over, nil)
+	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, crop, draw.Over, nil)
 	if err := xCoverWatermark(canvas); err != nil {
 		return nil, err
 	}
@@ -84,16 +90,13 @@ func xCoverWatermark(canvas *image.RGBA) error {
 	}
 	logo := fonts.logo
 	bounds := canvas.Bounds()
-	// Keep the full official lockup legible without dominating the artwork.
-	// Cap its height for very wide covers and leave a proportional edge inset.
-	inset := min(bounds.Dx(), bounds.Dy()) * 3 / 100
+	// Position within the finished header, with enough inset for edge cropping.
+	inset := bounds.Dx() * 3 / 100
 	width := max(1, min(bounds.Dx()*22/100, bounds.Dy()*16/100*logo.Bounds().Dx()/logo.Bounds().Dy()))
 	height := max(1, width*logo.Bounds().Dy()/logo.Bounds().Dx())
 	mark := image.NewNRGBA(image.Rect(0, 0, width, height))
 	draw.CatmullRom.Scale(mark, mark.Bounds(), logo, logo.Bounds(), draw.Src, nil)
 	box := image.Rect(bounds.Max.X-inset-width, bounds.Max.Y-inset-height, bounds.Max.X-inset, bounds.Max.Y-inset)
-	shadow := max(1, min(bounds.Dx(), bounds.Dy())/512)
-	draw.DrawMask(canvas, box.Add(image.Pt(shadow, shadow)), image.NewUniform(color.NRGBA{A: 160}), image.Point{}, mark, image.Point{}, draw.Over)
 	draw.DrawMask(canvas, box, mark, image.Point{}, image.NewUniform(color.Alpha{A: 230}), image.Point{}, draw.Over)
 	return nil
 }
