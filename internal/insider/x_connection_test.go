@@ -159,10 +159,12 @@ func testXOAuth(t *testing.T, store Store) {
 	if w := callback(cookie, query, true); w.Code != 400 || exchanges != before {
 		t.Fatal("different editor accepted")
 	}
-	for _, missing := range []string{"scope", "refresh"} {
+	for _, missing := range []string{"scope", "media", "refresh"} {
 		scope, refresh = xOAuthScopes, "refresh-fixture"
 		if missing == "scope" {
 			scope = "tweet.read users.read"
+		} else if missing == "media" {
+			scope = xOAuthPublishingScopes
 		} else {
 			refresh = ""
 		}

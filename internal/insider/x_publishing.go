@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"regexp"
@@ -37,6 +38,8 @@ type XPublisher struct {
 	HTTP            *http.Client
 	endpoint        string
 	articleEndpoint string
+	mediaEndpoint   string
+	CoverImage      func(context.Context, string) (image.Image, error)
 }
 
 func xAnnouncement(publication *Publication, canonical string) string {

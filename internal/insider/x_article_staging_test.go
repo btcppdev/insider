@@ -2,7 +2,9 @@ package insider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,16 +23,26 @@ func testStagedXArticle(t *testing.T, store Store) {
 		t.Fatal(err)
 	}
 	var drafts int
+	var uploads int
 	var published []string
 	xServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			t.Error("unexpected method", r.Method)
 		}
-		if r.URL.Path == "/draft" {
+		if r.URL.Path == "/media" {
+			uploads++
+			io.WriteString(w, `{"data":{"id":"555"}}`)
+		} else if r.URL.Path == "/draft" {
 			drafts++
 			body, _ := io.ReadAll(r.Body)
 			if drafts == 2 && !strings.Contains(string(body), "Updated title") {
 				t.Error("replacement did not use saved edits")
+			}
+			if drafts == 2 {
+				var draft xArticleDraft
+				if json.Unmarshal(body, &draft) != nil || draft.Cover == nil || draft.Cover.ID != "555" || draft.Cover.Category != "tweet_image" || strings.Contains(string(body), "insider_cover_url") {
+					t.Error("replacement did not attach uploaded cover", string(body))
+				}
 			}
 			w.WriteHeader(201)
 			fmt.Fprintf(w, `{"data":{"id":"%d"}}`, 100+drafts)
@@ -40,7 +52,12 @@ func testStagedXArticle(t *testing.T, store Store) {
 		}
 	}))
 	defer xServer.Close()
-	server.publisher.X = &XPublisher{Token: "test", Store: store.(XPostStore), articleEndpoint: xServer.URL}
+	server.publisher.X = &XPublisher{Token: "test", Store: store.(XPostStore), articleEndpoint: xServer.URL, mediaEndpoint: xServer.URL + "/media", CoverImage: func(_ context.Context, raw string) (image.Image, error) {
+		if raw != "https://art.example/new-cover.png" {
+			t.Error("wrong cover source", raw)
+		}
+		return image.NewRGBA(image.Rect(0, 0, 10, 5)), nil
+	}}
 	server.stageScheduledXArticles(ctx)
 	stages := store.(XArticleStageStore)
 	stage, err := stages.XArticleStage(ctx, p.ID)
@@ -55,6 +72,7 @@ func testStagedXArticle(t *testing.T, store Store) {
 		t.Fatal("no-op save created another draft")
 	}
 	p.Title = "Updated title"
+	p.CoverURL = "https://art.example/new-cover.png"
 	if err := store.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +107,7 @@ func testStagedXArticle(t *testing.T, store Store) {
 	if _, err := server.publisher.X.Deliver(ctx, p, delivery, server.publisher.canonicalURL(p)); err != nil {
 		t.Fatal(err)
 	}
-	if drafts != 2 || len(published) != 1 || published[0] != "/102/publish" {
+	if drafts != 2 || uploads != 1 || len(published) != 1 || published[0] != "/102/publish" {
 		t.Fatal("published wrong draft or created duplicate", drafts, published)
 	}
 	if _, err := server.publisher.X.Deliver(ctx, p, delivery, server.publisher.canonicalURL(p)); err != nil {

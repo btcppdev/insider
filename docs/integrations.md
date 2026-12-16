@@ -139,7 +139,7 @@ The Developer Console's app-only Bearer Token and Consumer Key cannot authorize
 this publishing connection.
 
 An editor opens `/studio/x` and selects **Connect X**. The authorization requests
-`tweet.read`, `tweet.write`, `users.read`, and `offline.access`, uses PKCE and a
+`tweet.read`, `tweet.write`, `users.read`, `offline.access`, and `media`, uses PKCE and a
 single-use callback bound to the initiating editor, and verifies the returned
 username against the configured account. Access and refresh tokens are encrypted
 in PostgreSQL, bound to the client and X user ID. Keep the encryption key across
@@ -152,6 +152,10 @@ allows scheduled and waiting X deliveries to run, so review outstanding deliveri
 before enabling it. An uncertain refresh response or rejected credentials requires
 reconnection. Disconnecting removes Insider's saved tokens, not existing X posts
 or the authorization in X's account settings.
+
+Connections made before cover uploads were added need **Reconnect** to grant
+`media`, then **Enable X publishing** again. Existing text-only credentials can
+still refresh; the media permission is never added silently during a refresh.
 
 The legacy `X_USER_ACCESS_TOKEN` setting remains supported without automatic
 refresh. When OAuth settings are configured, their connection takes precedence
@@ -173,7 +177,16 @@ Both formats use the existing X delivery schedule and editorial permissions.
 Native Articles include the title, subtitle, and public body, or only the protected
 preview with its canonical continuation link. Formatting is converted into X's
 DraftJS blocks: headings, lists, quotes, emphasis, links, code, and tables.
-Inline images and media remain links; native cover/image uploads are not included.
+The saved cover is uploaded through `POST /2/media/upload` and attached as
+`cover_media` when creating the draft. Cover sources use the existing bounded,
+public-address image loader; local uploads are read directly. Images are converted
+to JPEG, flattened onto white, and resized proportionally to at most 2048 pixels
+per side and under X's 5 MB limit. A missing or rejected selected cover fails the
+draft with a visible retry/reconnect message instead of silently omitting artwork.
+Changing the cover URL replaces a scheduled X draft, just like changing its text.
+The saved source URL participates in preview matching and frozen delivery retries;
+uploaded media IDs are only added to the outgoing X request. Inline images and
+primary audio/video media remain links.
 The canonical continuation link is also included for public articles. No protected
 body or media is uploaded. Native delivery takes precedence over `PUBLISH_WEBHOOK_URL`;
 Articles require the user token and never silently fall back to link posts.

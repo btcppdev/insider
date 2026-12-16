@@ -84,6 +84,7 @@ func xArticleDeliveryFixture(t *testing.T, store Store) (*Publication, *Delivery
 	t.Helper()
 	p := testPublication()
 	p.ID, p.Slug, p.XFormat = "", "x-article-"+randomID(), "article"
+	p.CoverURL = "" // Covers have their own upload/retry integration tests.
 	p.Status, p.Kind, p.Access, p.Media = StatusDraft, KindArticle, AccessMembers, nil
 	p.PermanentPaywallAcknowledged = true
 	p.Markdown = "Public opening.\n\n" + EditorPreviewBreak + "\n\nprivate-tail"

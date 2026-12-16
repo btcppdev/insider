@@ -1,0 +1,124 @@
+package insider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"net/http"
+	"time"
+
+	"golang.org/x/image/draw"
+)
+
+// Cover uploads are private and may safely retry. A failed upload must never
+// silently create or publish an Article without the selected artwork.
+func (x *XPublisher) prepareArticleCover(ctx context.Context, token string, payload []byte) ([]byte, error) {
+	var source xArticleSource
+	if err := json.Unmarshal(payload, &source); err != nil {
+		return nil, errors.New("could not read the saved X Article")
+	}
+	if source.CoverURL != "" {
+		if x.CoverImage == nil {
+			return nil, errors.New("X cover uploads are unavailable")
+		}
+		cover, err := x.CoverImage(ctx, source.CoverURL)
+		if err != nil || cover == nil {
+			return nil, errors.New("could not load the X cover; upload a JPG, PNG, GIF, or WebP in Artwork & media")
+		}
+		data, err := xCoverJPEG(cover)
+		if err != nil {
+			return nil, err
+		}
+		id, err := x.uploadArticleCover(ctx, token, data)
+		if err != nil {
+			return nil, err
+		}
+		source.Cover = &xArticleCover{Category: "tweet_image", ID: id}
+	}
+	// Only the documented X request fields leave Insider.
+	return json.Marshal(source.xArticleDraft)
+}
+
+func xCoverJPEG(source image.Image) ([]byte, error) {
+	bounds := source.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	if width < 1 || height < 1 || width > 8192 || height > 8192 || int64(width)*int64(height) > 16_000_000 {
+		return nil, errors.New("X cover dimensions are too large; upload an image no larger than 16 megapixels")
+	}
+	// Retain the full image and aspect ratio, flatten transparency onto white,
+	// and stay comfortably below X's 5 MB image limit.
+	if width >= height && width > 2048 {
+		height, width = max(1, height*2048/width), 2048
+	} else if height > 2048 {
+		width, height = max(1, width*2048/height), 2048
+	}
+	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(canvas, canvas.Bounds(), source, bounds, draw.Over, nil)
+	var result bytes.Buffer
+	if err := jpeg.Encode(&result, canvas, &jpeg.Options{Quality: 90}); err != nil {
+		return nil, err
+	}
+	if result.Len() > 5_000_000 {
+		return nil, errors.New("X cover exceeds 5 MB; upload a smaller image")
+	}
+	return result.Bytes(), nil
+}
+
+func (x *XPublisher) uploadArticleCover(ctx context.Context, token string, data []byte) (string, error) {
+	body, err := json.Marshal(struct {
+		Media    []byte `json:"media"`
+		Category string `json:"media_category"`
+	}{data, "tweet_image"})
+	if err != nil {
+		return "", err
+	}
+	endpoint := x.mediaEndpoint
+	if endpoint == "" {
+		endpoint = "https://api.x.com/2/media/upload"
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", errors.New("could not prepare the X cover upload")
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	client := http.Client{Timeout: 30 * time.Second}
+	if x.HTTP != nil {
+		client = *x.HTTP
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return "", errors.New("could not upload the X cover; Insider will retry")
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		return "", errors.New("X could not authorize the cover upload. Open Studio → X, reconnect to allow media uploads, then enable publishing")
+	}
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("X rejected the cover upload (HTTP %d); Insider will retry", response.StatusCode)
+	}
+	var result struct {
+		Data struct {
+			ID         string `json:"id"`
+			Processing struct {
+				State string `json:"state"`
+			} `json:"processing_info"`
+		} `json:"data"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(response.Body, 64<<10))
+	if decoder.Decode(&result) != nil || ensureJSONEnd(decoder) != nil || !xPostID.MatchString(result.Data.ID) {
+		return "", errors.New("X did not confirm the cover upload; Insider will retry")
+	}
+	if result.Data.Processing.State != "" && result.Data.Processing.State != "succeeded" {
+		return "", errors.New("X has not finished processing the cover; Insider will retry")
+	}
+	return result.Data.ID, nil
+}

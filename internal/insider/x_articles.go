@@ -30,12 +30,20 @@ func (x *XPublisher) deliverArticle(ctx context.Context, delivery *Delivery, sav
 		endpoint = "https://api.x.com/2/articles"
 	}
 	if saved.ArticleID == "" {
+		payload, err := x.prepareArticleCover(ctx, x.Token, saved.Payload)
+		if err != nil {
+			// No Article request has been sent yet: media failures are safe to retry.
+			if saveErr := x.Store.FinishXPost(ctx, saved, "retry", ""); saveErr != nil {
+				return DeliveryResult{}, saveErr
+			}
+			return DeliveryResult{}, err
+		}
 		var response struct {
 			Data struct {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		if err := x.articleRequest(ctx, saved, endpoint+"/draft", saved.Payload, http.StatusCreated, &response); err != nil {
+		if err := x.articleRequest(ctx, saved, endpoint+"/draft", payload, http.StatusCreated, &response); err != nil {
 			return DeliveryResult{}, err
 		}
 		if !xArticleID.MatchString(response.Data.ID) {

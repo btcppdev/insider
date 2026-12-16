@@ -15,6 +15,18 @@ import (
 type xArticleDraft struct {
 	Title   string          `json:"title"`
 	Content xArticleContent `json:"content_state"`
+	Cover   *xArticleCover  `json:"cover_media,omitempty"`
+}
+type xArticleCover struct {
+	Category string `json:"media_category"`
+	ID       string `json:"media_id"`
+}
+
+// Persist the source URL for stable preview matching and delivery retries.
+// This internal field is replaced with uploaded cover_media before sending to X.
+type xArticleSource struct {
+	xArticleDraft
+	CoverURL string `json:"insider_cover_url,omitempty"`
 }
 type xArticleContent struct {
 	Blocks   []xArticleBlock  `json:"blocks"`
@@ -80,7 +92,19 @@ func xArticlePayload(p *Publication, canonical string) (json.RawMessage, error) 
 	if markdownLength > 10000 {
 		return nil, errors.New("X Articles allow at most 10,000 characters of code and table Markdown; shorten those blocks before publishing to X")
 	}
-	return json.Marshal(xArticleDraft{Title: p.Title, Content: content})
+	source := xArticleSource{xArticleDraft: xArticleDraft{Title: p.Title, Content: content}}
+	if strings.TrimSpace(p.CoverURL) != "" {
+		cover, err := url.Parse(strings.TrimSpace(p.CoverURL))
+		if err != nil {
+			return nil, errors.New("the X Article cover needs a valid image URL")
+		}
+		cover = base.ResolveReference(cover)
+		if !validSocialImageURL(cover) {
+			return nil, errors.New("the X Article cover needs a valid image URL")
+		}
+		source.CoverURL = cover.String()
+	}
+	return json.Marshal(source)
 }
 
 func (content *xArticleContent) entity(kind, mutability string, data map[string]string) int {

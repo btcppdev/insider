@@ -17,6 +17,7 @@ func (server *Server) xSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var connection *XConnection
+	mediaUploads := false
 	if server.xAuthorization != nil {
 		var err error
 		connection, err = server.xAuthorization.Store.XConnection(r.Context())
@@ -24,8 +25,13 @@ func (server *Server) xSettings(w http.ResponseWriter, r *http.Request) {
 			server.internalError(w, err)
 			return
 		}
+		if connection != nil {
+			if token, err := server.xAuthorization.decryptToken(connection); err == nil {
+				mediaUploads = xContainsScopes(token.Scope, "media")
+			}
+		}
 	}
-	server.render(w, r, "x.tmpl", pageData{Title: "X · Insider Studio", User: user, StudioSection: "X account", XConnection: connection, XConfigured: server.xAuthorization != nil && server.xAuthorization.Config.Enabled(), XUsername: server.config.X.Username, Notice: r.URL.Query().Get("notice")})
+	server.render(w, r, "x.tmpl", pageData{Title: "X · Insider Studio", User: user, StudioSection: "X account", XConnection: connection, XMediaUploads: mediaUploads, XConfigured: server.xAuthorization != nil && server.xAuthorization.Config.Enabled(), XUsername: server.config.X.Username, Notice: r.URL.Query().Get("notice")})
 }
 func (server *Server) xEditorAction(w http.ResponseWriter, r *http.Request) *User {
 	user := server.requireEditor(w, r)
@@ -100,7 +106,7 @@ func (server *Server) xCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := x.token(r.Context(), url.Values{"grant_type": {"authorization_code"}, "code": {r.URL.Query().Get("code")}, "redirect_uri": {strings.TrimRight(server.config.BaseURL, "/") + "/auth/x/callback"}, "code_verifier": {attempt.Verifier}})
 	if err == nil && (token.RefreshToken == "" || !xHasScopes(token.Scope)) {
-		err = errors.New("X did not grant publishing and offline access; reconnect and approve the requested permissions")
+		err = errors.New("X did not grant publishing, media uploads, and offline access; reconnect and approve the requested permissions")
 	}
 	var connection *XConnection
 	if err == nil {

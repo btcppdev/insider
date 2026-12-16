@@ -87,6 +87,7 @@ type pageData struct {
 	XArticlePreview     *xArticlePreview
 	XConnection         *XConnection
 	XConfigured         bool
+	XMediaUploads       bool
 	XUsername           string
 	PodcastDesk         *podcastDesk
 	PodcastShow         *PodcastShow
@@ -212,12 +213,12 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 		server.publisher.YouTube = server.youtube
 	}
 	if xStore, ok := store.(XPostStore); ok && config.XUserAccessToken != "" {
-		server.publisher.X = &XPublisher{Token: config.XUserAccessToken, Store: xStore, HTTP: server.httpClient}
+		server.publisher.X = &XPublisher{Token: config.XUserAccessToken, Store: xStore, HTTP: server.httpClient, CoverImage: server.socialCover}
 	}
 	if connectionStore, ok := store.(XConnectionStore); ok && config.X.Enabled() {
 		server.xAuthorization = &XAuthorization{Config: config.X, Store: connectionStore, HTTP: server.httpClient}
 		if xStore, ok := store.(XPostStore); ok {
-			server.publisher.X = &XPublisher{Store: xStore, HTTP: server.httpClient, TokenSource: func(ctx context.Context) (string, error) { return server.xAuthorization.access(ctx, true) }}
+			server.publisher.X = &XPublisher{Store: xStore, HTTP: server.httpClient, CoverImage: server.socialCover, TokenSource: func(ctx context.Context) (string, error) { return server.xAuthorization.access(ctx, true) }}
 		}
 	}
 	return server

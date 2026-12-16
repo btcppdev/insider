@@ -13,6 +13,7 @@
       <form method="post" action="/studio/x/publishing"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="enabled" value="{{if .XConnection.PublishingEnabled}}false{{else}}true{{end}}">
         {{if .XConnection.PublishingEnabled}}<button class="button button--secondary">Pause X publishing</button>{{else}}<p>Enabling publishing also resumes X deliveries waiting for a connection. Review those in Studio first.</p><button class="button" {{if .XConnection.ReconnectRequired}}disabled{{end}}>Enable X publishing</button>{{end}}
       </form>
+      {{if not .XMediaUploads}}<p>Reconnect to allow cover image uploads. After reconnecting, enable publishing again.</p>{{end}}
       <form method="post" action="/studio/x/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary">Reconnect @{{.XUsername}}</button></form>
       <form method="post" action="/studio/x/disconnect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button--secondary">Disconnect</button></form>
       {{else}}<p>X connection settings are unavailable. Contact the site administrator.</p>{{end}}
@@ -21,6 +22,6 @@
       <form method="post" action="/studio/x/connect"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button">Connect X →</button></form>
     {{else}}<h2>Connection not configured</h2><p>The X app credentials need to be installed before connecting.</p>{{end}}
   </section>
-  <section class="editor-test-panel"><div><h2>Publish from your article.</h2><p>In Settings &amp; publishing, select X and choose Link post or Native Article. Your saved schedule controls delivery. Insider refreshes the account authorization automatically.</p><p>Native Articles require an eligible X account. Public stories include the full text; protected stories include their preview and continuation link. Images remain links.</p></div></section>
+  <section class="editor-test-panel"><div><h2>Publish from your article.</h2><p>In Settings &amp; publishing, select X and choose Link post or Native Article. Your saved schedule controls delivery. Insider refreshes the account authorization automatically.</p><p>Native Articles require an eligible X account. Public stories include the full text; protected stories include their preview and continuation link. Your saved cover is uploaded automatically. Images inside the article remain links.</p></div></section>
 </section>
 {{end}}

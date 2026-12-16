@@ -225,6 +225,10 @@ func (x *XPublisher) StageArticle(ctx context.Context, p *Publication, canonical
 }
 
 func (x *XPublisher) createStagedDraft(ctx context.Context, token, endpoint string, payload []byte) (string, error) {
+	payload, err := x.prepareArticleCover(ctx, token, payload)
+	if err != nil {
+		return "", err
+	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", err

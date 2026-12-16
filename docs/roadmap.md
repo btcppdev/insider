@@ -481,7 +481,8 @@ X delivery supports a per-publication choice of link post or native Article thro
 the official draft/publish endpoints. Native Articles preserve public formatting
 and the protected preview boundary with a canonical continuation link. Draft IDs
 and requests are persisted across retries; ambiguous responses require review.
-Native cover/image uploads and corrections to existing X Articles remain follow-up
+Native cover uploads are supported, including replacements after saved edits.
+Inline image uploads and corrections to published X Articles remain follow-up
 work. Insider remains the canonical publishing destination.
 
 ## V2: Shorts editor

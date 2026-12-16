@@ -17,7 +17,8 @@ import (
 	"time"
 )
 
-const xOAuthScopes = "tweet.read tweet.write users.read offline.access"
+const xOAuthPublishingScopes = "tweet.read tweet.write users.read offline.access"
+const xOAuthScopes = xOAuthPublishingScopes + " media"
 
 type XConfig struct{ ClientID, ClientSecret, Username, TokenKey string }
 
@@ -86,17 +87,22 @@ func (x *XAuthorization) token(ctx context.Context, values url.Values) (xOAuthTo
 	if response.StatusCode != http.StatusOK || decoder.Decode(&token) != nil || ensureJSONEnd(decoder) != nil || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "bearer") || token.ExpiresIn <= 0 || token.ExpiresIn > 366*24*3600 {
 		return xOAuthToken{}, errXReconnect
 	}
-	if token.Scope != "" && !xHasScopes(token.Scope) {
+	// Existing text-only authorizations may still refresh. Requesting the new
+	// media scope requires an editor to reconnect, not a background refresh.
+	if token.Scope != "" && !xContainsScopes(token.Scope, xOAuthPublishingScopes) {
 		return xOAuthToken{}, errXReconnect
 	}
 	return token, nil
 }
 func xHasScopes(scopes string) bool {
+	return xContainsScopes(scopes, xOAuthScopes)
+}
+func xContainsScopes(scopes, required string) bool {
 	got := map[string]bool{}
 	for _, scope := range strings.Fields(scopes) {
 		got[scope] = true
 	}
-	for _, scope := range strings.Fields(xOAuthScopes) {
+	for _, scope := range strings.Fields(required) {
 		if !got[scope] {
 			return false
 		}
