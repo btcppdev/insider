@@ -1,7 +1,10 @@
 package insider
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -72,8 +75,134 @@ func TestCreateArticleTipProxiesTrustedPublicationMetadata(t *testing.T) {
 	if invoice.LightningURI != "lightning:"+invoice.PaymentRequest {
 		t.Fatalf("untrusted Lightning URI was not replaced: %q", invoice.LightningURI)
 	}
+	if invoice.QRCodeURL != "/api/tips/tip_123/qr" {
+		t.Fatalf("QR URL = %q", invoice.QRCodeURL)
+	}
 	if invoice.ExpiresAt != expiresAt || invoice.Status != "unpaid" {
 		t.Fatalf("invoice = %#v", invoice)
+	}
+}
+
+func TestTipRetriesRecoverPendingAndFinishedPayments(t *testing.T) {
+	for _, state := range []string{"creating", "paid", "expired", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Idempotency-Key") != "same-attempt" {
+					t.Error("lost retry key")
+				}
+				json.NewEncoder(w).Encode(TipInvoice{ID: "tip_retry", AmountSats: 1000, Status: state, PaymentRequest: "lnbc1000n1staleinvoice", QRCodeURL: "https://example.org/untrusted", LightningURI: "javascript:alert(1)"})
+			}))
+			defer upstream.Close()
+			r := httptest.NewRequest(http.MethodPost, "/api/articles/relay-policy/tips", strings.NewReader(`{"amount_sats":1000}`))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Idempotency-Key", "same-attempt")
+			w := httptest.NewRecorder()
+			tipTestServer(upstream.URL).Routes().ServeHTTP(w, r)
+			want := http.StatusOK
+			if state == "creating" {
+				want = http.StatusAccepted
+			}
+			var got TipInvoice
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != want || got.ID != "tip_retry" || got.Status != state || got.PaymentRequest != "" || got.QRCodeURL != "" || got.LightningURI != "" {
+				t.Fatalf("retry response: %d %#v", w.Code, got)
+			}
+		})
+	}
+}
+
+func TestTipStatusRecoversInvoiceAndHidesExpiredOrPaidRequests(t *testing.T) {
+	for _, state := range []string{"unpaid", "expired", "paid", "creating", "malformed", "wrong-id"} {
+		t.Run(state, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				v := TipInvoice{ID: "tip_retry", AmountSats: 1000, Status: state, PaymentRequest: "lnbc1000n1testinvoice", ExpiresAt: time.Now().Add(time.Minute), QRCodeURL: "https://example.org/qr", LightningURI: "javascript:alert(1)"}
+				if state == "expired" {
+					v.Status = "unpaid"
+					v.ExpiresAt = time.Now().Add(-time.Minute)
+				}
+				if state == "malformed" {
+					v.Status = "unpaid"
+					v.PaymentRequest = ""
+				}
+				if state == "wrong-id" {
+					v.Status = "paid"
+					v.ID = "different"
+				}
+				json.NewEncoder(w).Encode(v)
+			}))
+			defer upstream.Close()
+			w := httptest.NewRecorder()
+			tipTestServer(upstream.URL).Routes().ServeHTTP(w, httptest.NewRequest("GET", "/api/tips/tip_retry", nil))
+			if state == "malformed" || state == "wrong-id" {
+				if w.Code != http.StatusBadGateway {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				return
+			}
+			var got TipInvoice
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 200 {
+				t.Fatal(w.Code)
+			}
+			if state == "unpaid" {
+				if got.QRCodeURL != "/api/tips/tip_retry/qr" || got.LightningURI != "lightning:"+got.PaymentRequest || got.PaymentRequest == "" {
+					t.Fatal(got)
+				}
+			} else if got.PaymentRequest != "" || got.QRCodeURL != "" || got.LightningURI != "" {
+				t.Fatal("stale payment controls", got)
+			}
+		})
+	}
+}
+
+func TestTipQRServesOnlyBoundedPNGWithoutRedirectingCredentials(t *testing.T) {
+	var redirected atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
+	defer target.Close()
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		want int
+	}{{"png", 200}, {"html", 502}, {"oversized", 502}, {"expired", 409}, {"redirect", 502}} {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/tips/tip_123/qr" || r.Header.Get("Authorization") != "Bearer tip-secret" {
+					t.Error("incorrect QR proxy request")
+				}
+				switch test.name {
+				case "png":
+					w.Write(encoded.Bytes())
+				case "html":
+					io.WriteString(w, "<script>alert(1)</script>")
+				case "oversized":
+					w.Write(encoded.Bytes())
+					io.WriteString(w, strings.Repeat("x", 512<<10))
+				case "expired":
+					w.WriteHeader(http.StatusConflict)
+				case "redirect":
+					http.Redirect(w, r, target.URL, http.StatusFound)
+				}
+			}))
+			defer upstream.Close()
+			w := httptest.NewRecorder()
+			tipTestServer(upstream.URL+"/tips").Routes().ServeHTTP(w, httptest.NewRequest("GET", "/api/tips/tip_123/qr", nil))
+			if w.Code != test.want || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			if test.name == "png" && (!bytes.Equal(w.Body.Bytes(), encoded.Bytes()) || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("X-Content-Type-Options") != "nosniff") {
+				t.Fatal("unsafe or altered QR")
+			}
+		})
+	}
+	if redirected.Load() != 0 {
+		t.Fatal("followed QR redirect")
 	}
 }
 

@@ -81,12 +81,12 @@ func TestRecurringMembershipConsentAndCheckout(t *testing.T) {
 	cookies := httptest.NewRecorder()
 	server.sessions.Create(cookies, user)
 	cookie := cookies.Result().Cookies()[0]
-	get := httptest.NewRequest("GET", "/account", nil)
+	get := httptest.NewRequest("GET", "/checkout", nil)
 	get.AddCookie(cookie)
 	_, csrf := server.sessions.Current(get)
 	page := httptest.NewRecorder()
 	server.Routes().ServeHTTP(page, get)
-	if page.Code != 200 || !strings.Contains(page.Body.String(), "renews automatically until I cancel") || !strings.Contains(page.Body.String(), "$21/month + tax") {
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "agree to automatic renewal") || !strings.Contains(page.Body.String(), "plus applicable tax") {
 		t.Fatal("missing renewal disclosure", page.Code, page.Body.String())
 	}
 	for _, text := range []string{"Buy a fixed term", "Bitcoin / Lightning", "One month ·", "awaiting the shared"} {

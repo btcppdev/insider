@@ -1,11 +1,11 @@
 {{define "content"}}
 {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
 <article class="article">
-  <div class="article-register"><span>ENTRY / {{protocolID .Publication.Slug}}</span><span>SERIES / {{seriesLabel .Publication}}</span><span>ACCESS / {{.AccessLabel}}</span></div>
+  <div class="article-register"><span>ENTRY / {{protocolID .Publication.Slug}}</span><a href="{{sectionURL .Publication}}">SECTION / {{seriesLabel .Publication}}</a><span>ACCESS / {{.AccessLabel}}</span></div>
   <header class="article-header">
-    <div class="story-meta"><span>{{.Publication.Kind}}</span><span>{{seriesLabel .Publication}}</span><span>{{readingTime .Publication}} min read</span><span>{{.AccessLabel}}</span></div>
+    <div class="story-meta"><span>{{.Publication.Kind}}</span><a href="{{sectionURL .Publication}}">{{seriesLabel .Publication}}</a><span>{{readingTime .Publication}} min read</span><span>{{.AccessLabel}}</span></div>
     <h1>{{.Publication.Title}}</h1><p class="article-dek">{{.Publication.Dek}}</p>
-    <div class="article-byline">{{range .Publication.Authors}}<div class="article-author">{{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="avatar avatar--large">{{initials .Name}}</span>{{end}}<div><p>By {{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</p><time>Published {{date $.Publication.PublishedAt}}</time></div></div>{{end}}</div>
+    <div class="article-byline">{{range .Publication.Authors}}{{with displayAuthor .}}<div class="article-author">{{template "author-avatar" .}}<div><p>By <a href="{{authorURL .}}">{{.Name}}</a></p><time>Published {{date $.Publication.PublishedAt}}</time></div></div>{{end}}{{end}}</div>
   </header>
   {{if or (ne .Publication.Access "public") .Publication.PublicAt .Publication.PublicAccessCredit .Publication.PublicAccessCredits .Publication.PublicAccessContributorCount .OpenAccessCampaign}}
   <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy">
@@ -57,16 +57,21 @@
       {{if .ArticlePreview}}
       <div class="member-preview">
         <div class="prose member-preview__body">{{safeHTML .Publication.HTML}}</div>
-        <section class="paywall paywall--preview">
+        <section class="paywall paywall--preview{{if and (not .ServiceClosed) (eq .ArticleAccess "members")}} paywall--purchase{{end}}">
 	          {{if .ServiceClosed}}<h2>This preview remains available.</h2><p>Insider Edition has closed. Paid and subscriber access has ended.</p>{{else if eq .ArticleAccess "subscribers"}}
 	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
 	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{.SubscribeLabel}} →</button></form>
-	          <a class="paywall-signin" href="/auth/login">Already subscribed? Sign in</a>
+	          {{if not .User}}<a class="paywall-signin" href="{{.SignInURL}}">Already subscribed? Sign in</a>{{end}}
 	          {{else}}
-	          <h2>Keep reading past the member line.</h2><p>{{.AccessExplanation}}</p>
-	          {{if and .OpenAccessCheckout .User}}<form class="paywall-purchase" method="post" action="/p/{{.Publication.Slug}}/purchase"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}"><fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset><div class="paywall-actions"><button class="button button--secondary" type="submit">Unlock this article · {{formatUSD 210}}</button><a class="button" href="{{.MembershipURL}}">Become a member →</a></div></form>{{else}}<div class="paywall-actions">{{if and .OpenAccessCampaign .OpenAccessCheckout}}<a class="button button--secondary" href="#fund-open-access">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</a>{{else if .ArticlePurchaseURL}}<a class="button button--secondary" href="{{.ArticlePurchaseURL}}">Buy this article</a>{{end}}<a class="button" href="{{.MembershipURL}}">Become a member →</a></div>{{end}}
-	          {{if .OpenAccessCheckout}}<p class="gift-paywall-link"><a href="/p/{{.Publication.Slug}}/share">Share this article →</a><span>Buy extra reads and share a gift link.</span></p>{{end}}
-	          {{if not .User}}<a class="paywall-signin" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Already a member? Sign in</a>{{end}}
+	          <h2>Keep reading.</h2>
+	          {{if not .User}}<div class="paywall-returning"><p>Already a member or bought this article?</p><a class="button paywall-login" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}"><span>Sign in to read</span><span aria-hidden="true">→</span></a></div>{{end}}
+	          {{if or .OpenAccessCheckout .ArticlePurchaseURL}}
+	          <a class="button paywall-primary" data-funnel-offer="article" href="{{if .OpenAccessCheckout}}/checkout?article={{.Publication.Slug}}{{else}}{{.ArticlePurchaseURL}}{{end}}"><span>Unlock this article{{if .OpenAccessCheckout}} · {{formatUSD 210}}{{end}}</span><span aria-hidden="true">→</span></a>
+	          <div class="paywall-membership"><p>Want every member story?</p><a data-funnel-offer="annual" href="{{.MembershipURL}}">Explore membership <span aria-hidden="true">→</span></a></div>
+	          {{else}}
+	          <p class="paywall-benefit">Get every member story with Insider.</p>
+	          <a class="button paywall-primary" data-funnel-offer="annual" href="{{.MembershipURL}}"><span>Become a member</span><span aria-hidden="true">→</span></a>
+	          {{end}}
 	          {{end}}
         </section>
       </div>
@@ -79,8 +84,7 @@
       <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget">
         <div class="article-support__intro">
           <h2>Send some signal back.</h2>
-          <p>Tip this story over Lightning. bitcoin++ records the support against this byline and verifies settlement before calling it paid.</p>
-          <p class="tip-provider" data-tip-provider>Checking for a WebLN wallet…</p>
+          <p>Support Insider’s reporting with a Lightning tip. Received by bitcoin++ and credited to this story.</p>
         </div>
         <div class="tip-controls">
           <div class="tip-amounts" role="group" aria-label="Tip amount in sats">
@@ -90,12 +94,22 @@
             <label><span>Custom</span><input data-tip-custom type="number" min="21" max="1000000" inputmode="numeric" placeholder="SATS" aria-label="Custom tip amount in sats"></label>
           </div>
           <button class="button tip-pay" type="button" data-tip-pay>⚡ Tip with Lightning</button>
-          <div class="tip-invoice" data-tip-invoice hidden>
-            <a class="button button--secondary" data-tip-wallet href="#">Open Lightning wallet</a>
-            <button class="tip-copy" type="button" data-tip-copy>Copy invoice</button>
-            <details><summary>Show invoice</summary><code data-tip-request></code></details>
-          </div>
-          <p class="tip-status" data-tip-status role="status" aria-live="polite"></p>
+          <dialog class="tip-dialog" data-tip-dialog aria-labelledby="tip-dialog-title">
+            <button class="tip-dialog__close" data-tip-close type="button" aria-label="Close tip payment">×</button>
+            <h2 id="tip-dialog-title">Tip this story</h2>
+            <p class="tip-dialog__amount" data-tip-total></p>
+            <p class="tip-status" data-tip-status role="status" aria-live="polite"></p>
+            <div class="tip-invoice" data-tip-invoice hidden>
+              <img class="tip-qr" data-tip-qr width="280" height="280" alt="Scan to pay with Lightning">
+              <p class="tip-expiry" data-tip-expiry></p>
+              <p class="tip-expiry" data-tip-author-share></p>
+              <a class="button button--secondary" data-tip-wallet href="#">Open Lightning wallet</a>
+              <button class="button button--secondary" type="button" data-tip-webln hidden>Pay with connected wallet</button>
+              <button class="tip-copy" type="button" data-tip-copy>Copy invoice</button>
+              <code class="tip-request" data-tip-request></code>
+            </div>
+            <button class="button" type="button" data-tip-retry hidden>Try again</button>
+          </dialog>
         </div>
       </section>
 	      {{end}}
@@ -107,15 +121,12 @@
 	          <span>{{.Kind}}</span><b>{{.Title}}</b><p>{{.Description}}</p><em>Open on btcpp.dev ↗</em>
 	        </a>{{end}}
 	      </div>{{else}}<div class="article-context__people">
-	        {{range .Publication.Authors}}
-	        {{if .ProfileURL}}<a class="article-context__person" href="{{.ProfileURL}}">
-	          {{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="article-context__avatar" aria-hidden="true">{{initials .Name}}</span>{{end}}
-	          <span><b>{{.Name}}</b><small>Profile on btcpp.dev ↗</small></span>
-	        </a>{{else}}<div class="article-context__person">
-	          {{if .PhotoURL}}<img src="{{.PhotoURL}}" alt="">{{else}}<span class="article-context__avatar" aria-hidden="true">{{initials .Name}}</span>{{end}}
-	          <span><b>{{.Name}}</b><small>Contributor</small></span>
-	        </div>{{end}}
-	        {{end}}
+	        {{range .Publication.Authors}}{{with displayAuthor .}}
+	        <a class="article-context__person" href="{{authorURL .}}">
+	          {{template "author-avatar" .}}
+	          <span><b>{{.Name}}</b><small>All articles →</small></span>
+	        </a>
+	        {{end}}{{end}}
 	      </div>{{end}}
 	      <div class="article-context__links">
 	        <span>Related on <span class="brand-name">bitcoin++</span></span>

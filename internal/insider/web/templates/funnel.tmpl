@@ -1,0 +1,19 @@
+{{define "content"}}
+<div class="studio-panel">
+  <header class="studio-page-heading"><div><h1>Reader conversion<span aria-hidden="true">.</span></h1><p class="studio-description">From the paywall to a paid read.</p></div></header>
+  {{with .Funnel}}
+  <form method="get" action="/studio/funnel" class="funnel-filters">
+    <label>Period<select name="days"><option value="7" {{if eq .Days "7"}}selected{{end}}>Last 7 days</option><option value="30" {{if eq .Days "30"}}selected{{end}}>Last 30 days</option></select></label>
+    <label>Article<select name="article"><option value="">All articles</option>{{range .Publications}}<option value="{{.ID}}" {{if eq $.Funnel.Filter.ArticleID .ID}}selected{{end}}>{{.Title}}</option>{{end}}</select></label>
+    <label>Reader at entry<select name="audience"><option value="">Everyone</option><option value="anonymous" {{if eq .Filter.Audience "anonymous"}}selected{{end}}>Signed out</option><option value="signed_in" {{if eq .Filter.Audience "signed_in"}}selected{{end}}>Signed in</option></select></label>
+    <label>Device<select name="device"><option value="">All devices</option><option value="mobile" {{if eq .Filter.Device "mobile"}}selected{{end}}>Mobile</option><option value="desktop" {{if eq .Filter.Device "desktop"}}selected{{end}}>Desktop</option></select></label>
+    <label>Offer selected<select name="offer"><option value="">All offers</option><option value="article" {{if eq .Filter.Offer "article"}}selected{{end}}>Article</option><option value="monthly" {{if eq .Filter.Offer "monthly"}}selected{{end}}>Monthly</option><option value="annual" {{if eq .Filter.Offer "annual"}}selected{{end}}>Annual</option></select></label>
+    <label>Payment selected<select name="provider"><option value="">All methods</option><option value="stripe" {{if eq .Filter.Provider "stripe"}}selected{{end}}>Card</option><option value="opennode" {{if eq .Filter.Provider "opennode"}}selected{{end}}>Lightning</option></select></label>
+    <button class="button" type="submit">Apply filters</button>
+  </form>
+  <table class="funnel-table"><thead><tr><th scope="col">Stage</th><th scope="col">Browser journeys</th></tr></thead><tbody>{{range .Rows}}<tr><th scope="row">{{.Label}}</th><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  <p class="studio-description">Counts deduplicate repeat visits within a 24-hour browser journey. Signed-in readers skip sign-in; direct checkout visits skip the paywall. Offer and payment filters show interested journeys, then purchases and article access for that selection.</p>
+  <p class="studio-description">Payments come from verified commerce settlement, including readers who close the tab. Views require JavaScript and respect browser tracking opt-outs. Device type is approximate. Only the last 30 days are retained; these counts are not a revenue or retention report.</p>
+  {{end}}
+</div>
+{{end}}

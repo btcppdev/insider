@@ -15,6 +15,13 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	RecordFunnelEvent(context.Context, FunnelEvent) error
+	RecordFunnelCheckout(context.Context, FunnelCheckout) error
+	RecordFunnelPayment(context.Context, FunnelPayment) error
+	FunnelCounts(context.Context, FunnelFilter) ([]FunnelCount, error)
+	PruneFunnel(context.Context, time.Time) error
+	TipSharePolicy(context.Context) (TipSharePolicy, error)
+	UpdateTipSharePolicy(context.Context, *User, int64, string, *int, map[string]int) error
 	PodcastShow(context.Context) (PodcastShow, error)
 	SavePodcastShow(context.Context, *PodcastShow, *User, int64) error
 	DraftReview(context.Context, string, *User) (*DraftReview, error)
@@ -37,6 +44,7 @@ type Store interface {
 	DueCampaignReports(context.Context, time.Time) ([]*Delivery, error)
 	MergeMailerResults(context.Context, []directMailerResult) ([]directMailerResult, error)
 	AcceptBillingLifecycle(context.Context, BillingLifecycleEvent, string) error
+	DueRenewalReminders(context.Context, time.Time, int) ([]BillingLifecycleEvent, error)
 	ReconcileClosureDeliveries(context.Context, time.Time) error
 	SaveServiceClosure(context.Context, ServiceClosure, time.Time) error
 	ServiceClosure(context.Context) (*ServiceClosure, error)
@@ -109,6 +117,10 @@ type Store interface {
 }
 
 type MemoryStore struct {
+	funnelEvents              map[string]FunnelEvent
+	funnelCheckouts           map[string]FunnelCheckout
+	funnelPayments            map[string]FunnelPayment
+	tipShareHistory           []TipSharePolicy
 	articleHeaders            map[string][]byte
 	podcastShow               *PodcastShow
 	draftReviews              map[string]*DraftReview

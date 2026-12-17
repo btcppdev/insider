@@ -15,6 +15,7 @@ const (
 	transactionalEmailProcessing = "processing"
 	transactionalEmailSent       = "sent"
 	transactionalEmailErased     = "erased"
+	transactionalEmailCancelled  = "cancelled"
 )
 
 type TransactionalEmailJob struct {
@@ -51,7 +52,7 @@ func (job *TransactionalEmailJob) Validate() error {
 
 func validTransactionalEmailKind(kind string) bool {
 	switch kind {
-	case "insider.subscription_confirmation", "insider.editorial_test", "insider.receipt", "insider.receipt_adjustment", "insider.subscription_cancellation":
+	case "insider.subscription_confirmation", "insider.editorial_test", "insider.receipt", "insider.receipt_adjustment", "insider.subscription_cancellation", renewalReminderKind:
 		return true
 	default:
 		return false
@@ -63,6 +64,19 @@ func sameTransactionalEmail(left, right *TransactionalEmailJob) bool {
 		left.Message.SubscriberID == right.Message.SubscriberID && left.Message.PersonID == right.Message.PersonID && left.Message.Kind == right.Message.Kind && left.Message.IdempotencyKey == right.Message.IdempotencyKey &&
 		left.Message.Recipient.Email == right.Message.Recipient.Email && left.Message.Subject == right.Message.Subject &&
 		left.Message.Text == right.Message.Text && left.Message.HTML == right.Message.HTML
+}
+
+// Receipt facts are verified before enqueueing. A later template deployment may
+// change their HTML without changing the receipt or its intended recipient.
+// Keep the first queued message intact instead of failing a payment replay or
+// creating another email. Worker updates still require an exact message match.
+func sameTransactionalEmailReplay(saved, incoming *TransactionalEmailJob) bool {
+	if saved != nil && incoming != nil && (saved.Message.Kind == "insider.receipt" || saved.Message.Kind == "insider.receipt_adjustment") {
+		copy := *incoming
+		copy.Message.HTML = saved.Message.HTML
+		return sameTransactionalEmail(saved, &copy)
+	}
+	return sameTransactionalEmail(saved, incoming)
 }
 
 func cloneTransactionalEmail(job *TransactionalEmailJob) *TransactionalEmailJob {
@@ -94,7 +108,7 @@ func (store *MemoryStore) EnqueueTransactionalEmail(_ context.Context, job *Tran
 		}
 	}
 	if existing := store.transactionalEmails[job.Message.IdempotencyKey]; existing != nil {
-		if !sameTransactionalEmail(existing, job) {
+		if !sameTransactionalEmailReplay(existing, job) {
 			return false, ErrOpenAccessConflict
 		}
 		*job = *cloneTransactionalEmail(existing)
@@ -144,7 +158,7 @@ func (store *MemoryStore) ClaimTransactionalEmails(_ context.Context, worker str
 }
 
 func (store *MemoryStore) UpdateTransactionalEmail(_ context.Context, update *TransactionalEmailJob) error {
-	if update == nil || (update.State != transactionalEmailPending && update.State != transactionalEmailSent) || strings.TrimSpace(update.LeasedBy) == "" {
+	if update == nil || (update.State != transactionalEmailPending && update.State != transactionalEmailSent && update.State != transactionalEmailCancelled) || strings.TrimSpace(update.LeasedBy) == "" {
 		return errors.New("valid transactional email update is required")
 	}
 	store.mu.Lock()
@@ -208,7 +222,7 @@ func (store *PostgresStore) EnqueueTransactionalEmail(ctx context.Context, job *
 	if err != nil {
 		return false, err
 	}
-	if !sameTransactionalEmail(loaded, job) {
+	if !sameTransactionalEmailReplay(loaded, job) {
 		return false, ErrOpenAccessConflict
 	}
 	*job = *loaded
@@ -248,7 +262,7 @@ func (store *PostgresStore) ClaimTransactionalEmails(ctx context.Context, worker
 }
 
 func (store *PostgresStore) UpdateTransactionalEmail(ctx context.Context, update *TransactionalEmailJob) error {
-	if update == nil || (update.State != transactionalEmailPending && update.State != transactionalEmailSent) || strings.TrimSpace(update.LeasedBy) == "" {
+	if update == nil || (update.State != transactionalEmailPending && update.State != transactionalEmailSent && update.State != transactionalEmailCancelled) || strings.TrimSpace(update.LeasedBy) == "" {
 		return errors.New("valid transactional email update is required")
 	}
 	command, err := store.pool.Exec(ctx, `UPDATE insider_transactional_email_outbox SET
@@ -297,9 +311,12 @@ func (server *Server) processTransactionalEmails(ctx context.Context, maximum in
 	if strings.TrimSpace(server.config.MailerEndpoint) == "" || maximum <= 0 {
 		return
 	}
+	server.enqueueDueRenewalReminders(ctx, time.Now().UTC(), maximum)
 	processed := 0
 	for processed < maximum {
-		limit := 10
+		// Renewal verification can make a provider call. Claim immediately before
+		// sending so later messages cannot outlive their lease while waiting.
+		limit := 1
 		if remaining := maximum - processed; remaining < limit {
 			limit = remaining
 		}
@@ -316,6 +333,8 @@ func (server *Server) processTransactionalEmails(ctx context.Context, maximum in
 			now := time.Now().UTC()
 			if err == nil {
 				job.State, job.LastError, job.AcceptedAt = transactionalEmailSent, "", &now
+			} else if errors.Is(err, errRenewalReminderObsolete) {
+				job.State, job.LastError = transactionalEmailCancelled, "Renewal reminder no longer applies"
 			} else {
 				job.State, job.LastError, job.AvailableAt = transactionalEmailPending, err.Error(), now.Add(deliveryRetryDelay(job.Attempts))
 			}
@@ -352,6 +371,11 @@ func (server *Server) sendTransactionalEmail(ctx context.Context, message transa
 	}
 	if !allowed {
 		return ErrAccountDeleted
+	}
+	if message.Kind == renewalReminderKind {
+		if err := server.checkRenewalReminder(ctx, message, time.Now().UTC()); err != nil {
+			return err
+		}
 	}
 
 	_, err = (DirectMailer{Endpoint: server.config.MailerEndpoint, Secret: server.config.MailerSecret,

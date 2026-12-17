@@ -19,7 +19,7 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - explicit X-post embeds with canonical fallback links for email and script-blocked browsers;
 - responsive, lazy-loaded YouTube embeds using Privacy Enhanced Mode with email fallback links;
 - direct YouTube publishing to a separately authorized Insider channel, with resumable video uploads, processing status, and existing editorial permissions;
-- article-level Lightning tips with native WebLN/Alby payment and wallet-link/copy fallbacks;
+- article-level Lightning tips with an immediate QR checkout, wallet links, and optional WebLN/Alby payment;
 - HTML email rendering and privacy-preserving, first-party open tracking;
 - NIP-23 long-form payload generation and durable delivery state;
 - a Substack-compatible mixed discovery feed at `/feed` plus an Apple-compatible podcast feed with stable GUIDs and enclosures;
@@ -212,7 +212,11 @@ Digests appear in Studio and the editorial API as read-only `kind=digest` record
 but never in the public archive, search, RSS, or public article URLs. Migration
 `008_weekly_digests.sql` adds recurring schedules and the email-only digest kind.
 
-When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles show a Lightning tip control. Compatible wallets such as Alby are detected through native WebLN, but permission and payment are requested only after a reader click. Invoice creation and verified settlement remain behind the authenticated bitcoin++ endpoint; the browser receives no OpenNode or future Core Lightning credentials.
+When `BTCPP_TIP_ENDPOINT` and `BTCPP_TIP_TOKEN` are configured, accessible articles with linked authors show a Lightning tip control. Clicking it opens a payment window and displays the OpenNode invoice QR as soon as it is created. Readers can scan it, open a wallet, copy the invoice, or explicitly choose a connected WebLN/Alby wallet. Closing or reloading the page reuses the current attempt; expired invoices can be replaced. There is no separate enable switch.
+
+The bitcoin++ payment service receives tips into its existing OpenNode account and verifies settlement directly with OpenNode, including after the reader closes the page. By default, 20% of the gross tip accrues to the authors, split equally before payment fees. Global administrators manage the default at **Studio → Tip settings** (`/studio/settings/tips`). Editors customize a piece's author pool and individual shares through **Settings & publishing → Lightning tips → Manage author tip shares**. Each invoice freezes its policy version and exact satoshi allocation, so later settings changes never rewrite existing invoices or earnings. Authors can see verified accruals and reversals in **Earnings**; withdrawals are not implemented. Tips do not grant membership access.
+
+Deploy bitcoin++ migrations `194_insider_article_tips.sql` and `195_insider_tip_earnings.sql` and the companion routes before this checkout. Insider migration `023_tip_share_policy.sql` stores the settings history. Accounts classification and payment-health API coverage still need integration; see [the service contract](docs/btcpp-integration.md#7-article-tip-payment-service).
 
 `BTCPP_ARTICLE_PURCHASE_URL` is an optional transitional fallback. The implemented target handoff uses `BTCPP_COMMERCE_CHECKOUT_ENDPOINT` plus `BTCPP_COMMERCE_TOKEN`: Insider selects the product, article allocation, signed-in bitcoin++ person, return URLs, provider, quote expiry, and optional public attribution, then asks shared commerce to revalidate the product and create an idempotent provider checkout. Shared commerce reports verified settlements to `POST /api/internal/commerce/open-access` with the separate `INSIDER_COMMERCE_FULFILLMENT_TOKEN`. Browser success redirects never change access. The same boundary powers the $21 one-month and $210 one-year fixed terms at `/account`. With `INSIDER_RECURRING_MEMBERSHIP_ENABLED=true`, readers can explicitly choose automatic card renewal and manage cancellation on Insider. See [integration configuration](docs/integrations.md) for shared lifecycle delivery and rollout requirements.
 

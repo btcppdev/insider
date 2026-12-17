@@ -76,6 +76,7 @@ type Server struct {
 	contextLinkMu     sync.Mutex
 	contextLinks      map[string]contextLinkCacheEntry
 	socialCards       *socialCardCache
+	authorProfiles    *authorProfileCache
 	nostrSigner       NostrSigner
 	nostrPublisher    NostrEventPublisher
 	transactionalWake chan struct{}
@@ -84,6 +85,13 @@ type Server struct {
 }
 
 type pageData struct {
+	Archive             *archivePage
+	Sections            []archiveSection
+	Funnel              *funnelPage
+	FunnelToken         string
+	FunnelKind          string
+	SignInURL           string
+	ReaderCheckout      *readerCheckoutPage
 	XArticlePreview     *xArticlePreview
 	XConnection         *XConnection
 	XConfigured         bool
@@ -148,6 +156,9 @@ type pageData struct {
 	ViewerIsMember      bool
 	GiftPage            *giftPage
 	EarningsPreference  *AuthorEarningsPreference
+	TipSharePage        *tipSharePage
+	TipEarnings         *tipEarnings
+	TipEarningsError    string
 	EditorialTimezone   string
 	BitcoinPlusPlusURL  string
 	MarkdownDigest      string
@@ -201,6 +212,7 @@ func NewServer(config ServerConfig, store Store, logger *log.Logger) *Server {
 	server.sessions.UserAllowed = server.sessionUserAllowed
 	server.sessions.oauth, server.sessions.httpClient = config.OAuth, server.httpClient
 	server.socialCards = newSocialCardCache()
+	server.authorProfiles = newAuthorProfileCache()
 	if persistence, ok := store.(sessionPersistence); ok {
 		server.sessions.persistence = persistence
 	}
@@ -238,6 +250,11 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /", server.home)
 	mux.HandleFunc("GET /healthz", server.health)
 	mux.HandleFunc("GET /search", server.search)
+	mux.HandleFunc("GET /archive", server.archive)
+	mux.HandleFunc("GET /sections", server.archive)
+	mux.HandleFunc("GET /sections/{section}", server.archive)
+	mux.HandleFunc("GET /authors", server.archive)
+	mux.HandleFunc("GET /authors/{author}", server.archive)
 	mux.HandleFunc("GET /podcasts", server.podcasts)
 	mux.HandleFunc("GET /social/site.jpg", server.siteSocialCard)
 	mux.HandleFunc("GET /p/{slug}/social.jpg", server.publicationSocialCard)
@@ -247,6 +264,7 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /articles/{slug}", server.article)
 	mux.HandleFunc("POST /api/articles/{slug}/tips", server.createTip)
 	mux.HandleFunc("GET /api/tips/{id}", server.tipStatus)
+	mux.HandleFunc("GET /api/tips/{id}/qr", server.tipQR)
 	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
 	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
 	mux.HandleFunc("GET /p/{slug}/share", server.shareArticle)
@@ -279,6 +297,14 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /account/membership/cancel", server.cancelMembership)
 	mux.HandleFunc("GET /account/receipts/{id}", server.accountReceipt)
 	mux.HandleFunc("POST /account/membership/checkout", server.createMembershipCheckout)
+	mux.HandleFunc("GET /checkout", server.readerCheckout)
+	mux.HandleFunc("GET /checkout/signin", server.checkoutSignIn)
+	mux.HandleFunc("POST /events/reader", server.readerFunnelEvent)
+	mux.HandleFunc("GET /studio/funnel", server.readerFunnelReport)
+	mux.HandleFunc("GET /checkout/pay/{request}", server.readerPayment)
+	mux.HandleFunc("GET /checkout/pay/{request}/status", server.readerPaymentStatus)
+	mux.HandleFunc("GET /checkout/complete", server.checkoutComplete)
+	mux.HandleFunc("GET /checkout/access", server.checkoutAccess)
 	mux.HandleFunc("POST /demo/subscribe", server.demoSubscribe)
 	mux.HandleFunc("POST /subscribe", server.requestSubscription)
 	mux.HandleFunc("GET /subscriptions/confirm", server.confirmSubscription)
@@ -324,6 +350,10 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /auth/youtube/callback", server.youtubeCallback)
 	mux.HandleFunc("GET /studio/earnings", server.earningsSettings)
 	mux.HandleFunc("POST /studio/earnings", server.updateEarningsSettings)
+	mux.HandleFunc("GET /studio/settings/tips", server.tipShareSettings)
+	mux.HandleFunc("POST /studio/settings/tips", server.saveTipShareSettings)
+	mux.HandleFunc("GET /studio/articles/{id}/tip-shares", server.tipShareSettings)
+	mux.HandleFunc("POST /studio/articles/{id}/tip-shares", server.saveTipShareSettings)
 	mux.HandleFunc("GET /studio/access", server.accessGrants)
 	mux.HandleFunc("POST /studio/access", server.createAccessGrant)
 	mux.HandleFunc("POST /studio/access/{id}/revoke", server.revokeAccessGrant)
@@ -361,6 +391,7 @@ func (server *Server) Routes() http.Handler {
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
+	go server.runFunnelCleanup(ctx)
 	go server.runXArticleStaging(ctx)
 	if !server.config.DemoMode {
 		go server.runServiceClosure(ctx)
@@ -558,7 +589,7 @@ func (server *Server) home(w http.ResponseWriter, r *http.Request) {
 	server.render(w, r, "home.tmpl", pageData{
 		Title:       "bitcoin++ Insider Edition — Bitcoin news, analysis & interviews",
 		Description: "Independent Bitcoin news, technical deep dives, developer interviews, and podcasts from bitcoin++.", BodyClass: "home-page",
-		Publications: items, LeadPublication: lead, HomepageVideo: video, SecondaryStories: secondary,
+		Publications: firstPublications(items, 6), LeadPublication: lead, HomepageVideo: video, SecondaryStories: secondary, Sections: archiveSections(items),
 		TickerPublications: firstPublications(items, 8), EditionDate: time.Now().In(server.location).Format("Monday, January 2, 2006"),
 		Social: server.socialMetadata(nil),
 		Notice: r.URL.Query().Get("notice"),
@@ -674,6 +705,7 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 		articlePreview = true
 	} else {
 		publication.HTML = string(RenderMarkdown(publication.Markdown))
+		publication.HTML = omitImportedCoverDuplicate(publication.HTML, publication.CoverURL)
 	}
 	if effectiveAccess != AccessPublic {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -869,6 +901,7 @@ func (server *Server) subscriberAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (server *Server) login(w http.ResponseWriter, r *http.Request) {
+	server.recordFunnelAuth(w, r, "signin_started", r.URL.Query().Get("return_to"))
 	if server.config.OAuth.ClientID == "" && server.config.DemoMode {
 		destination := "/auth/demo"
 		if returnTo := safeReturnTo(r.URL.Query().Get("return_to")); returnTo != "" {
@@ -915,6 +948,7 @@ func (server *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	destination := returnTo
+	server.recordFunnelAuth(w, r, "signin_completed", returnTo)
 	if destination == "" && user.CanWrite() {
 		destination = "/studio"
 	}
@@ -1677,6 +1711,10 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.StudioSection = "YouTube channel"
 	case "earnings.tmpl":
 		data.StudioSection = "Earnings"
+	case "tip_shares.tmpl":
+		data.StudioSection = "Tip settings"
+	case "funnel.tmpl":
+		data.StudioSection = "Reader conversion"
 	}
 	if data.BodyClass == "" {
 		switch name {
@@ -1704,7 +1742,16 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	if stream, ok := newsletterStream(data.SubscribeStream); ok {
 		data.SubscribeLabel = stream.Name
 	}
-	data.MembershipURL = strings.TrimRight(server.config.BaseURL, "/") + "/account"
+	data.MembershipURL = "/checkout"
+	data.SignInURL = "/auth/login"
+	if data.Publication != nil {
+		data.MembershipURL += "?return_to=" + url.QueryEscape("/p/"+data.Publication.Slug)
+		if name == "article.tmpl" {
+			data.SignInURL += "?return_to=" + url.QueryEscape("/p/"+data.Publication.Slug)
+		}
+	} else if name == "checkout.tmpl" {
+		data.SignInURL += "?return_to=" + url.QueryEscape(r.URL.RequestURI())
+	}
 	data.AssetUploads = server.assets != nil
 	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
 	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
@@ -1715,7 +1762,22 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.OpenAccessCheckout = !data.ServiceClosed && !server.config.LegacyCheckoutDisabled && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
+	if !data.ServiceClosed && name == "article.tmpl" && data.Publication != nil && data.ArticleAccess != AccessPublic {
+		data.FunnelKind = "article"
+		if data.ArticlePreview {
+			data.FunnelKind = "paywall"
+		}
+		data.FunnelToken = server.funnelPageToken(w, r, data.FunnelKind, data.Publication.ID)
+	} else if !data.ServiceClosed && name == "checkout.tmpl" && data.ReaderCheckout != nil && !data.ReaderCheckout.Waiting {
+		data.FunnelKind = "checkout"
+		data.FunnelToken = server.funnelPageToken(w, r, data.FunnelKind, server.funnelArticle(r, r.URL.RequestURI()))
+	}
+	profileContext, cancelProfiles := context.WithTimeout(r.Context(), authorProfileTimeout)
+	defer cancelProfiles()
 	funcs := template.FuncMap{
+		"authorURL":     authorArchiveURL,
+		"sectionURL":    sectionArchiveURL,
+		"displayAuthor": func(author Author) Author { return server.displayAuthor(profileContext, author) },
 		"reviewThreadContext": func(thread draftThreadView) any {
 			return struct {
 				Thread draftThreadView
@@ -1872,7 +1934,7 @@ func (server *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com https://x.com")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https:; img-src 'self' https: data:; style-src 'self'; script-src 'self' https://platform.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://www.youtube-nocookie.com https://www.youtube.com; media-src 'self' https: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://btcpp.dev https://accounts.google.com https://x.com https://checkout.stripe.com https://checkout.opennode.com https://checkout.dev.opennode.com")
 		next.ServeHTTP(w, r)
 	})
 }

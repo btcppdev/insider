@@ -1,5 +1,5 @@
 .gift-shell{width:min(800px,calc(100% - 40px));margin:48px auto 80px}
-.gift-back,.gift-account{display:inline-block;font-size:14px;text-underline-offset:4px}
+.gift-back,.gift-account{display:inline-block;font-size:var(--text-body);text-underline-offset:4px}
 .gift-shell h1{font:800 clamp(34px,6vw,58px)/1.05 var(--display);letter-spacing:-.04em;margin:30px 0}
 .gift-shell h2{font:750 25px/1.2 var(--display);letter-spacing:-.025em}
 .gift-shell .gift-article-title{margin:0 0 16px;font-size:clamp(23px,4vw,32px)}
@@ -8,23 +8,44 @@
 .gift-link-panel{border-color:var(--signal)}
 .gift-shell p{line-height:1.6}
 .gift-counts{display:flex;flex-wrap:wrap;gap:20px 40px;margin-bottom:22px}
-.gift-counts p{margin:0;color:var(--muted);font-size:14px}
+.gift-counts p{margin:0;color:var(--muted);font-size:var(--text-body)}
 .gift-counts strong{display:block;color:var(--ink);font:750 36px/1.2 var(--display)}
-.gift-link-panel>label,.gift-quantity label{display:block;font-size:14px;font-weight:700}
+.gift-link-panel>label,.gift-quantity label{display:block;font-size:var(--text-body);font-weight:700}
 .gift-link-controls{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
 .gift-link-controls input{flex:1 1 100%;min-width:0}
-.gift-shell input:not([type=checkbox]):not([type=radio]):not([type=hidden]),.gift-shell select{padding:12px;border:1px solid var(--rule);background:var(--paper-bright);color:var(--ink);font:16px var(--sans);min-height:46px}
+.gift-shell :where(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select){padding:12px;border:1px solid var(--rule);background:var(--paper-bright);color:var(--ink);font:16px var(--sans);min-height:46px}
 .gift-shell .button{min-height:46px;padding:12px 18px;white-space:normal;text-align:center}
-.gift-link-panel>p,.gift-claim-panel>p:last-child{font-size:14px;color:var(--muted)}
+.gift-link-panel>p,.gift-claim-panel>p:last-child{font-size:var(--text-body);color:var(--muted)}
 .gift-checkout h2{margin-top:0}
-.gift-quantity{display:flex;flex-wrap:wrap;gap:16px;margin:24px 0}
-.gift-quantity label{flex:1;min-width:180px}
-.gift-quantity select,.gift-quantity input{display:block;width:100%;margin-top:8px}
+.gift-quantity{display:grid;gap:18px;margin:24px 0}
+.gift-quantity-options{min-width:0;margin:0;padding:0;border:0}
+.gift-quantity-options legend{margin-bottom:12px;padding:0;font-size:var(--text-body);font-weight:700}
+.gift-quantity-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.gift-quantity-choice{position:relative;cursor:pointer;min-width:0}
+.gift-quantity-choice>input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.gift-quantity-choice>span{display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:104px;height:100%;padding:20px 14px;border:1px solid var(--rule);border-radius:6px;background:var(--paper-bright)}
+.gift-quantity-choice b{font:750 20px/1.2 var(--sans)}
+.gift-quantity-choice small{font:var(--text-body)/1.4 var(--sans);color:var(--muted)}
+.gift-quantity-choice:hover>span{border-color:#ff6719}
+.gift-quantity-choice input:checked+span{border-color:#ff6719;box-shadow:inset 0 0 0 1px #ff6719;background:#ff671914}
+.gift-choice-check{display:none;position:absolute;right:9px;top:7px;font:800 var(--text-small) var(--sans);color:#ff6719}
+.gift-quantity-choice input:checked+span .gift-choice-check{display:block}
+.gift-quantity-choice input:focus-visible+span{outline:3px solid var(--amber);outline-offset:3px}
+.gift-quantity-choice--custom>span{padding:14px;gap:6px}
+.gift-quantity-choice--custom label{position:relative;cursor:text;font:750 20px/1.2 var(--sans)}
+.gift-shell .gift-custom-input{position:relative;display:block;width:100%;min-width:0;min-height:36px;margin:0;padding:4px 0;border:0;border-bottom:1px solid var(--rule);border-radius:0;background:transparent;font:750 20px/1.2 var(--sans)}
+.gift-custom-input::placeholder{color:var(--muted);font-size:var(--text-body);font-weight:400;opacity:1}
+.gift-quantity-choice--custom:focus-within>span{outline:3px solid var(--amber);outline-offset:3px}
+.gift-shell .gift-custom-input:focus-visible{outline:0}
 .gift-quantity [hidden]{display:none}
-.gift-buyer{display:flex;align-items:baseline;gap:10px;font-size:15px;line-height:1.5}
+.gift-buyer{display:flex;align-items:baseline;gap:10px;font-size:var(--text-body);line-height:1.5}
 .gift-total{font-size:18px}
-.gift-checkout .open-access-provider{margin:24px 0}
-.gift-checkout .open-access-provider legend{font:700 14px/1.4 var(--sans);letter-spacing:normal;text-transform:none}
-.gift-checkout .open-access-provider label{min-height:44px;font:14px/1.4 var(--sans);letter-spacing:normal;text-transform:none}
+.gift-payment-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:24px}
+.gift-shell .gift-payment-actions .button{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:54px;height:auto;margin:0;padding:16px 20px;border-radius:6px;font:750 16px/1.35 var(--sans);letter-spacing:0;text-transform:none;cursor:pointer}
+.gift-shell .gift-pay-card{background:#f4f0e7;color:#080808;border-color:#f4f0e7}
+.gift-shell .gift-pay-card:hover{background:#fff;border-color:#fff}
+.gift-shell .gift-pay-lightning{background:#ff6719;color:#080808;border-color:#ff6719}
+.gift-shell .gift-pay-lightning:hover{background:#ff8b50;border-color:#ff8b50}
+.gift-payment-actions .button>span:last-child{font-size:23px;line-height:1}
 .gift-shell a:focus-visible,.gift-shell button:focus-visible,.gift-shell input:focus-visible,.gift-shell select:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
-@media(max-width:560px){.gift-shell{margin-top:28px}.gift-link-panel,.gift-checkout,.gift-claim-panel{padding:20px}.gift-link-controls .button{flex:1}.gift-quantity{display:block}.gift-quantity label+label{margin-top:16px}.gift-checkout>.button,.gift-claim-panel .button{width:100%}}
+@media(max-width:560px){.gift-shell{margin-top:28px}.gift-link-panel,.gift-checkout,.gift-claim-panel{padding:20px}.gift-link-controls .button{flex:1}.gift-quantity-choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.gift-payment-actions{grid-template-columns:1fr}.gift-checkout>.button,.gift-claim-panel .button{width:100%}}

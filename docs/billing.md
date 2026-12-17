@@ -63,6 +63,90 @@ or proof of real provider integration. The website now uses the direct mailer; s
 
 ## Reader experience
 
+Subscriptions and standalone article purchases now enter through `/checkout`.
+`?article=<slug>` selects a $2.10 article; `?return_to=/p/<slug>` keeps a membership
+purchase attached to the story the reader was reading. Offers and prices are public;
+sign-in begins only after choosing payment. The prominent article paywall button
+and both header sign-in links preserve the current article. Existing access skips
+payment and returns to the article.
+
+The focused page reuses the signed-in bitcoin++ identity and offers monthly or
+annual membership with two payment actions. Card goes directly to Stripe Checkout;
+when recurring billing is configured, the button and adjacent disclosure explicitly
+authorize automatic renewal. Lightning buys a fixed term and immediately displays
+the invoice in Insider, with a QR, wallet link, copy button, and expiry countdown.
+No second bitcoin++ product page or account form is needed.
+
+New Insider OpenNode checkout and tip invoices request a twenty-minute lifetime.
+The countdown always uses OpenNode's returned expiry; existing invoices retain
+their original deadline. Checkout keeps checking for payment for up to twenty-five
+minutes, covering the invoice window and settlement confirmation.
+
+For a signed-out reader or an expired session, a payment click automatically starts
+bitcoin++ sign-in and resumes once with fresh CSRF. A one-use, ten-minute intent
+in that browser tab preserves the account, product, term, provider, return path,
+and original unexpired quote. Changing account or selection requires review;
+an absent intent never submits checkout from a URL alone. A second authentication
+failure stops rather than looping. Without browser storage, sign-in returns to
+the selected plan for another payment click.
+
+The shared commerce checkout response advertises `inline_checkout: true` when its
+authenticated `GET /api/internal/insider/checkouts/{request_id}?person_id=...` view is
+available. Insider alone supplies the session's person ID. That view reads the
+existing order/attempt and authenticates OpenNode evidence before showing an invoice
+or reconciling settlement. It uses the ordinary durable fulfillment outbox. No new
+financial ledger, payment credentials, or browser-supplied price is introduced.
+
+Retries within the quote lifetime retain the same request ID and expiry for the
+same account, product, term and provider. A verified expired invoice offers an
+explicit new checkout. Completion polls Insider's own access grants before returning
+to the story; a success redirect or an upstream `paid` flag alone never grants access.
+Errors and delayed fulfillment ask the reader to check the saved payment rather than
+pay again. Without JavaScript, or with an older commerce server, hosted checkout
+remains the fallback.
+
+Deploy Insider and its migrations before the companion commerce update, which adds
+optional `checkout_id` to recurring settlement callbacks for funnel attribution.
+Older Insider receivers reject unknown callback fields. Until commerce has the
+shared checkout view, Insider falls back to hosted checkout.
+Existing recurring and legacy-checkout availability settings still apply; this UI
+does not enable disabled purchase adapters or change tax policy. Local verification
+uses mock providers, including real database settlement and buyer-isolation tests.
+Real Stripe/OpenNode sandbox checkout and webhook rehearsal is still a rollout check.
+
+### Reader conversion measurement
+
+Editors can open `/studio/funnel` to inspect the last 7 or 30 days by article,
+signed-in/signed-out status at entry, approximate device, offer and payment method.
+The stages are visible paywall, offer selection, checkout offer view, sign-in start
+and completion, payment checkout creation, verified payment, and full article view.
+Counts deduplicate a signed, 24-hour browser journey; they are not unique people or
+a strictly ordered funnel. Direct checkout visits and existing sign-ins skip stages.
+Existing members merely reading an article do not enter the acquisition report.
+Offer/provider filters retain interested journeys for earlier stages, but only
+credit the matching purchase and subsequent article access. Readers who switch
+plans cannot count as buying the abandoned selection.
+
+Views and choices require JavaScript and a short-lived signed page token. Auth and
+checkout events originate on the server; payment confirmation comes only from the
+authenticated commerce fulfillment callback. Matching uses person, product,
+provider and order/subscription-checkout references, including callbacks that race
+the browser response or arrive after the tab closes. Replayed callbacks and later
+renewal invoices do not add conversions. An old commerce sender without recurring
+`checkout_id` still fulfills access but cannot attribute that recurring payment.
+
+Migration `025_reader_funnel.sql` and the existing `SESSION_SECRET` enable storage.
+The report contains aggregate counts, never individual reader rows. Raw journey
+data and minimal payment correlation expire after 30 days through the scheduler;
+account deletion erases linked journeys and payment references. Browser DNT/GPC
+signals and known crawlers suppress tracking. No email, IP address, or raw user agent
+is stored in funnel records. This is conversion measurement, not the financial
+ledger, retention analysis, or an exact census of visitors.
+
+Stripe supports both [hosted and embedded Checkout](https://support.stripe.com/questions/embedded-checkout-vs-stripe-hosted-checkout).
+This flow uses hosted Stripe directly, without adding a bitcoin++ interstitial;
+OpenNode's invoice is rendered inline using the shared commerce service.
+
 The product experience lives at `insider.btcpp.dev`:
 
 - `/account`
@@ -120,6 +204,50 @@ Shared commerce owns versioned product codes and immutable price/currency snapsh
 An imported Substack membership keeps its original paid-through date. It does not silently renew or change price during migration; when renewal is due, Insider presents the new $21 monthly and $210 annual terms for explicit acceptance.
 
 The shared `service_entitlements` table may remain purchase-backed. Its required `purchase_id` is evidence that money moved, not a reason to force every kind of Insider access through a purchase.
+
+## Annual event benefit
+
+Direct paid yearly memberships include one 50% discount on a standard bitcoin++
+event ticket per paid term. Monthly members and season-pass holders are excluded.
+The account page shows the available code, expiry and an event picker that opens
+bitcoin++ checkout with the code applied. Additional tickets remain full price.
+Cancelling renewal preserves the current benefit; refunding the annual purchase
+or reaching its expiry disables unused redemption.
+
+Commerce owns issuance and redemption. Insider reads the authenticated
+`/api/internal/insider/ticket-benefit` endpoint alongside its configured checkout
+endpoint, using the existing commerce token and the session's person ID. No new
+credentials are needed. Deploy commerce migration `196_insider_ticket_benefits.sql`
+and its implementation before the new membership offer is advertised. Existing
+verified annual purchases receive their missing benefit on account lookup.
+Imported and complimentary reading grants alone do not issue paid-term benefits.
+The first version uses ordinary settled-payment usage counting, without discount
+reservations, as requested. No additional benefit email is sent.
+
+## Renewal reminder emails
+
+For recurring monthly and annual card memberships, Insider sends one branded
+reminder 14 days before the current billing period ends, with the renewal date
+and a link to manage or cancel the membership at `/account`. This is a billing
+notice, independent of newsletter preferences. It does not opt anyone into mail.
+Prepaid Lightning terms, imported access and complimentary memberships do not
+receive this automatic-renewal notice; their access is not a recurring agreement.
+
+The latest verified subscription lifecycle record is the durable schedule. Every
+30 seconds the email worker queues due reminders, catching up after downtime only
+while the renewal is still in the future. A stable checkout/term/period-end key
+deduplicates webhook revisions, concurrent workers and mail retries. New periods
+receive new reminders. Cancelled, paused and unpaid subscriptions are excluded.
+Immediately before each mailer handoff, shared commerce refreshes the subscription
+from Stripe. Changed dates and cancellations suppress obsolete reminders; an
+unavailable billing service retries without sending unverified billing details.
+Already accepted mail cannot be recalled by a later subscription change.
+
+This requires migration `024_renewal_reminders.sql`, the existing transactional
+mailer configuration and authenticated commerce management endpoint, plus delivery
+of subscription lifecycle events. The worker also covers existing lifecycle
+records without replaying webhooks. Rehearse with Stripe test subscriptions and
+the test mail queue before enabling it in production.
 
 ## Insider Edition receipts
 

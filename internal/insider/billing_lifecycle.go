@@ -74,7 +74,7 @@ func lifecycleMail(event BillingLifecycleEvent, previous *BillingLifecycleEvent,
 	message.Recipient.Email = event.BuyerEmail
 	accountURL := strings.TrimRight(baseURL, "/") + "/account"
 	message.Text = "Your bitcoin++ Insider subscription will not renew. The current billing period ends on " + end + ". Cancelling renewal does not remove access you have already paid for.\n\nManage your membership: " + accountURL
-	message.HTML = "<p>" + html.EscapeString("Your bitcoin++ Insider subscription will not renew. The current billing period ends on "+end+". Cancelling renewal does not remove access you have already paid for.") + "</p><p><a href=\"" + html.EscapeString(accountURL) + "\">Manage your membership</a></p>"
+	message.HTML = emailBrandHeader(baseURL) + "<p>" + html.EscapeString("Your bitcoin++ Insider subscription will not renew. The current billing period ends on "+end+". Cancelling renewal does not remove access you have already paid for.") + "</p><p><a href=\"" + html.EscapeString(accountURL) + "\">Manage your membership</a></p>"
 	return &TransactionalEmailJob{Message: message}
 }
 

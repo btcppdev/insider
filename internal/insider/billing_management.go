@@ -28,6 +28,8 @@ type billingStatus struct {
 	Subscription struct {
 		State             string `json:"state"`
 		CancelAtPeriodEnd bool   `json:"cancelAtPeriodEnd"`
+		CollectionPaused  bool   `json:"collectionPaused"`
+		CancelAt          int64  `json:"cancelAt"`
 		PeriodEnd         int64
 	} `json:"subscription"`
 	RequestID      string `json:"-"`

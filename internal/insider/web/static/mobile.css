@@ -11,7 +11,7 @@
   max-width: 100%; overflow-x: auto; margin: 1.5em 0;
   border: 1px solid var(--rule); overscroll-behavior-x: contain;
 }
-.prose table { width: 100%; border-collapse: collapse; font: 15px/1.5 var(--sans); }
+.prose table { width: 100%; border-collapse: collapse; font: var(--text-body)/1.5 var(--sans); }
 .prose :is(th, td) { min-width: 9rem; padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--rule); }
 .prose th { font-weight: 750; background: var(--paper-bright); }
 .prose tr:last-child td { border-bottom: 0; }
@@ -26,7 +26,7 @@
     display: flex; align-items: center; justify-content: center; gap: 10px;
     min-width: 88px; min-height: 44px; padding: 10px 12px;
     border: 1px solid var(--rule); border-radius: 3px; cursor: pointer;
-    list-style: none; font: 700 14px/1.2 var(--sans);
+    list-style: none; font: 700 var(--text-body)/1.2 var(--sans);
   }
   .mobile-menu summary::-webkit-details-marker { display: none; }
   .mobile-menu[open] summary { border-color: var(--amber); }
@@ -60,9 +60,9 @@
   .front-stream__links a, .paywall-signin, .article-integrity > a {
     display: inline-flex; align-items: center; min-height: 44px;
   }
-  .tags a, .article-context__topics a { font-size: 11px; padding: 10px 12px; }
+  .tags a, .article-context__topics a { font-size: var(--text-small); padding: 10px 12px; }
   .share { flex-wrap: wrap; gap: 12px; }
-  .share button, .share a { justify-content: center; padding: 10px 14px; font-size: 13px; }
+  .share button, .share a { justify-content: center; padding: 10px 14px; font-size: var(--text-body); }
   .site-footer .footer-register { display: flex; flex-direction: column; gap: 8px; line-height: 1.6; }
   .site-footer .footer-links { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
   .site-footer .footer-links > span { flex-basis: 100%; margin-top: 8px; }
@@ -70,7 +70,7 @@
   .delivery-choice label, .pause-choice label, .open-access-provider label,
   .open-access-credit { min-height: 44px; display: inline-flex; align-items: center; }
   .delivery-choice, .pause-choice { flex-wrap: wrap; }
-  .delivery-choice label, .pause-choice label { gap: 8px; font: 14px/1.4 var(--sans); }
+  .delivery-choice label, .pause-choice label { gap: 8px; font: var(--text-body)/1.4 var(--sans); }
   .delivery-choice input, .pause-choice input { width: 18px; height: 18px; flex: none; margin: 0; }
   .preference-stop { min-height: 44px; }
   .asset-button, .composer-tabs button, .story-dialog-close { min-height: 44px; }
@@ -106,6 +106,8 @@
   .paywall-subscribe button { min-height: 48px; padding: 12px; }
   .account-status-grid article, .account-membership, .account-receipts, .email-test-panel { padding: 22px 20px; }
   .account-status-grid strong { font-size: 32px; }
+  .stream-choice > label { grid-template-columns: 22px minmax(0, 1fr); }
+  .stream-choice > label em { grid-column: 2; justify-self: start; }
   .receipt-sheet { padding: 22px 16px; overflow-wrap: anywhere; }
   .receipt-sheet__item, .receipt-sheet__adjustments { padding: 20px 16px; }
   .receipt-sheet footer .button { float: none; margin-top: 16px; }

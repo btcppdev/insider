@@ -368,10 +368,10 @@ Basic subscription controls are never a paid feature. Every subscriber can choos
 
 ## V1.2 experiment: value-for-value article tips
 
-The Insider-side article control and provider-neutral proxy are implemented. Launch depends on the internal `btcpp.dev` tip endpoints and payment ledger described in `btcpp-integration.md`.
+The QR checkout, authenticated `btcpp.dev` OpenNode endpoints, article/author ledger, verified callbacks and reconciliation are implemented. Launch still requires deploying the companion service migration/routes and Insider checkout, then confirming a live payment as described in `btcpp-integration.md`.
 
 - Detect native WebLN/Alby without prompting on load; request wallet permission and payment only from an explicit reader click.
-- Offer 1K, 5K, 21K, and custom sat amounts with a `lightning:` wallet link and copyable BOLT11 fallback for readers without WebLN.
+- Offer 1K, 5K, 21K, and custom sat amounts; show the invoice QR immediately, with a `lightning:` wallet link and copyable BOLT11.
 - Create a fresh amount-bound invoice for each attempt and mark it paid only after the authenticated bitcoin++ backend verifies settlement.
 - Start with the existing OpenNode charge integration behind a provider interface, then add a direct Core Lightning adapter. Evaluate `zap-tunnel` only as an optional LNURL edge after confirming maintained CLN support.
 - Attribute tips to the publication and its trusted bitcoin++ person IDs. Define the treasury/author split and withdrawal policy before representing a tip as a direct author payout.
@@ -430,11 +430,13 @@ Add reader discussion after the core launch, focused on corrections, questions, 
 
 ## V2: author revenue sharing
 
-Accrue a defined author share of article-specific revenue, including one-time reader unlocks, reader-funded public releases, and Lightning tips. Keep the launch percentage as `XX%` until bitcoin++ adopts a written compensation policy; membership revenue remains outside this calculation unless a later policy explicitly allocates it.
+Lightning tips now have an agreed default: a 20% pool of gross tips before fees, split equally among the authors. Admin-only default settings, editor overrides per piece and author, invoice snapshots, verified author accruals and private earnings statements are implemented locally. Deploy Insider migration 023 and bitcoin++ migrations 194–195 together with the new routes. Accounts classification, payment-health API coverage and actual withdrawals still need integration.
+
+Author shares for one-time reader unlocks and reader-funded public releases remain `XX%` until a separate policy is adopted. Membership revenue remains outside this calculation unless a later policy explicitly allocates it.
 
 - Publish the author-share percentage and calculation basis before accepting a payment. Define explicitly whether the share applies to gross revenue or net revenue after payment fees, refunds, chargebacks, and taxes.
 - Snapshot the applicable policy version, percentage, article, authors, and split when the order is created. Later policy changes must not rewrite earlier earnings.
-- Default coauthored work to an equal split, while allowing all authors and an editor to approve a different split before publication. A byline change after payment must not silently redirect accrued earnings.
+- Default coauthored work to an equal split. Editors may set a different tip split for a piece; authors cannot change their own rates. A byline change after payment must not silently redirect accrued earnings.
 - Record append-only accrual, adjustment, refund, and payout entries linked to the immutable shared-commerce order item or verified Lightning settlement. Never infer earnings from aggregate analytics.
 - Show each author a private statement with source article, revenue type, gross amount, deductions, share calculation, accrued balance, payout, and adjustment history.
 - Let authors record a private, prospective earnings instruction inside Insider. The initial pilot supports retaining the eligible balance or directing 100% of future article earnings to OpenSats; add partial allocations and more recipients only after the ledger and operations are proven.

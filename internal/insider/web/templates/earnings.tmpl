@@ -1,6 +1,8 @@
 {{define "content"}}
   <div class="studio-panel earnings-page">
-    <header class="studio-page-heading"><div><h1>Earnings<span aria-hidden="true">.</span></h1><p>Manage future article payouts.</p></div></header>
+    <header class="studio-page-heading"><div><h1>Earnings<span aria-hidden="true">.</span></h1><p>View your tip earnings and manage future payouts.</p></div></header>
+    {{if .TipEarningsError}}<p class="form-error" role="status">{{.TipEarningsError}}</p>{{end}}
+    {{with .TipEarnings}}<section class="tip-earnings-summary"><h2>{{.BalanceSats}} sats in tip earnings</h2><p>{{.AccruedSats}} sats earned · {{.ReversedSats}} sats reversed</p><p>Based on verified payments and the split saved with each invoice. Payouts are not available yet.</p><div class="tip-share-table"><table><thead><tr><th>Article</th><th>Entry</th><th>Sats</th><th>Date</th></tr></thead><tbody>{{range .Entries}}<tr><td><a href="{{.ArticleURL}}">{{.ArticleTitle}}</a></td><td>{{if eq .Kind "accrual"}}Tip earnings{{else}}Reversal{{end}}</td><td>{{.AmountSats}}</td><td>{{.RecordedAt.Format "Jan 2, 2006"}}</td></tr>{{else}}<tr><td colspan="4">No verified tip earnings yet.</td></tr>{{end}}</tbody></table></div><p class="tip-share-help">Showing the latest 25 entries. Totals include all recorded tips.</p></section>{{end}}
     {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
     <div class="earnings-intro"><p>This preference applies to future earnings when Insider's author-revenue program launches.</p></div>
     <form class="earnings-form" method="post" action="/studio/earnings">

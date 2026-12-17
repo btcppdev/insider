@@ -56,10 +56,14 @@ type openAccessCheckoutRequest struct {
 }
 
 type openAccessCheckoutResponse struct {
-	CheckoutURL string `json:"checkout_url"`
+	OrderID        string `json:"order_id,omitempty"`
+	CheckoutID     string `json:"checkout_id,omitempty"`
+	InlineCheckout bool   `json:"inline_checkout,omitempty"`
+	CheckoutURL    string `json:"checkout_url"`
 }
 
 func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if server.rejectLegacyCheckout(w) {
 		return
 	}
@@ -73,6 +77,10 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 	}
 	user, _ := server.sessions.Current(r)
 	if user == nil || strings.TrimSpace(user.PersonID) == "" {
+		if strings.Contains(r.Header.Get("Accept"), "application/json") {
+			http.Error(w, "Sign in again to continue checkout.", http.StatusUnauthorized)
+			return
+		}
 		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape("/p/"+publication.Slug), http.StatusSeeOther)
 		return
 	}
@@ -93,11 +101,26 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 		return
 	}
 	articleURL := strings.TrimRight(server.config.BaseURL, "/") + "/p/" + url.PathEscape(publication.Slug)
+	if r.FormValue("checkout_flow") == "focused" {
+		ready, err := server.store.HasPaidAccess(r.Context(), user.PersonID, publication.ID, time.Now())
+		if err != nil {
+			server.internalError(w, err)
+			return
+		}
+		if ready {
+			redirectCheckout(w, r, articleURL)
+			return
+		}
+	}
 	payload := openAccessCheckoutRequest{
 		RequestID: requestID, ProductCode: openAccessArticleProduct, ResourceID: publication.ID,
 		PersonID: user.PersonID, AmountCents: DefaultArticleUnlockCents, Currency: "USD",
 		PaymentProvider: provider, QuoteExpiresAt: expiresAt.UTC(),
 		SuccessURL: articleURL + "?notice=" + url.QueryEscape("Payment received. This article will unlock after settlement."), CancelURL: articleURL,
+	}
+	if r.FormValue("checkout_flow") == "focused" {
+		payload.SuccessURL = checkoutCompletionURL(server.config.BaseURL, "/p/"+publication.Slug, publication.Slug)
+		payload.CancelURL = strings.TrimRight(server.config.BaseURL, "/") + "/checkout?article=" + url.QueryEscape(publication.Slug)
 	}
 	if server.config.DemoMode {
 		now := time.Now().UTC()
@@ -108,6 +131,10 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 		})
 		if err != nil {
 			server.internalError(w, err)
+			return
+		}
+		if r.FormValue("checkout_flow") == "focused" {
+			redirectCheckout(w, r, payload.SuccessURL)
 			return
 		}
 		http.Redirect(w, r, articleURL+"?notice="+url.QueryEscape("Demo article access activated."), http.StatusSeeOther)
@@ -128,13 +155,18 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 		http.Error(w, "Checkout is temporarily unavailable.", http.StatusBadGateway)
 		return
 	}
-	http.Redirect(w, r, checkoutURL.String(), http.StatusSeeOther)
+	server.recordFunnelCheckout(r, payload, checkout)
+	if checkout.InlineCheckout && server.finishReaderCheckout(w, r, requestID, provider, "/p/"+publication.Slug) {
+		return
+	}
+	redirectCheckout(w, r, checkoutURL.String())
 }
 
 // openAccessFulfillmentPayload is sent only by bitcoin++ shared commerce after
 // provider settlement or reversal has been verified. Browser redirects never
 // carry enough authority to unlock an article.
 type openAccessFulfillmentPayload struct {
+	CheckoutID                string              `json:"checkout_id,omitempty"`
 	GiftLinkID                string              `json:"gift_link_id,omitempty"`
 	GiftQuantity              int                 `json:"gift_quantity,omitempty"`
 	GiftIncludeBuyer          bool                `json:"gift_include_buyer,omitempty"`
@@ -359,6 +391,10 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 	}
 	if strings.TrimSpace(r.Header.Get("Idempotency-Key")) != payload.EventID {
 		writeJSONError(w, "fulfillment idempotency key does not match the event", http.StatusBadRequest)
+		return
+	}
+	if payload.CheckoutID != "" && !lifecycleUUID.MatchString(payload.CheckoutID) {
+		writeJSONError(w, "invalid subscription checkout reference", http.StatusBadRequest)
 		return
 	}
 	if !strings.EqualFold(strings.TrimSpace(payload.Currency), "USD") {

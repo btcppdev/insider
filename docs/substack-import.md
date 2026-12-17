@@ -31,6 +31,12 @@ unrelated field changes. These are database changes, separate from a code deploy
 Private import reports, source mappings and the artwork review receipt remain
 outside Git.
 
+The reader view now omits the first embedded image when its URL exactly matches
+the header and belongs to the imported `/insider/substack/archive/` asset
+namespace. Captions, credits and all later images remain visible. The stored
+Markdown, source download, digest and publishing snapshots remain unchanged;
+this presentation cleanup takes effect on code deployment without a data rewrite.
+
 Still deferred: 59 published podcast episodes and 12 drafts. Before switching
 away from Substack, verify member sign-in/access, newsletter delivery and
 unsubscribe flows, podcast media and original GUIDs, billing, and the final

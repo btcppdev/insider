@@ -1,0 +1,65 @@
+{{define "content"}}
+{{with .ReaderCheckout}}
+<section class="reader-checkout" aria-label="Insider checkout">
+  <a class="checkout-back" href="{{.ReturnTo}}">← {{if ne .ReturnTo "/account"}}Back to the article{{else}}Back to your account{{end}}</a>
+  {{if .Waiting}}
+  <div class="checkout-payment" data-checkout-status="{{.StatusURL}}">
+    <h1 data-payment-title>Getting your payment ready.</h1>
+    <p data-payment-message role="status" aria-live="polite">One moment…</p>
+    <p class="checkout-small" data-payment-description></p>
+    <div class="checkout-invoice" data-payment-invoice hidden>
+      <strong data-payment-amount></strong>
+      <img data-payment-qr alt="Scan this Lightning invoice with your Bitcoin wallet" width="256" height="256">
+      <p class="checkout-expiry" data-payment-expiry></p>
+      <a class="button" data-payment-wallet>Open in wallet ↗</a>
+      <button class="button button--secondary" type="button" data-payment-copy>Copy invoice</button>
+      <code class="checkout-payreq" data-payment-request></code>
+    </div>
+    <button class="button button--secondary" data-payment-retry type="button" hidden>Check again</button>
+    <a class="button button--secondary" data-payment-restart hidden>Start a new checkout</a>
+    <a class="button" data-payment-signin href="/auth/login" hidden>Sign in to continue</a>
+    <p class="checkout-small">Need a hand? <a href="mailto:inbox@btcpp.dev">inbox@btcpp.dev</a></p>
+    <noscript><p>Refresh this page after paying, or return to your article to check access.</p></noscript>
+  </div>
+  {{else}}
+  <div class="checkout-layout">
+    <div class="checkout-summary">
+      <span class="checkout-eyebrow">bitcoin++ Insider</span>
+      <h1>{{if .Article}}Keep reading.{{else}}Get the inside scoop.{{end}}</h1>
+      {{if .Article}}<p class="checkout-description">Unlock this article with one payment.</p><h2 class="checkout-story">{{.Article.Title}}</h2><p class="checkout-price">$2.10 <span>once</span></p>
+      {{else}}<p class="checkout-description">Independent reporting from inside Bitcoin. Every member story, in full.</p><p class="checkout-price"><span data-checkout-price>{{if eq .Term "monthly"}}$21{{else}}$210{{end}}</span> <span data-checkout-period>{{if eq .Term "monthly"}}/ month{{else}}/ year{{end}}</span></p><ul class="checkout-benefits"><li>Full access to member articles</li><li>One bitcoin++ account, everywhere</li><li>Newsletter choices stay yours</li></ul>{{end}}
+    </div>
+    <div class="checkout-card">
+      <h2>{{if .Article}}Unlock your article{{else}}Become an Insider{{end}}</h2>
+      {{with $.User}}<p class="checkout-identity">{{.Email}}</p>{{end}}
+      {{if or .Card .Lightning}}
+      <form {{if .NeedsSignIn}}method="get" action="/checkout/signin"{{else}}method="post" action="{{.Action}}"{{end}} data-reader-checkout data-checkout-action="{{.Action}}" data-person="{{with $.User}}{{.PersonID}}{{end}}" data-recurring="{{.Recurring}}" data-restart="{{.RestartID}}">
+        {{if .Article}}<input type="hidden" name="article" value="{{.Article.Slug}}">{{end}}
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="request_id" value="{{$.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{$.CheckoutExpiresAt}}"><input type="hidden" name="checkout_flow" value="focused"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><input type="hidden" name="renewal_consent" value="yes">
+        {{if not .Article}}<fieldset class="checkout-terms"><legend>Choose your membership</legend><label><input type="radio" name="term" value="monthly" {{if eq .Term "monthly"}}checked{{end}}><span><b>Monthly</b><small>$21 / month</small></span></label><label><input type="radio" name="term" value="annual" {{if eq .Term "annual"}}checked{{end}}><span><b>Yearly <em>Save $42</em></b><small>$210 / year</small></span></label></fieldset>{{end}}
+        <div class="checkout-methods">
+          {{if .Card}}<button class="button checkout-card-pay" type="submit" name="payment_provider" value="stripe">{{if .Recurring}}Subscribe with card{{else}}Pay with card{{end}} <span aria-hidden="true">→</span></button>{{end}}
+          {{if .Lightning}}<button class="button button--secondary checkout-lightning-pay" type="submit" name="payment_provider" value="opennode"><span aria-hidden="true">ϟ</span> Pay with Lightning</button>{{end}}
+        </div>
+        {{if not .Article}}<p class="checkout-small" data-annual-benefit {{if eq .Term "monthly"}}hidden{{end}}><strong>Yearly includes 50% off one bitcoin++ event ticket.</strong> Standard tickets, while available. Excludes season-pass holders.</p>{{end}}
+        {{if .NeedsSignIn}}<p class="checkout-small">You’ll sign in with bitcoin++ before payment.</p>{{end}}
+        {{if .Recurring}}<p class="checkout-consent">By choosing “Subscribe with card”, you agree to automatic renewal at <span data-checkout-renewal>{{if eq .Term "monthly"}}$21/month{{else}}$210/year{{end}}</span> plus applicable tax. Cancel renewal anytime in your Insider account; access continues through your paid period.</p>{{end}}
+        <p class="checkout-error" role="alert" data-checkout-error hidden></p>
+        <a class="button button--secondary" data-checkout-signin href="/auth/login" hidden>Sign in to continue</a>
+      </form>
+      {{else}}<p>Checkout is temporarily unavailable. Please try again later.</p>{{end}}
+      {{if .Article}}
+      <section class="checkout-upgrade" aria-labelledby="checkout-upgrade-title">
+        <h3 id="checkout-upgrade-title">Don’t miss a single story.</h3>
+        <p>Get this article and every member story for a full year.</p>
+        <div class="checkout-upgrade-price"><span><strong>{{formatUSD 21000}}</strong> / year</span><span class="checkout-upgrade-saving">Save $42 vs. monthly</span></div>
+        <a class="button" data-funnel-offer="annual" href="/checkout?term=annual&amp;return_to={{.ReturnTo}}">Upgrade to yearly <span aria-hidden="true">→</span></a>
+      </section>
+      {{end}}
+      <p class="checkout-trust">Payments by bitcoin++ · Access on Insider</p>
+    </div>
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

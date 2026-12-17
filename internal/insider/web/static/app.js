@@ -3,18 +3,65 @@ document.querySelectorAll('[data-gift-checkout]').forEach(form => {
   const quantity = form.elements.quantity;
   const custom = form.elements.custom_quantity;
   const buyer = form.elements.include_buyer;
+  const selectionKey = `insider-gift-selection:${new URL(form.action).pathname}`;
+  // Preserve the reader's selection through sign-in and the provider's Back
+  // button. Restoring a selection never starts a payment automatically.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(selectionKey) || 'null');
+    if (saved && ['5','10','25','custom'].includes(saved.quantity)) {
+      const count = Number(saved.custom);
+      const validCustom = Number.isInteger(count) && count >= 1 && count <= 1000;
+      if (saved.quantity !== 'custom' || validCustom) {
+        quantity.value = saved.quantity;
+        if (validCustom) custom.value = String(count);
+        if (buyer && typeof saved.includeBuyer === 'boolean') buyer.checked = saved.includeBuyer;
+      }
+    }
+  } catch (_) {}
   const update = () => {
     const isCustom = quantity.value === 'custom';
-    form.querySelector('[data-gift-custom]').hidden = !isCustom;
-    custom.disabled = !isCustom;
+    custom.required = isCustom;
+    if (!isCustom) custom.value = '';
     const count = Number(isCustom ? custom.value : quantity.value);
     const valid = Number.isInteger(count) && count >= 1 && count <= 1000;
     form.querySelector('[data-gift-total]').textContent = valid
       ? new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'}).format((count + (buyer?.checked ? 1 : 0)) * 2.10)
       : 'Choose 1–1,000 reads';
+    try { sessionStorage.setItem(selectionKey, JSON.stringify({quantity:quantity.value, custom:custom.value, includeBuyer:buyer?.checked || false})); } catch (_) {}
   };
+  const selectCustom = () => { quantity.value = 'custom'; update(); };
+  custom.addEventListener('focus', selectCustom);
+  custom.addEventListener('input', selectCustom);
+  form.querySelector('[data-gift-custom]').addEventListener('click', () => custom.focus());
+  form.querySelector('#gift-custom-option').addEventListener('change', () => {
+    if (quantity.value === 'custom') custom.focus();
+  });
   form.addEventListener('input', update);
   form.addEventListener('change', update);
+  const requestID = form.elements.request_id;
+  const quoteExpiry = form.elements.quote_expires_at;
+  const initialID = requestID.value, initialExpiry = quoteExpiry.value;
+  form.addEventListener('submit', event => {
+    const provider = event.submitter?.value;
+    if (provider !== 'stripe' && provider !== 'opennode') return;
+    const count = Number(quantity.value === 'custom' ? custom.value : quantity.value);
+    const choice = `${provider}:${count}:${buyer?.checked ? 1 : 0}`;
+    const key = `insider-gift-checkout:${form.dataset.person}:${new URL(form.action).pathname}:${choice}`;
+    // Retry the same immutable quote; changing quantity or provider is a new
+    // choice, including when the reader returns from hosted checkout via Back.
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (saved?.id && Date.parse(saved.expires) > Date.now()) {
+        requestID.value = saved.id; quoteExpiry.value = saved.expires;
+      } else {
+        requestID.value = crypto.randomUUID(); quoteExpiry.value = initialExpiry;
+        sessionStorage.setItem(key, JSON.stringify({id:requestID.value, expires:quoteExpiry.value}));
+      }
+    } catch (_) {
+      requestID.value = `${initialID}-${provider}-${count}-${buyer?.checked ? 1 : 0}`;
+      quoteExpiry.value = initialExpiry;
+    }
+  });
   update();
 });
 document.querySelectorAll('[data-gift-copy]').forEach(button => {
@@ -438,105 +485,188 @@ function setupTipWidget(widget) {
   const amountButtons = Array.from(widget.querySelectorAll("[data-tip-amount]"));
   const customAmount = widget.querySelector("[data-tip-custom]");
   const payButton = widget.querySelector("[data-tip-pay]");
-  const providerNote = widget.querySelector("[data-tip-provider]");
-  const invoicePanel = widget.querySelector("[data-tip-invoice]");
+  const dialog = widget.querySelector("[data-tip-dialog]");
+  const panel = widget.querySelector("[data-tip-invoice]");
+  const qr = widget.querySelector("[data-tip-qr]");
   const walletLink = widget.querySelector("[data-tip-wallet]");
+  const walletButton = widget.querySelector("[data-tip-webln]");
   const copyButton = widget.querySelector("[data-tip-copy]");
   const invoiceText = widget.querySelector("[data-tip-request]");
   const status = widget.querySelector("[data-tip-status]");
-  let selectedAmount = 1000;
-  let activeInvoice = null;
-  let paymentInFlight = false;
-
-  const detectedProvider = lightningProvider();
-  providerNote.textContent = detectedProvider
-    ? "WebLN wallet detected · one-click tipping ready"
-    : "No WebLN wallet detected · invoice and wallet link available";
-  providerNote.classList.toggle("tip-provider--ready", Boolean(detectedProvider));
-
-  amountButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      selectedAmount = Number(button.dataset.tipAmount);
-      customAmount.value = "";
-      amountButtons.forEach((candidate) => candidate.setAttribute("aria-pressed", String(candidate === button)));
-    });
-  });
-
-  customAmount.addEventListener("input", () => {
-    amountButtons.forEach((button) => button.setAttribute("aria-pressed", "false"));
-  });
-
-  copyButton.addEventListener("click", async () => {
-    if (!activeInvoice) return;
-    try {
-      await navigator.clipboard.writeText(activeInvoice.payment_request);
-      copyButton.textContent = "Invoice copied";
-      window.setTimeout(() => { copyButton.textContent = "Copy invoice"; }, 1600);
-    } catch (_) {
-      setTipStatus(status, "Could not access the clipboard. Expand the invoice and copy it manually.", "error");
+  const retry = widget.querySelector("[data-tip-retry]");
+  const expiry = widget.querySelector("[data-tip-expiry]");
+  const total = widget.querySelector("[data-tip-total]");
+  const storageKey = `insider-tip:${widget.dataset.tipEndpoint}`;
+  let selectedAmount = 1000, attempt = null, invoice = null, busy = false, polling = false, pollTimer, clockTimer;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    if (saved && typeof saved.key === "string" && saved.key.length <= 200 && Number.isSafeInteger(saved.amount) && saved.amount >= 21 && saved.amount <= 1000000) attempt = saved;
+  } catch (_) {}
+  if (attempt) {
+    selectedAmount = attempt.amount;
+    amountButtons.forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.tipAmount) === selectedAmount)));
+    if (![1000,5000,21000].includes(selectedAmount)) customAmount.value = selectedAmount;
+  }
+  const saveAttempt = () => { try { sessionStorage.setItem(storageKey, JSON.stringify(attempt)); } catch (_) {} };
+  const terminal = () => invoice && ["paid", "expired", "failed"].includes(invoice.status);
+  const validInvoice = () => invoice?.status === "unpaid" && invoice.payment_request && Date.parse(invoice.expires_at) > Date.now();
+  const stopTimers = () => { clearTimeout(pollTimer); clearInterval(clockTimer); };
+  function schedule() {
+    clearTimeout(pollTimer);
+    if (dialog.open && attempt?.id && !terminal()) pollTimer = setTimeout(poll, 3000);
+  }
+  function updateClock() {
+    if (!invoice) return;
+    const remaining = Math.max(0, Math.ceil((Date.parse(invoice.expires_at) - Date.now()) / 1000));
+    expiry.textContent = Number.isFinite(remaining) ? `Invoice expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "";
+    if (invoice.status === "unpaid" && !validInvoice()) {
+      panel.hidden = true;
+      qr.removeAttribute("src");
+      walletLink.removeAttribute("href");
+      setTipStatus(status, "This invoice has expired.");
+      retry.textContent = "Create new invoice";
+      retry.hidden = false;
     }
-  });
-
-  payButton.addEventListener("click", async () => {
-    if (paymentInFlight) return;
-    const amount = customAmount.value === "" ? selectedAmount : Number(customAmount.value);
-    if (!Number.isSafeInteger(amount) || amount < 21 || amount > 1000000) {
-      setTipStatus(status, "Choose an amount between 21 and 1,000,000 sats.", "error");
-      customAmount.focus();
+  }
+  function render() {
+    total.textContent = `${Number(attempt.amount).toLocaleString()} sats`;
+    panel.hidden = !validInvoice();
+    retry.hidden = true;
+    if (invoice?.status === "paid") {
+      qr.removeAttribute("src");
+      setTipStatus(status, "Tip received. Thank you for supporting this story.", "success");
+      payButton.textContent = "Tip again with Lightning";
+      try { sessionStorage.removeItem(storageKey); } catch (_) {}
+      stopTimers();
       return;
     }
-
-    paymentInFlight = true;
-    payButton.disabled = true;
-    invoicePanel.hidden = true;
-    setTipStatus(status, "Creating a fresh Lightning invoice…");
+    if (validInvoice()) {
+      const src = `/api/tips/${encodeURIComponent(invoice.id)}/qr`;
+      if (qr.getAttribute("src") !== src) qr.src = src;
+      walletLink.href = `lightning:${invoice.payment_request}`;
+      invoiceText.textContent = invoice.payment_request;
+      widget.querySelector("[data-tip-author-share]").textContent = `${invoice.author_pool_bps / 100}% of your tip goes to the authors, before fees.`;
+      walletButton.hidden = !lightningProvider();
+      setTipStatus(status, "Scan with your Lightning wallet.");
+      updateClock();
+    } else if (invoice?.status === "expired" || invoice?.status === "failed" || invoice?.status === "unpaid") {
+      setTipStatus(status, invoice.status === "failed" ? "This payment could not be completed." : "This invoice has expired.");
+      retry.textContent = "Create new invoice";
+      retry.hidden = false;
+    } else {
+      setTipStatus(status, invoice?.status === "creating"
+        ? "Waiting for the payment service. You can close this window and check again."
+        : "Preparing your Lightning invoice…");
+    }
+  }
+  async function poll() {
+    if (!dialog.open || !attempt?.id || polling) return;
+    polling = true;
+    const current = attempt;
+    try {
+      const response = await fetch(`/api/tips/${encodeURIComponent(current.id)}`, {headers:{Accept:"application/json"},credentials:"same-origin",cache:"no-store"});
+      if (!response.ok) throw new Error(await tipResponseError(response, "Could not check payment. Your invoice has not changed."));
+      const next = await response.json();
+      if (attempt !== current) return;
+      if (next.id !== current.id || (next.amount_sats && next.amount_sats !== current.amount)) throw new Error("The payment details did not match. Please try checking again.");
+      invoice = next;
+      render();
+    } catch (error) {
+      if (attempt !== current) return;
+      updateClock();
+      setTipStatus(status, error.message || "Could not check payment. Please check again.", "error");
+      retry.textContent = "Check payment";
+      retry.hidden = false;
+    } finally { polling = false; schedule(); }
+  }
+  async function create() {
+    if (busy) return;
+    busy = true;
+    const current = attempt;
+    retry.hidden = true;
+    render();
     try {
       const response = await fetch(widget.dataset.tipEndpoint, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Accept": "application/json",
-          "Content-Type": "application/json",
-          "Idempotency-Key": tipIdempotencyKey()
-        },
-        body: JSON.stringify({amount_sats: amount})
+        method:"POST",credentials:"same-origin",
+        headers:{Accept:"application/json","Content-Type":"application/json","Idempotency-Key":current.key},
+        body:JSON.stringify({amount_sats:current.amount})
       });
-      if (!response.ok) throw new Error(await tipResponseError(response, "Could not create a Lightning invoice."));
-      activeInvoice = await response.json();
-      if (!activeInvoice.id || !activeInvoice.payment_request || !activeInvoice.lightning_uri) throw new Error("The payment service returned an incomplete invoice.");
-
-      walletLink.href = activeInvoice.lightning_uri;
-      invoiceText.textContent = activeInvoice.payment_request;
-      invoicePanel.hidden = false;
-
-      const provider = lightningProvider();
-      if (provider) {
-        setTipStatus(status, "Confirm the payment in your Lightning wallet.");
-        await provider.enable();
-        await provider.sendPayment(activeInvoice.payment_request);
-        setTipStatus(status, "Payment sent. Verifying settlement…");
-      } else {
-        setTipStatus(status, "Invoice ready. Open your wallet or copy the invoice.");
-      }
-
-      const settled = await waitForTipSettlement(activeInvoice);
-      if (settled === "paid") {
-        widget.classList.add("article-support--paid");
-        setTipStatus(status, "Payment settled. Thank you for supporting this story.", "success");
-        payButton.textContent = "✓ Tip received";
-        return;
-      }
-      if (settled === "expired") throw new Error("That invoice expired before it settled. Create a new one to try again.");
-      if (settled === "failed") throw new Error("The payment did not settle. Your wallet can confirm whether funds moved.");
-      setTipStatus(status, "Settlement is still pending. This page will only mark the tip paid after bitcoin++ confirms it.");
+      if (!response.ok) throw new Error(await tipResponseError(response, "Could not prepare the invoice. Retry to check the same payment attempt."));
+      const next = await response.json();
+      if (attempt !== current) return;
+      if (!next.id || next.amount_sats !== current.amount) throw new Error("The payment service returned incomplete details.");
+      current.id = next.id;
+      saveAttempt();
+      invoice = next;
+      render();
+      schedule();
     } catch (error) {
-      const message = error?.message || "The Lightning payment could not be completed.";
-      const rejected = /reject|denied|cancel/i.test(message);
-      setTipStatus(status, rejected ? "Payment was not approved. The invoice is still available below." : message, "error");
-    } finally {
-      paymentInFlight = false;
-      if (!widget.classList.contains("article-support--paid")) payButton.disabled = false;
+      if (attempt !== current) return;
+      setTipStatus(status, error.message || "Could not prepare the invoice.", "error");
+      retry.textContent = "Try again";
+      retry.hidden = false;
+    } finally { busy = false; }
+  }
+  amountButtons.forEach(button => button.addEventListener("click", () => {
+    selectedAmount = Number(button.dataset.tipAmount);
+    customAmount.value = "";
+    amountButtons.forEach(candidate => candidate.setAttribute("aria-pressed", String(candidate === button)));
+  }));
+  customAmount.addEventListener("input", () => amountButtons.forEach(button => button.setAttribute("aria-pressed", "false")));
+  payButton.addEventListener("click", () => {
+    const amount = customAmount.value === "" ? selectedAmount : Number(customAmount.value);
+    if (!Number.isSafeInteger(amount) || amount < 21 || amount > 1000000) {
+      customAmount.setCustomValidity("Choose between 21 and 1,000,000 sats.");
+      customAmount.reportValidity();
+      return;
     }
+    customAmount.setCustomValidity("");
+    if (!attempt || (!busy && (attempt.amount !== amount || terminal()))) {
+      attempt = {key:tipIdempotencyKey(),amount};
+      invoice = null;
+      saveAttempt();
+    }
+    dialog.showModal();
+    render();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(updateClock, 1000);
+    if (attempt.id) poll(); else create();
+  });
+  retry.addEventListener("click", () => {
+    if (retry.textContent === "Create new invoice") {
+      attempt = {key:tipIdempotencyKey(),amount:attempt.amount};
+      invoice = null;
+      saveAttempt();
+      create();
+    } else if (attempt?.id) poll(); else create();
+  });
+  widget.querySelector("[data-tip-close]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", stopTimers);
+  qr.addEventListener("error", () => setTipStatus(status, "The QR code could not load. Open your wallet or copy the invoice below.", "error"));
+  copyButton.addEventListener("click", async () => {
+    if (!validInvoice()) return;
+    try {
+      await navigator.clipboard.writeText(invoice.payment_request);
+      copyButton.textContent = "Invoice copied";
+      setTimeout(() => { copyButton.textContent = "Copy invoice"; }, 1600);
+    } catch (_) { setTipStatus(status, "Select the invoice text below to copy it manually.", "error"); }
+  });
+  walletButton.addEventListener("click", async () => {
+    const provider = lightningProvider();
+    if (!provider || !validInvoice()) return;
+    const current = attempt, paymentRequest = invoice.payment_request;
+    walletButton.disabled = true;
+    try {
+      await provider.enable();
+      if (attempt !== current || !validInvoice() || invoice.payment_request !== paymentRequest) throw new Error("Invoice changed");
+      await provider.sendPayment(paymentRequest);
+      if (attempt !== current) return;
+      setTipStatus(status, "Checking payment confirmation…");
+      await poll();
+    } catch (_) {
+      if (attempt === current) setTipStatus(status, "Wallet payment was not completed. You can still scan the QR code or copy the invoice.", "error");
+    }
+    finally { walletButton.disabled = false; }
   });
 }
 
@@ -547,23 +677,6 @@ function lightningProvider() {
 function tipIdempotencyKey() {
   const suffix = window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return `insider-tip:${suffix}`;
-}
-
-async function waitForTipSettlement(invoice) {
-  const expiresAt = Date.parse(invoice.expires_at);
-  const deadline = Math.min(Number.isFinite(expiresAt) ? expiresAt : Date.now() + 60000, Date.now() + 60000);
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 1500));
-    try {
-      const response = await fetch(`/api/tips/${encodeURIComponent(invoice.id)}`, {headers: {"Accept": "application/json"}, credentials: "same-origin"});
-      if (!response.ok) continue;
-      const result = await response.json();
-      if (["paid", "expired", "failed"].includes(result.status)) return result.status;
-    } catch (_) {
-      // A transient status failure should not turn a successfully sent payment into a false failure.
-    }
-  }
-  return "unpaid";
 }
 
 function setTipStatus(element, message, state = "") {
@@ -751,3 +864,20 @@ const podcastFields = document.querySelector("[data-podcast-fields]");
 function syncPodcastFields() { if (podcastFields && publicationKind) podcastFields.hidden = publicationKind.value !== "podcast"; }
 publicationKind?.addEventListener("change", syncPodcastFields);
 syncPodcastFields();
+document.querySelectorAll('[data-copy-benefit]').forEach(button => {
+  button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(button.dataset.copyBenefit); button.textContent = 'Copied'; }
+    catch (_) { button.textContent = 'Select and copy the code'; }
+  });
+});
+
+// Keep the initials visible if a public profile image is missing or removed.
+(() => {
+  const hideFailedAvatar = (image) => {
+    if (image instanceof HTMLImageElement && image.matches('[data-author-avatar]')) image.remove();
+  };
+  document.addEventListener('error', (event) => hideFailedAvatar(event.target), true);
+  document.querySelectorAll('[data-author-avatar]').forEach((image) => {
+    if (image.complete && image.naturalWidth === 0) hideFailedAvatar(image);
+  });
+})();

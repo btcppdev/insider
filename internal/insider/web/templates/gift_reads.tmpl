@@ -15,15 +15,26 @@
     </section>
     {{else}}<p role="status">No paid gift reads yet. If you just checked out, refresh this page after payment is confirmed.</p>{{end}}{{end}}
     {{if and .GiftPage.CanBuy .OpenAccessCheckout}}
-    <form class="gift-checkout" method="post" action="/p/{{.Publication.Slug}}/gifts/checkout" data-gift-checkout>
+    <form class="gift-checkout" method="post" action="/p/{{.Publication.Slug}}/gifts/checkout" data-gift-checkout data-person="{{if .User}}{{.User.PersonID}}{{end}}">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
       <h2>{{if .GiftPage.Link}}{{if .GiftPage.Link.Purchased}}Add more reads{{else}}Choose gift reads{{end}}{{else}}Choose gift reads{{end}}</h2>
       <p>Give other readers access to this article for {{formatUSD 210}} each. They sign in once to claim it and keep access on their account.</p>
-      <div class="gift-quantity"><label>Gift reads<select name="quantity"><option value="5">5 reads · {{formatUSD 1050}}</option><option value="10">10 reads · {{formatUSD 2100}}</option><option value="25">25 reads · {{formatUSD 5250}}</option><option value="custom">Custom quantity</option></select></label><label data-gift-custom>Custom quantity<input type="number" name="custom_quantity" min="1" max="1000" value="5" step="1" inputmode="numeric"></label></div>
+      <div class="gift-quantity">
+        <fieldset class="gift-quantity-options"><legend>Number of reads</legend>
+          <div class="gift-quantity-choices">
+            <label class="gift-quantity-choice"><input type="radio" name="quantity" value="5" checked><span><b>5 reads</b><small>{{formatUSD 1050}}</small><span class="gift-choice-check" aria-hidden="true">✓</span></span></label>
+            <label class="gift-quantity-choice"><input type="radio" name="quantity" value="10"><span><b>10 reads</b><small>{{formatUSD 2100}}</small><span class="gift-choice-check" aria-hidden="true">✓</span></span></label>
+            <label class="gift-quantity-choice"><input type="radio" name="quantity" value="25"><span><b>25 reads</b><small>{{formatUSD 5250}}</small><span class="gift-choice-check" aria-hidden="true">✓</span></span></label>
+            <div class="gift-quantity-choice gift-quantity-choice--custom" data-gift-custom><input id="gift-custom-option" type="radio" name="quantity" value="custom"><span><label for="gift-custom-option">Custom</label><input class="gift-custom-input" type="number" name="custom_quantity" min="1" max="1000" step="1" inputmode="numeric" placeholder="Reads" aria-label="Custom number of reads"><span class="gift-choice-check" aria-hidden="true">✓</span></span></div>
+          </div>
+        </fieldset>
+      </div>
       {{if not .GiftPage.CanRead}}<label class="gift-buyer"><input type="checkbox" name="include_buyer" value="yes" checked> Include access for me too · {{formatUSD 210}}</label>{{end}}
       <p class="gift-total" aria-live="polite">Total: <strong data-gift-total>{{if .GiftPage.CanRead}}{{formatUSD 1050}}{{else}}{{formatUSD 1260}}{{end}}</strong></p>
-      <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
-      {{if .User}}<button class="button" type="submit">Continue to checkout →</button>{{else}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}%2Fshare">Sign in to continue →</a>{{end}}
+      <div class="gift-payment-actions">
+        <button class="button gift-pay-card" type="submit" name="payment_provider" value="stripe"><span>Pay with card</span><span aria-hidden="true">→</span></button>
+        <button class="button gift-pay-lightning" type="submit" name="payment_provider" value="opennode"><span>Pay with Lightning</span><span aria-hidden="true">ϟ</span></button>
+      </div>
     </form>
     {{else if and (not .GiftPage.CanBuy) .GiftPage.CanRead}}<p>This article is available to read. You can share its regular link.</p><button class="button" type="button" data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share this article</button>{{end}}
     <a class="gift-account" href="/account#gift-reads">Your gift reads →</a>

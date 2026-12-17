@@ -41,6 +41,30 @@ and roles every 15 minutes on use and never extends an email-link session throug
 this mechanism. Keep `SESSION_SECRET` stable across deploys: rotating it ends
 remembered sign-ins when their encrypted credentials are next checked.
 
+Article bylines, the homepage lead, podcast listings and the editor resolve linked
+authors through the public `GET /api/v1/people/{person_id}` endpoint. The stable
+person ID must match before Insider uses the current name, avatar and public
+profile URL. These display lookups need no OAuth token or new user consent.
+Results are cached for five minutes; failed lookups are retried after one minute
+and fall back to the saved byline. A page spends at most two seconds waiting for
+profiles. Demo authors and unlinked historical credits use their saved details.
+Image failures show the author's initials instead of a broken-image icon. The
+private identity endpoint's `photo` may be a storage filename, so the public
+profile's `avatar_url` is the presentation source of truth.
+
+Public navigation includes `/sections` and `/authors`. Section labels link to
+`/sections/{series}`; author bylines link to `/authors/{public_id}` with a separate
+external profile link on that archive. Historical credits receive stable archive
+URLs without creating accounts. Author archives group by identity, include joint
+bylines, support a `section` filter, and paginate published stories in batches of
+24. Drafts, scheduled posts, email-only digests and complete article bodies are
+never rendered in these archives.
+
+Profile refreshes do not rewrite stored articles, author IDs, permissions or
+publishing snapshots. In particular, they cannot invalidate an approved Nostr
+event or replace a staged X draft. Source exports and delivery payloads retain
+the saved editorial byline.
+
 The private profile response supplies stable identity and byline fields:
 
 ```json
@@ -203,11 +227,26 @@ Content-Type: application/json
   "canonical_url": "https://insider.btcpp.dev/p/relay-policy",
   "title": "Relay policy",
   "amount_sats": 2100,
-  "authors": [{"person_id": "…", "name": "Nifty"}]
+  "authors": [{"person_id": "…", "name": "Nifty"}],
+  "allocation": {
+    "basis": "gross", "policy_version": 1,
+    "pool_bps": 2000, "pool_sats": 420,
+    "authors": [{"person_id": "…", "weight": 1, "amount_sats": 420}]
+  }
 }
 ```
 
-The browser never supplies recipient or author identity. A WebLN result is UX feedback, not settlement truth; only a verified provider event or node lookup marks a tip paid. OpenNode can provide the first adapter, with direct Core Lightning as the preferred self-hosted path. `zap-tunnel` remains an optional LNURL-facing experiment rather than a required layer.
+The browser never supplies recipient or author identity. The bitcoin++ service creates exact-satoshi OpenNode charges using the existing merchant account and records the article and linked authors in `insider_article_tips`. This records attribution, without releasing author payouts or changing access. The invoice has a ten-minute expiry. A WebLN result is UX feedback, not settlement truth: callbacks authenticate the charge ID, then fetch its amount, order and status directly from OpenNode before recording payment. A background reconciliation job covers missed callbacks.
+
+The tip policy agreed on December 17, 2026 is a **20% pool of the full tip, before fees, split equally among all authors**. Global administrators alone can change the default at `/studio/settings/tips`. Editors and global administrators can override a piece's pool percentage and its individual author split at `/studio/articles/{id}/tip-shares`; writers and contributors cannot change their own rates. Blank piece pool uses the current default. Blank author weights share the remaining pool equally. Each settings change is appended to `insider_tip_share_policy_history` with actor, timestamp, scope and version, and optimistic concurrency rejects stale forms. These settings do not edit publication content, delivery schedules, X staging or Nostr approvals.
+
+Insider freezes the policy version, basis, pool and exact allocations when creating an invoice. bitcoin++ verifies the allocation independently against the trusted byline and amount, stores it with the attempt, and retains it on replay even if current settings change. The pool is rounded down to whole sats; largest fractional remainders receive any remaining pool sats, with stable person-ID tie breaks. Allocations sum exactly to the pool. A changed byline with an incompatible custom split blocks new invoices until an editor reviews it.
+
+Verified paid tips append one accrual per author in `insider_tip_author_earnings`, in the same transaction as settlement. Replays cannot duplicate credits. A verified provider `refunded` state reverses existing accruals once; this is not a full merchant refund workflow. Records without an allocation from before migration 195 are not retroactively assigned earnings. `GET /api/internal/insider/tip-earnings/{person_id}` requires the service token and returns aggregate earnings, reversals and the latest 25 entries. Insider's Earnings page derives the person ID from the signed-in session. It shows accrued balances but exposes no withdrawal action. Accounts classification, general payment-health monitoring, full refund processing and author payouts remain separate unfinished integrations.
+
+`GET /api/internal/insider/tips/{id}` returns status and any available invoice; `GET /api/internal/insider/tips/{id}/qr` returns a PNG only while the invoice remains payable. Both require the same service token. Insider proxies these as same-origin `/api/tips/{id}` and `/api/tips/{id}/qr`, and supplies wallet links itself. No provider credentials reach the browser. The checkout shows the QR before any wallet permission request and retains its idempotency key across retries and reloads. An uncertain provider response remains pending rather than creating a second charge with the same key.
+
+Roll out bitcoin++ migrations `194_insider_article_tips.sql` and `195_insider_tip_earnings.sql` and their routes before the Insider checkout (migration `023_tip_share_policy.sql`). Reuse `INSIDER_SERVICE_TOKEN` on bitcoin++ and the matching `BTCPP_TIP_TOKEN` on Insider, with `BTCPP_TIP_ENDPOINT=https://btcpp.dev/api/internal/insider/tips`. The existing bitcoin++ OpenNode configuration is the only provider configuration; no enable switch is needed. Verify a fresh invoice and QR on beta, then have a reader pay a small invoice to confirm the live webhook, paid ledger entry and author accruals.
 
 ## 8. Author payout eligibility
 

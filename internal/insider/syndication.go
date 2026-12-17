@@ -398,14 +398,14 @@ func ParseOpenTrackingToken(secret []byte, token string) (string, string, bool) 
 func RenderEmail(publication *Publication, recommendations []*Publication, baseURL, openToken, unsubscribeURL string) (string, error) {
 	const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Publication.Title}}</title></head>
 <body style="margin:0;background:#f3f0e8;color:#171711;font-family:Arial,sans-serif"><div style="display:none;max-height:0;overflow:hidden">{{.Publication.Dek}}</div>
-<table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="640" style="width:100%;max-width:640px;background:#fff"><tr><td style="padding:24px 36px;border-top:8px solid #f2a900">
-<p style="font:800 18px/1 monospace;letter-spacing:.12em">bitcoin++ <span style="color:#b66e00">INSIDER</span></p>
+<table role="presentation" width="100%"><tr><td align="center"><table role="presentation" width="640" style="width:100%;max-width:640px;background:#fff"><tr><td style="padding:24px 36px;border-top:1px solid #353430">
+{{.BrandHeader}}
 <h1 style="font:800 42px/1.05 Georgia,serif;margin:48px 0 12px">{{.Publication.Title}}</h1><p style="font-size:19px;line-height:1.5;color:#5b594f">{{.Publication.Dek}}</p>
-<p style="font-size:13px;text-transform:uppercase;letter-spacing:.08em">By {{range $i, $a := .Publication.Authors}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</p>
+<p style="font-size:14px;text-transform:uppercase;letter-spacing:.08em">By {{range $i, $a := .Publication.Authors}}{{if $i}}, {{end}}{{$a.Name}}{{end}}</p>
 <div style="font:17px/1.7 Georgia,serif">{{.Body}}</div>
 {{if .Recommendations}}<hr style="border:0;border-top:1px solid #ddd8ca;margin:40px 0"><h2 style="font:700 24px Georgia,serif">Keep reading</h2>{{range .Recommendations}}<p><a style="color:#171711;font-weight:bold" href="{{$.BaseURL}}/p/{{.Slug}}">{{.Title}}</a><br><span style="color:#6d695e">{{.Dek}}</span></p>{{end}}{{end}}
 <p style="margin-top:48px"><a href="{{.CanonicalURL}}" style="background:#171711;color:#fff;text-decoration:none;padding:12px 18px;display:inline-block">Read &amp; share on Insider →</a></p>
-<p style="font-size:11px;color:#77746a;margin-top:48px">You received this from bitcoin++ Insider. <a href="{{.UnsubscribeURL}}">Manage subscription</a>.</p>
+<p style="font-size:14px;color:#77746a;margin-top:48px">You received this from bitcoin++ Insider. <a href="{{.UnsubscribeURL}}">Manage subscription</a>.</p>
 {{if .OpenToken}}<img alt="" width="1" height="1" src="{{.BaseURL}}/o/{{.OpenToken}}.gif" style="display:block;border:0">{{end}}</td></tr></table></td></tr></table></body></html>`
 	tmpl, err := template.New("email").Parse(document)
 	if err != nil {
@@ -415,9 +415,9 @@ func RenderEmail(publication *Publication, recommendations []*Publication, baseU
 		Publication                                      *Publication
 		Recommendations                                  []*Publication
 		BaseURL, CanonicalURL, OpenToken, UnsubscribeURL string
-		Body                                             template.HTML
+		Body, BrandHeader                                template.HTML
 	}{
-		publication, recommendations, strings.TrimRight(baseURL, "/"), strings.TrimRight(baseURL, "/") + "/p/" + publication.Slug, openToken, unsubscribeURL, RenderMarkdown(publication.Markdown),
+		publication, recommendations, strings.TrimRight(baseURL, "/"), strings.TrimRight(baseURL, "/") + "/p/" + publication.Slug, openToken, unsubscribeURL, RenderMarkdown(publication.Markdown), template.HTML(emailBrandHeader(baseURL)),
 	}
 	var output bytes.Buffer
 	err = tmpl.Execute(&output, data)

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
+	"time"
 )
 
 func (server *Server) earningsSettings(w http.ResponseWriter, r *http.Request) {
@@ -19,10 +21,39 @@ func (server *Server) earningsSettings(w http.ResponseWriter, r *http.Request) {
 		server.internalError(w, err)
 		return
 	}
-	server.render(w, r, "earnings.tmpl", pageData{
+	data := pageData{
 		Title: "Earnings · Insider", User: user, Notice: r.URL.Query().Get("notice"),
 		EarningsPreference: preference,
-	})
+	}
+	if server.tipsEnabled() {
+		endpoint, err := url.Parse(server.config.TipEndpoint)
+		if err == nil {
+			endpoint.Path = path.Join(path.Dir(endpoint.Path), "tip-earnings", user.PersonID)
+			endpoint.RawPath = ""
+			endpoint.RawQuery = ""
+			endpoint.Fragment = ""
+			data.TipEarnings = new(tipEarnings)
+			err = server.tipAPI(r, http.MethodGet, endpoint.String(), nil, data.TipEarnings)
+		}
+		if err != nil {
+			data.TipEarnings = nil
+			data.TipEarningsError = "Tip earnings are temporarily unavailable. Please try again later."
+		}
+	}
+	server.render(w, r, "earnings.tmpl", data)
+}
+
+type tipEarnings struct {
+	AccruedSats  int64 `json:"accrued_sats"`
+	ReversedSats int64 `json:"reversed_sats"`
+	BalanceSats  int64 `json:"balance_sats"`
+	Entries      []struct {
+		ArticleTitle string    `json:"article_title"`
+		ArticleURL   string    `json:"article_url"`
+		Kind         string    `json:"kind"`
+		AmountSats   int64     `json:"amount_sats"`
+		RecordedAt   time.Time `json:"recorded_at"`
+	} `json:"entries"`
 }
 
 func (server *Server) updateEarningsSettings(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,21 @@
+{{define "content"}}
+<section class="studio-panel tip-share-settings">
+  <header class="studio-page-heading"><div><h1>{{if .TipSharePage.Piece}}Author tip shares{{else}}Tip settings{{end}}<span aria-hidden="true">.</span></h1><p>{{if .TipSharePage.Piece}}{{.TipSharePage.Piece.Title}}{{else}}Set the default author pool for Lightning tips.{{end}}</p></div>{{if .TipSharePage.Piece}}<a href="/studio/articles/{{.TipSharePage.Piece.ID}}/edit">← Back to article</a>{{end}}</header>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .FormError}}<p class="form-error" role="alert">{{.FormError}}</p>{{end}}
+  {{with .TipSharePage}}
+  <form method="post" action="{{.Action}}" class="tip-share-form">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="version" value="{{.Version}}">{{if .Piece}}<input type="hidden" name="authors_key" value="{{.AuthorsKey}}">{{end}}
+    <label>{{if .Piece}}Author pool for this piece (% of the full tip){{else}}Default author pool (% of the full tip){{end}}<input type="number" name="pool_percent" min="0" max="100" step="0.01" {{if .Piece}}value="{{.PoolPercent}}" placeholder="Default: {{.DefaultPercent}}%"{{else}}value="{{.DefaultPercent}}" required{{end}}></label>
+    <p class="tip-share-help">Calculated before payment fees. {{if .Piece}}Leave blank to use the site default of {{.DefaultPercent}}%.{{else}}Authors share this pool equally unless an editor customizes a piece.{{end}}</p>
+    {{if .Piece}}
+    <h2>Split between authors</h2><p class="tip-share-help">Each percentage below is a share of the author pool. Leave all blank for an equal split, or leave some blank to share the remainder equally.</p>
+    <div class="tip-share-table"><table><thead><tr><th>Author</th><th>Share of pool</th><th>Current earnings per 1,000-sat tip</th></tr></thead><tbody>{{range .Authors}}<tr><td>{{.Name}}</td><td><input aria-label="{{.Name}} share of author pool (%)" type="number" name="author_{{.PersonID}}" min="0" max="100" step="0.01" value="{{.Percent}}" placeholder="Equal / remainder"></td><td>{{.ExampleSats}} sats</td></tr>{{end}}</tbody></table></div>
+    {{end}}
+    <div class="tip-share-actions"><button class="button" type="submit">Save tip shares</button>{{if .Piece}}<button class="button button--secondary" type="submit" name="action" value="reset">Use default and equal split</button>{{end}}</div>
+    <p class="tip-share-help">Applies to new invoices. Existing invoices and recorded earnings retain their original split. Whole sats are divided as evenly as possible.</p>
+  </form>
+  {{if not .Piece}}<section class="tip-share-pieces"><h2>Pieces &amp; author overrides</h2><p>Editors can manage these shares from each article’s settings.</p><div class="tip-share-table"><table><thead><tr><th>Piece</th><th>Author pool</th><th></th></tr></thead><tbody>{{range .Pieces}}<tr><td><a href="/studio/articles/{{.ID}}/tip-shares">{{.Title}}</a></td><td>{{.Percent}}%</td><td>{{if .Custom}}Customized{{else}}Default{{end}}</td></tr>{{else}}<tr><td colspan="3">No pieces with linked authors yet.</td></tr>{{end}}</tbody></table></div></section>{{end}}
+  {{end}}
+</section>
+{{end}}

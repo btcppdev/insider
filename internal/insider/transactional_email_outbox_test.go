@@ -68,6 +68,37 @@ func TestMemoryTransactionalEmailOutboxIsIdempotentAndLeased(t *testing.T) {
 	}
 }
 
+func TestReceiptReplayPreservesEmailAcrossTemplateChanges(t *testing.T) {
+	for _, kind := range []string{"insider.receipt", "insider.receipt_adjustment"} {
+		t.Run(kind, func(t *testing.T) {
+			store := NewMemoryStore()
+			original := testTransactionalMessage("receipt:branding")
+			original.Kind = kind
+			job := &TransactionalEmailJob{Message: original}
+			if _, err := store.EnqueueTransactionalEmail(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+			replay := &TransactionalEmailJob{Message: original}
+			replay.Message.HTML = emailBrandHeader("https://beta.btcpp.dev") + "<p>Receipt HTML</p>"
+			if created, err := store.EnqueueTransactionalEmail(t.Context(), replay); err != nil || created || replay.ID != job.ID || replay.Message.HTML != job.Message.HTML {
+				t.Fatalf("branding update replaced or duplicated the receipt: created=%v err=%v", created, err)
+			}
+			replay.Message.Text = "Changed payment facts"
+			if _, err := store.EnqueueTransactionalEmail(t.Context(), replay); !errors.Is(err, ErrOpenAccessConflict) {
+				t.Fatalf("changed receipt facts accepted: %v", err)
+			}
+			claimed, err := store.ClaimTransactionalEmails(t.Context(), "test-worker", time.Now().Add(time.Minute), time.Minute, 1)
+			if err != nil || len(claimed) != 1 {
+				t.Fatal("could not claim original receipt", err)
+			}
+			claimed[0].Message.HTML = "replacement"
+			if err := store.UpdateTransactionalEmail(t.Context(), claimed[0]); err == nil {
+				t.Fatal("worker was allowed to replace frozen HTML")
+			}
+		})
+	}
+}
+
 func TestTransactionalEmailWorkerRetriesWithoutBlockingEnqueue(t *testing.T) {
 	attempts := 0
 	mailer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -9,11 +9,16 @@ import (
 )
 
 func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if server.rejectClosedPurchase(w, r) {
 		return
 	}
 	user, _ := server.sessions.Current(r)
 	if user == nil || strings.TrimSpace(user.PersonID) == "" {
+		if strings.Contains(r.Header.Get("Accept"), "application/json") {
+			http.Error(w, "Sign in again to continue checkout.", http.StatusUnauthorized)
+			return
+		}
 		http.Redirect(w, r, "/auth/login?return_to="+url.QueryEscape("/account"), http.StatusSeeOther)
 		return
 	}
@@ -26,6 +31,30 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 	billingMode := strings.TrimSpace(r.FormValue("billing_mode"))
+	if r.FormValue("checkout_flow") == "focused" {
+		billingMode = "fixed_term"
+		if r.FormValue("payment_provider") == "stripe" && server.recurringMembershipAvailable() {
+			billingMode = "recurring"
+		}
+		active, err := server.store.HasMembershipAccess(r.Context(), user.PersonID, time.Now())
+		if err != nil {
+			server.internalError(w, err)
+			return
+		}
+		if active {
+			redirectCheckout(w, r, checkoutReturn(r.FormValue("return_to")))
+			return
+		}
+		billing, message := server.loadAccountBilling(r.Context(), user.PersonID)
+		if message != "" {
+			http.Error(w, "We could not check your current subscription. Please try again.", 503)
+			return
+		}
+		if billing != nil {
+			redirectCheckout(w, r, "/account")
+			return
+		}
+	}
 	if billingMode != "" && billingMode != "fixed_term" && billingMode != "recurring" {
 		http.Error(w, "Choose a valid billing mode.", http.StatusBadRequest)
 		return
@@ -59,6 +88,10 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		AmountCents: amountCents, Currency: "USD", PaymentProvider: paymentProvider, QuoteExpiresAt: quoteExpiresAt.UTC(),
 		SuccessURL: accountURL + "?notice=" + url.QueryEscape("Checkout completed. Your membership will appear after payment is verified."), CancelURL: accountURL,
 	}
+	if r.FormValue("checkout_flow") == "focused" {
+		payload.SuccessURL = checkoutCompletionURL(server.config.BaseURL, r.FormValue("return_to"), "")
+		payload.CancelURL = strings.TrimRight(server.config.BaseURL, "/") + "/checkout?return_to=" + url.QueryEscape(checkoutReturn(r.FormValue("return_to"))) + "&term=" + url.QueryEscape(r.FormValue("term"))
+	}
 	if server.config.DemoMode {
 		startsAt := time.Now().UTC()
 		endsAt := startsAt.AddDate(0, 1, 0)
@@ -72,6 +105,10 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		})
 		if err != nil {
 			server.internalError(w, err)
+			return
+		}
+		if r.FormValue("checkout_flow") == "focused" {
+			redirectCheckout(w, r, payload.SuccessURL)
 			return
 		}
 		http.Redirect(w, r, "/account?notice="+url.QueryEscape("Demo "+term+" membership activated."), http.StatusSeeOther)
@@ -93,10 +130,16 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Checkout is temporarily unavailable.", http.StatusBadGateway)
 		return
 	}
-	http.Redirect(w, r, checkoutURL.String(), http.StatusSeeOther)
+	server.recordFunnelCheckout(r, payload, checkout)
+	if checkout.InlineCheckout && server.finishReaderCheckout(w, r, requestID, paymentProvider, r.FormValue("return_to")) {
+		return
+	}
+	redirectCheckout(w, r, checkoutURL.String())
 }
 
 type accountPage struct {
+	TicketBenefit      *ticketBenefit
+	TicketBenefitError string
 	RecurringAvailable bool
 	Billing            *billingStatus
 	BillingError       string
@@ -160,6 +203,7 @@ func (server *Server) account(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Billing, page.BillingError = server.loadAccountBilling(r.Context(), user.PersonID)
 	page.RecurringAvailable = server.recurringMembershipAvailable()
+	page.TicketBenefit, page.TicketBenefitError = server.loadTicketBenefit(r.Context(), user.PersonID)
 	server.render(w, r, "account.tmpl", pageData{
 		Title: "Your account · bitcoin++ Insider", Description: "Manage your bitcoin++ Insider access and email delivery.",
 		BodyClass: "account-page", User: user, Account: page,

@@ -59,6 +59,21 @@ func (store *MemoryStore) BeginAccountDeletion(_ context.Context, personID, even
 		store.accountDeletions[personID] = now.UTC()
 		store.accountDeletionJobs[personID] = &AccountDeletionJob{PersonID: personID, EventID: eventID, RequestedAt: now.UTC(), AvailableAt: now.UTC()}
 	}
+	for key, checkout := range store.funnelCheckouts {
+		if checkout.PersonID == personID {
+			for eventKey, event := range store.funnelEvents {
+				if event.JourneyID == checkout.JourneyID {
+					delete(store.funnelEvents, eventKey)
+				}
+			}
+			delete(store.funnelCheckouts, key)
+		}
+	}
+	for key, payment := range store.funnelPayments {
+		if payment.PersonID == personID {
+			delete(store.funnelPayments, key)
+		}
+	}
 	for _, events := range store.billingLifecycle {
 		for revision, event := range events {
 			if event.PersonID == personID {

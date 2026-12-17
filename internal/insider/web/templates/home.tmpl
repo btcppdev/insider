@@ -6,14 +6,15 @@
     <h1 id="front-page-title"><span class="sr-only">bitcoin++ Insider Edition</span><span class="brand-lockup brand-lockup--edition" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></h1>
     <p>Independent · Open web · Reader supported</p>
   </header>
+  {{if .Sections}}<nav class="archive-sections" aria-label="Browse by section">{{range .Sections}}<a href="/sections/{{.Series}}">{{.Series.Label}}</a>{{end}}</nav>{{end}}
   {{if .LeadPublication}}
   <div class="front-page__grid">
     <article class="front-lead">
       <div class="front-lead__copy">
-        <div class="story-meta"><span>{{seriesLabel .LeadPublication}}</span><span>{{readingTime .LeadPublication}} min read</span></div>
+        <div class="story-meta"><a href="{{sectionURL .LeadPublication}}">{{seriesLabel .LeadPublication}}</a><span>{{readingTime .LeadPublication}} min read</span></div>
         <h2><a href="/p/{{.LeadPublication.Slug}}">{{.LeadPublication.Title}}</a></h2>
         <p class="front-lead__dek">{{.LeadPublication.Dek}}</p>
-        <div class="front-byline">{{range .LeadPublication.Authors}}<span class="avatar">{{initials .Name}}</span><span>By {{.Name}}</span>{{end}}<time>{{date .LeadPublication.PublishedAt}}</time></div>
+        <div class="front-byline">{{range .LeadPublication.Authors}}{{with displayAuthor .}}{{template "author-avatar" .}}<span>By <a href="{{authorURL .}}">{{.Name}}</a></span>{{end}}{{end}}<time>{{date .LeadPublication.PublishedAt}}</time></div>
         <a class="access-flag access-flag--{{accessClass .LeadPublication}}" href="/p/{{.LeadPublication.Slug}}"><b>{{accessLabel .LeadPublication}}</b><span>{{accessShort .LeadPublication}}</span></a>
       </div>
       <a class="front-lead__art" href="/p/{{.LeadPublication.Slug}}" aria-label="Read {{.LeadPublication.Title}}">
@@ -36,7 +37,7 @@
         <span class="front-stream__scan" aria-hidden="true"></span>
       </div>
       <div class="front-stream__copy">
-        <div class="story-meta"><span>{{seriesLabel .HomepageVideo.Publication}}</span><span>{{accessLabel .HomepageVideo.Publication}}</span></div>
+        <div class="story-meta"><a href="{{sectionURL .HomepageVideo.Publication}}">{{seriesLabel .HomepageVideo.Publication}}</a><span>{{accessLabel .HomepageVideo.Publication}}</span></div>
         <h2 id="front-stream-title"><a href="/p/{{.HomepageVideo.Publication.Slug}}">{{.HomepageVideo.Publication.Title}}</a></h2>
         <p>{{.HomepageVideo.Publication.Dek}}</p>
         <div class="front-stream__links"><a href="/p/{{.HomepageVideo.Publication.Slug}}">View episode notes →</a>{{if .HomepageVideo.WatchURL}}<a href="{{.HomepageVideo.WatchURL}}" target="_blank" rel="noreferrer noopener">YouTube ↗</a>{{end}}</div>
@@ -52,7 +53,7 @@
   </div>
   {{if .SecondaryStories}}
   <div class="front-briefs" aria-label="More top stories">
-    {{range .SecondaryStories}}<article><div class="story-meta"><span>{{seriesLabel .}}</span><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}
+    {{range .SecondaryStories}}<article><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}
   </div>
   {{end}}
   {{else}}
@@ -66,8 +67,9 @@
 </section>
 {{if .Publications}}
 <section class="latest">
-  <div class="section-heading"><div><h2>Latest dispatches</h2></div><a href="/search">Explore the archive →</a></div>
-  <div class="newsline-list">{{range .Publications}}<article class="newsline-item"><a class="newsline-item__art newsline-item__art--{{.Kind}}" href="/p/{{.Slug}}" aria-label="{{if eq .Kind "podcast"}}Listen to{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} {{.Title}}">{{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.CoverAlt}}">{{else}}<span class="story-card__matrix"></span><b>{{protocolID .Slug}}</b>{{end}}</a><div class="newsline-item__meta"><span>{{seriesLabel .}}</span><time>{{date .PublishedAt}}</time><span>{{readingTime .}} min</span></div><div class="newsline-item__copy"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></div><div class="newsline-item__access"><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span><small>{{accessShort .}}</small></div><a class="newsline-item__action" href="/p/{{.Slug}}">{{if eq .Kind "podcast"}}Listen{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} <span>↗</span></a></article>{{end}}</div>
+  <div class="section-heading"><div><h2>Latest dispatches</h2></div><a href="/archive">Explore the archive →</a></div>
+  <div class="newsline-list">{{range .Publications}}<article class="newsline-item"><a class="newsline-item__art newsline-item__art--{{.Kind}}" href="/p/{{.Slug}}" aria-label="{{if eq .Kind "podcast"}}Listen to{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} {{.Title}}">{{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.CoverAlt}}">{{else}}<span class="story-card__matrix"></span><b>{{protocolID .Slug}}</b>{{end}}</a><div class="newsline-item__meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><time>{{date .PublishedAt}}</time><span>{{readingTime .}} min</span></div><div class="newsline-item__copy"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></div><div class="newsline-item__access"><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span><small>{{accessShort .}}</small></div><a class="newsline-item__action" href="/p/{{.Slug}}">{{if eq .Kind "podcast"}}Listen{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} <span>↗</span></a></article>{{end}}</div>
+  <div class="archive-pagination"><a class="button button--secondary" href="/archive">View all stories →</a></div>
 </section>
 {{end}}
 <section class="network-field"><div class="network-field__intro"><h2>Reporting built to travel.</h2><p>Insider publishes a durable canonical record, then carries the same work across the channels where Bitcoin’s conversations already happen.</p></div><ol class="route-list"><li><span>01</span><div><b>Web</b><small>Canonical archive</small></div></li><li><span>02</span><div><b>Email</b><small>Direct to readers</small></div></li><li><span>23</span><div><b>Nostr</b><small>Addressable event</small></div></li><li><span>∞</span><div><b>RSS</b><small>Open syndication</small></div></li></ol></section>

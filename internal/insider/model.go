@@ -462,6 +462,10 @@ func (u *User) CanEdit() bool {
 	return u != nil && (u.hasRole("insider-editor") || u.hasRole("global-admin"))
 }
 
+func (u *User) IsAdmin() bool {
+	return u != nil && u.hasRole("global-admin")
+}
+
 func (u *User) hasRole(role string) bool {
 	for _, current := range u.Roles {
 		if current == role {

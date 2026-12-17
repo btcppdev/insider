@@ -448,9 +448,12 @@ func (server *Server) saveAndSendReceipt(request *http.Request, payload openAcce
 	if _, err := server.store.SaveReceipt(request.Context(), receipt); err != nil {
 		return err
 	}
+	if err := server.recordFunnelPayment(request, payload); err != nil {
+		return err
+	}
 	provider := strings.ToUpper(receipt.Provider[:1]) + receipt.Provider[1:]
-	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px"><p style="color:#a7d129;font-size:12px;font-weight:700;letter-spacing:.12em">bitcoin++ INSIDER EDITION</p><h1 style="font-size:32px">Payment receipt</h1><section style="border:1px solid #a7d129;padding:24px"><p><b>Receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p><b>%s</b></p><p style="font-size:28px">%s</p><p>Tax: %s · Paid with %s on %s.</p></section></main></body></html>`,
-		html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName), html.EscapeString(receipt.Description), html.EscapeString(FormatUSD(receipt.AmountCents)),
+	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px">%s<h1 style="font-size:32px">Payment receipt</h1><section style="border:1px solid #55524b;padding:24px"><p><b>Receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p><b>%s</b></p><p style="font-size:28px">%s</p><p>Tax: %s · Paid with %s on %s.</p></section></main></body></html>`,
+		emailBrandHeader(server.config.BaseURL), html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName), html.EscapeString(receipt.Description), html.EscapeString(FormatUSD(receipt.AmountCents)),
 		html.EscapeString(FormatUSD(receipt.TaxCents)), html.EscapeString(provider), html.EscapeString(receipt.PaidAt.Format("January 2, 2006")))
 	email := transactionalEmailRequest{
 		PersonID: receipt.PersonID, SchemaVersion: 1, Kind: "insider.receipt", IdempotencyKey: "insider-receipt:" + receipt.SourceReference,
@@ -489,8 +492,8 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 	textBody := fmt.Sprintf("bitcoin++ Insider Edition\n\nReceipt adjustment %s\nOriginal receipt: %s\nMerchant: %s\nRefund: %s\nReason: %s\nAdjusted: %s\nRemaining paid total: %s\n\nThis is linked to the original payment receipt; it does not replace or rewrite it.",
 		adjustment.AdjustmentNumber, receipt.ReceiptNumber, receipt.MerchantName, FormatUSD(adjustment.AmountCents), reason,
 		adjustment.AdjustedAt.Format(time.RFC1123), FormatUSD(receipt.NetPaidCents())) + bitcoinText
-	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px"><p style="color:#a7d129;font-size:12px;font-weight:700;letter-spacing:.12em">bitcoin++ INSIDER EDITION</p><h1 style="font-size:32px">Receipt adjustment</h1><section style="border:1px solid #a7d129;padding:24px"><p><b>Adjustment</b><br>%s</p><p><b>Original receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p style="font-size:28px">−%s</p>%s<p>%s · %s</p><p><b>Remaining paid total</b><br>%s</p></section><p style="color:#aaa;line-height:1.5">This adjustment is linked to the original receipt; the payment record itself was not rewritten.</p></main></body></html>`,
-		html.EscapeString(adjustment.AdjustmentNumber), html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName),
+	htmlBody := fmt.Sprintf(`<!doctype html><html><body style="margin:0;background:#080808;color:#f4f1e8;font-family:Arial,sans-serif"><main style="max-width:620px;margin:auto;padding:38px">%s<h1 style="font-size:32px">Receipt adjustment</h1><section style="border:1px solid #55524b;padding:24px"><p><b>Adjustment</b><br>%s</p><p><b>Original receipt</b><br>%s</p><p><b>Merchant</b><br>%s</p><p style="font-size:28px">−%s</p>%s<p>%s · %s</p><p><b>Remaining paid total</b><br>%s</p></section><p style="color:#aaa;line-height:1.5">This adjustment is linked to the original receipt; the payment record itself was not rewritten.</p></main></body></html>`,
+		emailBrandHeader(server.config.BaseURL), html.EscapeString(adjustment.AdjustmentNumber), html.EscapeString(receipt.ReceiptNumber), html.EscapeString(receipt.MerchantName),
 		html.EscapeString(FormatUSD(adjustment.AmountCents)), bitcoinHTML, html.EscapeString(reason), html.EscapeString(adjustment.AdjustedAt.Format("January 2, 2006")),
 		html.EscapeString(FormatUSD(receipt.NetPaidCents())))
 	email := transactionalEmailRequest{

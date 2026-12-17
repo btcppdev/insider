@@ -204,7 +204,7 @@ func TestFundedOpenAccessBadgeAlwaysIncludesTheFunder(t *testing.T) {
 	}
 }
 
-func TestArticleContextRailUsesBitcoinPlusPlusProfilesAndArchive(t *testing.T) {
+func TestArticleContextRailLinksAuthorStoriesAndBitcoinPlusPlusArchive(t *testing.T) {
 	publication := testPublication()
 	publication.Authors[0].ProfileURL = "https://btcpp.dev/whois/niftynei"
 	publication.Authors[0].PhotoURL = "https://btcpp.dev/media/niftynei.jpg"
@@ -213,7 +213,7 @@ func TestArticleContextRailUsesBitcoinPlusPlusProfilesAndArchive(t *testing.T) {
 	server.Routes().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/p/"+publication.Slug, nil))
 
 	body := response.Body.String()
-	for _, expected := range []string{`class="article-context"`, `href="https://btcpp.dev/whois/niftynei"`, `src="https://btcpp.dev/media/niftynei.jpg"`, `href="https://btcpp.dev/events"`, `href="/search?q=bitcoin"`} {
+	for _, expected := range []string{`class="article-context"`, `href="` + authorArchiveURL(publication.Authors[0]) + `"`, `All articles`, `src="https://btcpp.dev/media/niftynei.jpg"`, `href="https://btcpp.dev/events"`, `href="/search?q=bitcoin"`} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("article context is missing %q: %s", expected, body)
 		}
@@ -499,7 +499,7 @@ func TestMemberArticleResponseContainsOnlyServerRenderedPreview(t *testing.T) {
 	if strings.Contains(page, "member-audio.mp3") || !strings.Contains(page, `class="member-preview"`) {
 		t.Fatalf("member preview leaked media or missed its paywall: %s", page)
 	}
-	if !strings.Contains(page, "publication_id="+url.QueryEscape(publication.ID)) || !strings.Contains(page, "Buy this article") {
+	if !strings.Contains(page, "/checkout?article="+url.QueryEscape(publication.Slug)) || !strings.Contains(page, "Unlock this article") {
 		t.Fatalf("member preview is missing one-time purchase handoff: %s", page)
 	}
 	if got := response.Header.Get("Cache-Control"); got != "private, no-store" {
