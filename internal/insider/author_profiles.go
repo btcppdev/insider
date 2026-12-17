@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,15 +17,17 @@ import (
 )
 
 const (
-	authorProfileTTL     = 5 * time.Minute
-	authorProfileRetry   = time.Minute
-	authorProfileTimeout = 2 * time.Second
-	authorProfileLimit   = 512
+	authorProfileTTL      = 5 * time.Minute
+	authorProfileRetry    = time.Minute
+	authorProfileTimeout  = 2 * time.Second
+	authorProfileLimit    = 512
+	authorProfileStaleTTL = time.Hour
 )
 
 type authorProfileEntry struct {
-	Author  Author
-	Expires time.Time
+	Author    Author
+	Expires   time.Time
+	FetchedAt time.Time
 }
 
 type authorProfileCache struct {
@@ -62,43 +65,83 @@ func (cache *authorProfileCache) put(id string, entry authorProfileEntry) {
 // displayAuthor refreshes presentation only. The saved identity, historical
 // credit, editorial permissions and signed delivery snapshots remain untouched.
 func (server *Server) displayAuthor(ctx context.Context, saved Author) Author {
+	saved.PhotoURL = bitcoinPlusPlusPhotoURL(server.config.BitcoinPlusPlus, saved.PhotoURL)
 	if server.config.DemoMode || server.config.BitcoinPlusPlus == "" || !validUUID(saved.PersonID) {
 		return saved
 	}
 	entry, ok := server.authorProfiles.get(saved.PersonID)
+	fallback := saved
+	if entry.Author.PersonID == saved.PersonID && time.Since(entry.FetchedAt) < authorProfileStaleTTL {
+		fallback = authorPresentation(saved, entry.Author)
+	}
 	if !ok {
 		if ctx.Err() != nil {
-			return saved
+			return fallback
 		}
 		result := server.authorProfiles.flight.DoChan(saved.PersonID, func() (any, error) {
-			if entry, ok := server.authorProfiles.get(saved.PersonID); ok {
-				return entry, nil
+			cached, fresh := server.authorProfiles.get(saved.PersonID)
+			if fresh {
+				return cached, nil
 			}
 			// One cancelled reader must not cancel a lookup shared by other readers.
 			lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), authorProfileTimeout)
 			defer cancel()
 			author, err := server.fetchPublicAuthor(lookup, saved.PersonID)
 			ttl := authorProfileTTL
+			fetchedAt := time.Now()
 			if err != nil {
 				ttl = authorProfileRetry
+				if cached.Author.PersonID == saved.PersonID && time.Since(cached.FetchedAt) < authorProfileStaleTTL {
+					author, fetchedAt = cached.Author, cached.FetchedAt
+				}
 				server.logger.Printf("public author profile %s: %v", saved.PersonID, err)
 			}
-			entry := authorProfileEntry{Author: author, Expires: time.Now().Add(ttl)}
+			entry := authorProfileEntry{Author: author, Expires: time.Now().Add(ttl), FetchedAt: fetchedAt}
 			server.authorProfiles.put(saved.PersonID, entry)
 			return entry, nil
 		})
 		select {
 		case <-ctx.Done():
-			return saved
+			return fallback
 		case resolved := <-result:
 			entry = resolved.Val.(authorProfileEntry)
 		}
 	}
 	if entry.Author.PersonID == saved.PersonID {
-		saved.Name, saved.PublicID = entry.Author.Name, entry.Author.PublicID
-		saved.PhotoURL, saved.ProfileURL = entry.Author.PhotoURL, entry.Author.ProfileURL
+		return authorPresentation(saved, entry.Author)
 	}
 	return saved
+}
+
+func authorPresentation(saved, current Author) Author {
+	saved.Name, saved.PublicID = current.Name, current.PublicID
+	saved.PhotoURL, saved.ProfileURL = current.PhotoURL, current.ProfileURL
+	return saved
+}
+
+var bitcoinPlusPlusPhotoFilename = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]*\.(avif|gif|jpe?g|png|webp)$`)
+
+// The bitcoin++ identity API's legacy photo field is a speaker object filename,
+// not a path on btcpp.dev. Repair previously saved root URLs at display time too,
+// without rewriting historical credits or signed publication content.
+func bitcoinPlusPlusPhotoURL(baseURL, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if bitcoinPlusPlusPhotoFilename.MatchString(raw) {
+		return "https://btcpp.nyc3.digitaloceanspaces.com/speakers/" + raw
+	}
+	resolved := resolveRemoteURL(baseURL, raw)
+	u, err := url.Parse(resolved)
+	if err != nil || u.User != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	filename := strings.TrimPrefix(u.Path, "/")
+	if u.Host == "btcpp.dev" && u.RawQuery == "" && u.Fragment == "" && bitcoinPlusPlusPhotoFilename.MatchString(filename) {
+		return "https://btcpp.nyc3.digitaloceanspaces.com/speakers/" + filename
+	}
+	return resolved
 }
 
 func (server *Server) fetchPublicAuthor(ctx context.Context, personID string) (Author, error) {

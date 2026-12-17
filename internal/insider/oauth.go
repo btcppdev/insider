@@ -192,6 +192,7 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 			ProfileURL string   `json:"profile_url"`
 			Name       string   `json:"name"`
 			Photo      string   `json:"photo"`
+			AvatarURL  string   `json:"avatar_url"`
 			Roles      []string `json:"roles"`
 			Emails     []struct {
 				Email      string `json:"email"`
@@ -206,7 +207,11 @@ func fetchBitcoinPlusPlusProfile(ctx context.Context, client *http.Client, baseU
 	if payload.Data.ID == "" {
 		return nil, errSessionAuthorization
 	}
-	photo := resolveRemoteURL(baseURL, payload.Data.Photo)
+	photoValue := payload.Data.AvatarURL
+	if strings.TrimSpace(photoValue) == "" {
+		photoValue = payload.Data.Photo
+	}
+	photo := bitcoinPlusPlusPhotoURL(baseURL, photoValue)
 	profileURL := resolveRemoteURL(baseURL, payload.Data.ProfileURL)
 	primaryEmail := ""
 	for _, candidate := range payload.Data.Emails {

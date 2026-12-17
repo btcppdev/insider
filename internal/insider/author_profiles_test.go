@@ -197,3 +197,106 @@ func TestAuthorProfilesSkipHistoricalDemoAndCancelledRequests(t *testing.T) {
 		t.Fatal("demo mode fetched a real profile")
 	}
 }
+
+func TestLegacyBitcoinPlusPlusPhotos(t *testing.T) {
+	const correct = "https://btcpp.nyc3.digitaloceanspaces.com/speakers/c8419c5f337f.jpg"
+	for _, test := range []struct{ input, want string }{
+		{"c8419c5f337f.jpg", correct},
+		{"/c8419c5f337f.jpg", correct},
+		{"https://btcpp.dev/c8419c5f337f.jpg", correct},
+		{correct, correct},
+		{"https://images.example/avatar.jpg", "https://images.example/avatar.jpg"},
+		{"/media/person.jpg", "https://btcpp.dev/media/person.jpg"},
+		{"https://btcpp.dev/assets/person.jpg?version=2", "https://btcpp.dev/assets/person.jpg?version=2"},
+		{"javascript:alert(1)", ""}, {"", ""},
+	} {
+		if got := bitcoinPlusPlusPhotoURL("https://btcpp.dev", test.input); got != test.want {
+			t.Errorf("%q: got %q, want %q", test.input, got, test.want)
+		}
+	}
+}
+
+func TestAuthorAvatarFallbackRepairsSavedURLWithoutEditingArticle(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "temporarily unavailable", 503) }))
+	defer provider.Close()
+	p := testPublication()
+	p.Authors = []Author{{PersonID: profileAuthorID, Name: "Tuma", PhotoURL: "https://btcpp.dev/c8419c5f337f.jpg"}}
+	store := NewMemoryStore(p)
+	server := profileTestServer(provider.URL, store)
+	w := httptest.NewRecorder()
+	server.Routes().ServeHTTP(w, httptest.NewRequest("GET", "/p/"+p.Slug, nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `src="https://btcpp.nyc3.digitaloceanspaces.com/speakers/c8419c5f337f.jpg"`) || strings.Contains(w.Body.String(), `src="https://btcpp.dev/c8419c5f337f.jpg"`) {
+		t.Fatal("failed lookup restored broken root image", w.Code)
+	}
+	after, _ := store.GetByID(context.Background(), p.ID)
+	if !reflect.DeepEqual(after.Authors, p.Authors) {
+		t.Fatal("display repair changed saved authors")
+	}
+}
+
+func TestAuthorProfilesRetainRecentSuccessDuringOutage(t *testing.T) {
+	var failed atomic.Bool
+	var removed atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failed.Load() {
+			http.Error(w, "unavailable", 503)
+			return
+		}
+		photo := "https://images.example/current.jpg"
+		if removed.Load() {
+			photo = ""
+		}
+		io.WriteString(w, publicAuthorJSON("Current name", photo))
+	}))
+	defer provider.Close()
+	server := profileTestServer(provider.URL, NewMemoryStore())
+	saved := Author{PersonID: profileAuthorID, Name: "Historical credit", PhotoURL: "https://btcpp.dev/c8419c5f337f.jpg"}
+	current := server.displayAuthor(context.Background(), saved)
+	failed.Store(true)
+	expireAuthorProfile(server)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := server.displayAuthor(ctx, saved); got != current {
+		t.Fatal("cancelled reader lost cached avatar", got)
+	}
+	if got := server.displayAuthor(context.Background(), saved); got != current {
+		t.Fatal("outage lost cached avatar", got)
+	}
+	server.authorProfiles.mu.Lock()
+	entry := server.authorProfiles.entries[profileAuthorID]
+	entry.FetchedAt = time.Now().Add(-2 * authorProfileStaleTTL)
+	entry.Expires = time.Now().Add(-time.Second)
+	server.authorProfiles.entries[profileAuthorID] = entry
+	server.authorProfiles.mu.Unlock()
+	if got := server.displayAuthor(context.Background(), saved); got.Name != saved.Name || got.PhotoURL != "https://btcpp.nyc3.digitaloceanspaces.com/speakers/c8419c5f337f.jpg" {
+		t.Fatal("stale cache retained indefinitely or bad fallback", got)
+	}
+	failed.Store(false)
+	removed.Store(true)
+	expireAuthorProfile(server)
+	if got := server.displayAuthor(context.Background(), saved); got.PhotoURL != "" {
+		t.Fatal("removed avatar resurrected", got)
+	}
+	failed.Store(true)
+	expireAuthorProfile(server)
+	if got := server.displayAuthor(context.Background(), saved); got.PhotoURL != "" {
+		t.Fatal("outage resurrected removed avatar", got)
+	}
+}
+
+func TestIdentityPhotoFilenameUsesSpeakerStorage(t *testing.T) {
+	for _, avatar := range []string{"", "https://images.example/current.jpg"} {
+		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"data":{"id":%q,"name":"Tuma","photo":"c8419c5f337f.jpg","avatar_url":%q}}`, profileAuthorID, avatar)
+		}))
+		user, err := fetchBitcoinPlusPlusProfile(context.Background(), provider.Client(), provider.URL, "test-token")
+		provider.Close()
+		want := avatar
+		if want == "" {
+			want = "https://btcpp.nyc3.digitaloceanspaces.com/speakers/c8419c5f337f.jpg"
+		}
+		if err != nil || user.PhotoURL != want {
+			t.Fatal("identity stored a broken avatar", user, err)
+		}
+	}
+}
