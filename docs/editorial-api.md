@@ -258,7 +258,10 @@ campaign-send or delivery-retry endpoint is exposed in V1.
 
 ### Analytics and delivery status
 
-Analytics return `web_views` plus email recipients, scheduled count,
+Analytics are limited to the story’s authors, assigned contributors and editors.
+They return `web_views`, separate `paywall_previews`, `web_counted_since`,
+cached X post metrics with `observed_at` and `has_refresh_error`, and
+`nostr_views: null` (unavailable), plus email recipients, scheduled count,
 `provider_accepted`, delivered, bounced, complained, estimated unique/total opens,
 and campaign status. These are the existing persisted counters, not a live
 provider query. `retrieved_at` is the response time, not a promise that each
@@ -267,8 +270,11 @@ loading and privacy proxies; web views are not unique people.
 
 Delivery summaries expose destination, status, external reference, attempt count,
 availability/completion times and `has_error`. Raw errors and payloads are omitted
-because they can contain recipient data or secrets. X/YouTube engagement totals,
-revenue analytics and historical time series are not available here.
+because they can contain recipient data or secrets. X snapshots are refreshed
+explicitly from the story’s Reach page. X impressions are not Article opens or
+unique readers. YouTube metrics, revenue analytics and historical time series are
+not available in this API. Daily website and email charts are available in Studio
+→ Reach. See [Reach](reach.md) for counting and privacy details.
 
 ## Example
 

@@ -68,6 +68,7 @@ type Store interface {
 	ReplaceDeliveries(context.Context, string, []*Delivery) error
 	Deliveries(context.Context, string) ([]*Delivery, error)
 	RecordOpen(context.Context, OpenEvent) error
+	ReachStore
 	Stats(context.Context, string) (PublicationStats, error)
 	PublishNow(context.Context, *Publication) error
 	PublishDue(context.Context, time.Time, int) ([]*Publication, error)
@@ -147,6 +148,9 @@ type MemoryStore struct {
 	deliveries                map[string][]*Delivery
 	opens                     map[string][]OpenEvent
 	stats                     map[string]PublicationStats
+	reach                     map[string]ReachMetrics
+	reachDaily                map[string]map[string]ReachDay
+	viewReceipts              map[string]time.Time
 	openAccessCampaigns       map[string]*OpenAccessCampaign
 	openAccessEvents          map[string]OpenAccessContributionEvent
 	membershipEvents          map[string]MembershipCommerceEvent

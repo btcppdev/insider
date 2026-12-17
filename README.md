@@ -12,6 +12,7 @@ This repository is an executable first vertical slice, not a static mockup. It i
 - a role-gated editorial studio: reporters edit all posts and schedule their own, contributors edit assigned posts with approval for changes to scheduled or published content, and editors manage all posts;
 - a shared reporter/editor story board at `/studio/board`: capture ideas, assign people and draft deadlines, keep private reporting notes, create linked drafts, and track review/scheduling/publication automatically; the same planning workflow is available at `/api/v1/stories`;
 - a [scoped editorial API](docs/editorial-api.md) for reporter/editor drafts, proposed revisions, schedules, Markdown exports and aggregate analytics, with optimistic concurrency and an OpenAPI contract;
+- [aggregate reach reporting](docs/reach.md) for authors, contributors and editors: daily bar charts with 7/30/90-day ranges, anonymous article/preview counts, estimated email open rates, and optional X impression snapshots;
 - a [subscriber API](docs/subscriber-api.md) for account-owned membership and renewal status, retry-safe renewal cancellation, versioned newsletter preferences and payment receipts;
 - bitcoin++ OAuth Authorization Code + PKCE sign-in, persistent Postgres sessions, and automatic profile bylines;
 - fixed-term membership and explicitly consented recurring Stripe checkout, billing status, and cancel-at-period-end management;

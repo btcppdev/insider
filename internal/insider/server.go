@@ -85,6 +85,9 @@ type Server struct {
 }
 
 type pageData struct {
+	Reach               *reachPage
+	ReachToken          string
+	ReachKind           string
 	Archive             *archivePage
 	Sections            []archiveSection
 	Funnel              *funnelPage
@@ -301,6 +304,10 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /checkout/signin", server.checkoutSignIn)
 	mux.HandleFunc("POST /events/reader", server.readerFunnelEvent)
 	mux.HandleFunc("GET /studio/funnel", server.readerFunnelReport)
+	mux.HandleFunc("GET /studio/reach", server.reachReport)
+	mux.HandleFunc("GET /studio/articles/{id}/reach", server.reachReport)
+	mux.HandleFunc("POST /studio/articles/{id}/reach/x", server.refreshXReach)
+	mux.HandleFunc("POST /events/article-view", server.recordArticleView)
 	mux.HandleFunc("GET /checkout/pay/{request}", server.readerPayment)
 	mux.HandleFunc("GET /checkout/pay/{request}/status", server.readerPaymentStatus)
 	mux.HandleFunc("GET /checkout/complete", server.checkoutComplete)
@@ -391,6 +398,7 @@ func (server *Server) Routes() http.Handler {
 }
 
 func (server *Server) StartScheduler(ctx context.Context) {
+	go server.runReachCleanup(ctx)
 	go server.runFunnelCleanup(ctx)
 	go server.runXArticleStaging(ctx)
 	if !server.config.DemoMode {
@@ -1715,6 +1723,8 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.StudioSection = "Tip settings"
 	case "funnel.tmpl":
 		data.StudioSection = "Reader conversion"
+	case "reach.tmpl":
+		data.StudioSection = "Reach"
 	}
 	if data.BodyClass == "" {
 		switch name {
@@ -1773,8 +1783,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 		data.FunnelToken = server.funnelPageToken(w, r, data.FunnelKind, server.funnelArticle(r, r.URL.RequestURI()))
 	}
 	profileContext, cancelProfiles := context.WithTimeout(r.Context(), authorProfileTimeout)
+	if name == "article.tmpl" {
+		data.ReachToken, data.ReachKind = server.reachPageToken(r, data)
+	}
 	defer cancelProfiles()
 	funcs := template.FuncMap{
+		"xReachProblem": xReachProblem,
 		"authorURL":     authorArchiveURL,
 		"sectionURL":    sectionArchiveURL,
 		"displayAuthor": func(author Author) Author { return server.displayAuthor(profileContext, author) },

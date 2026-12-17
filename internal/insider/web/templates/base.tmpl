@@ -41,13 +41,15 @@
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
   <link rel="stylesheet" href="/static/mobile.css?v=readable-type-1">
   {{if .FunnelToken}}<script src="/static/funnel.js?v=1" defer></script>{{end}}
+  {{if .ReachToken}}<script src="/static/reach.js?v=1" defer></script>{{end}}
+  {{if .Reach}}<link rel="stylesheet" href="/static/reach.css?v=daily-2"><script src="/static/reach-chart.js?v=1" defer></script>{{end}}
   {{if .ReaderCheckout}}<link rel="stylesheet" href="/static/checkout.css?v=readable-type-1"><script src="/static/checkout.js?v=author-archives-1" defer></script>{{end}}
   {{if eq .BodyClass "podcast-page-body"}}<link rel="stylesheet" href="/static/podcasts.css?v=readable-type-1">{{end}}
   {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=reader-funnel-1">{{end}}
   {{if .PodcastDesk}}<link rel="stylesheet" href="/static/podcast-studio.css?v=1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
-<body class="{{.BodyClass}}{{if and .ReaderCheckout .ReaderCheckout.Waiting}} checkout-payment-page{{end}}"{{if .FunnelToken}} data-funnel-token="{{.FunnelToken}}" data-funnel-kind="{{.FunnelKind}}"{{end}}>
+<body class="{{.BodyClass}}{{if and .ReaderCheckout .ReaderCheckout.Waiting}} checkout-payment-page{{end}}"{{if .FunnelToken}} data-funnel-token="{{.FunnelToken}}" data-funnel-kind="{{.FunnelKind}}"{{end}}{{if .ReachToken}} data-reach-token="{{.ReachToken}}" data-reach-kind="{{.ReachKind}}"{{end}}>
   {{if .TickerPublications}}
   <div class="site-ticker" aria-label="Latest bitcoin++ Insider headlines">
     <span class="site-ticker__label">bitcoin++</span>
@@ -112,6 +114,7 @@
 <nav aria-label="Studio navigation">
   <a href="/studio" {{if eq .StudioSection "Publications"}}class="active" aria-current="page"{{end}}>Publications</a>
   <a href="/studio/calendar" {{if eq .StudioSection "Calendar"}}class="active" aria-current="page"{{end}}>Calendar</a>
+  <a href="/studio/reach" {{if eq .StudioSection "Reach"}}class="active" aria-current="page"{{end}}>Reach</a>
   {{if .User.CanReport}}
   <a href="/studio/board" {{if eq .StudioSection "Story board"}}class="active" aria-current="page"{{end}}>Story board</a>
   <a href="/studio/templates" {{if eq .StudioSection "Templates"}}class="active" aria-current="page"{{end}}>Templates</a>

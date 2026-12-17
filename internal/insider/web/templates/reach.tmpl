@@ -1,0 +1,51 @@
+{{define "content"}}
+<section class="reach-page">
+  <header class="studio-page-heading"><div>{{if .Reach.Detail}}<a href="/studio/reach">← All reach</a><h1>{{.Reach.Detail.Title}}</h1><p>Reach for this story · <a href="/p/{{.Reach.Detail.Slug}}">Read article ↗</a></p>{{else}}<h1>Reach<span>.</span></h1><p>{{if .User.CanEdit}}Across published stories.{{else}}For stories you wrote or contributed to.{{end}}</p>{{end}}</div></header>
+  {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+  {{if not .Reach.Detail}}<form class="reach-filters" action="/studio/reach"><input type="hidden" name="days" value="{{.Reach.Chart.Days}}"><input type="hidden" name="metric" value="{{.Reach.Chart.Metric}}"><label>Story<input name="q" type="search" value="{{.Reach.Query}}" placeholder="Search titles"></label>{{if .User.CanEdit}}<label>Author or contributor<select name="author"><option value="">Everyone</option>{{range .Reach.People}}<option value="{{.PersonID}}"{{if eq $.Reach.PersonID .PersonID}} selected{{end}}>{{(displayAuthor .).Name}}</option>{{end}}</select></label>{{end}}<button class="button">Filter</button></form>{{end}}
+  {{with .Reach.Chart}}
+  <section class="reach-activity" aria-labelledby="activity-heading" data-reach-chart>
+    <div class="reach-activity-heading"><div><h2 id="activity-heading">Activity over time</h2><p>{{.RangeLabel}}</p></div><nav class="reach-ranges" aria-label="Chart date range">{{range .Ranges}}<a href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav></div>
+    <nav class="reach-metrics" aria-label="Chart metric">{{range .Metrics}}<a href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}><span>{{.Label}}</span><strong>{{.Count}}</strong></a>{{end}}</nav>
+    <div class="reach-chart-caption"><h3>{{.Label}} per day</h3><output data-reach-day aria-live="polite">Select a bar for its count</output></div>
+    <div class="reach-plot">
+      <div class="reach-axis" aria-hidden="true"><span>{{.AxisTop}}</span><span>{{.AxisMiddle}}</span><span>0</span></div>
+      <div class="reach-bars" role="group" aria-label="{{.Label}} per day. Use left and right arrow keys to select a day.">
+        {{range $i, $bar := .Bars}}<button type="button" class="reach-bar{{if not .Value}} reach-bar--zero{{end}}" data-day="{{.Label}}" data-count="{{.Count}}" aria-label="{{.Label}}: {{.Count}} {{$.Reach.Chart.Label}}" tabindex="{{if eq $i 0}}0{{else}}-1{{end}}"><svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="{{.Y}}" width="10" height="{{.Height}}" rx="0.5"></rect></svg></button>{{end}}
+        {{if not .HasCounts}}<p class="reach-chart-empty">No recorded activity in this period.</p>{{end}}
+      </div>
+      <div class="reach-date-axis" aria-hidden="true"><span>{{.FirstDate}}</span><span>{{.MiddleDate}}</span><span>{{.LastDate}}</span></div>
+    </div>
+    <p class="reach-chart-note">Daily counts in UTC · Today is still in progress.</p>
+    <p class="reach-chart-note">{{.Note}}</p>
+    <details class="reach-daily-details"><summary>Daily counts as a table</summary><div class="reach-table-wrap" tabindex="0" role="region" aria-label="Daily reach counts"><table class="reach-table reach-daily-table"><thead><tr><th>Date (UTC)</th><th>Full views</th><th>Previews</th><th>Email opens</th></tr></thead><tbody>{{range .Bars}}<tr><th scope="row"><time datetime="{{.Date}}">{{.Day.Format "2 Jan 2006"}}</time></th><td>{{.FullViews}}</td><td>{{.PreviewViews}}</td><td>{{.EmailOpens}}</td></tr>{{end}}</tbody></table></div></details>
+  </section>
+  {{end}}
+  <h2 class="reach-section-heading">Lifetime totals</h2>
+  <div class="reach-totals">
+    <article><span>Full article views</span><strong>{{.Reach.Totals.WebViews}}</strong><small>{{.Reach.PreviewViews}} paywall previews</small></article>
+    <article><span>Estimated email opens</span><strong>{{.Reach.Totals.UniqueOpens}}</strong><small>{{.Reach.Totals.TotalOpens}} total opens, including repeats</small></article>
+    <article><span>Estimated open rate</span><strong>{{.Reach.OpenRate}}</strong><small>{{.Reach.Totals.Sent}} sent · {{.Reach.Totals.Bounced}} bounced</small></article>
+    <article><span>X post impressions</span><strong>{{if .Reach.XAvailable}}{{.Reach.XImpressions}}{{else}}—{{end}}</strong><small>{{if .Reach.XAvailable}}Reported for {{.Reach.XAvailable}} {{if eq .Reach.XAvailable 1}}story{{else}}stories{{end}}{{else}}No reported counts yet{{end}}</small></article>
+  </div>
+  {{if .Reach.Detail}}
+    {{range .Reach.Rows}}
+    <section class="reach-channel"><h2>X</h2><p>Impressions of the published post attached to this story. These do not tell us how many people opened or finished the X Article.</p>
+      {{if $.Reach.XPostID}}<a href="https://x.com/i/status/{{$.Reach.XPostID}}" target="_blank" rel="noopener noreferrer">View on X ↗</a>
+      <form method="post" action="/studio/articles/{{.Publication.ID}}/reach/x"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="button button--secondary"{{if not $.Reach.XCanRefresh}} disabled{{end}}>Refresh X counts</button><small>Available once an hour. Uses the connected publication account.</small></form>
+      {{else}}<p>No published X post is linked to this story.</p>{{end}}
+      {{with .Metrics.X}}<p>{{.Likes}} likes · {{.Reposts}} reposts · {{.Replies}} replies · {{.Quotes}} quotes</p>{{end}}
+      {{if .Metrics.XObservedAt}}<p>Last reported: {{datetimeValue .Metrics.XObservedAt}}</p>{{end}}
+      {{if .Metrics.XError}}<p role="status">{{xReachProblem .Metrics.XError}}{{if .Metrics.X}} Previously reported counts are retained.{{end}}</p>{{else if and .Metrics.XAttemptedAt (not .Metrics.X)}}<p>No impression count has been reported yet.</p>{{end}}
+    </section>
+    <section class="reach-channel"><h2>Nostr</h2><p>Views unavailable. Nostr relays do not provide a reliable count of people reading a post across apps. Relay delivery counts and reactions are not article views.</p></section>
+    {{if .Metrics.CountedSince}}<p class="reach-note">Website views recorded since {{datetimeValue .Metrics.CountedSince}}.</p>{{end}}
+    {{end}}
+  {{else}}
+  <div class="reach-table-wrap" tabindex="0" role="region" aria-label="Reach by story"><table class="reach-table"><thead><tr><th>Story</th><th>Full views</th><th>Previews</th><th>Email opens</th><th>Open rate</th><th>X impressions</th></tr></thead><tbody>
+    {{range .Reach.Rows}}<tr><th scope="row"><a href="/studio/articles/{{.Publication.ID}}/reach?days={{$.Reach.Chart.Days}}&amp;metric={{$.Reach.Chart.Metric}}">{{.Publication.Title}}</a><small>{{date .Publication.PublishedAt}} · {{range $i,$author := .Publication.Authors}}{{if $i}}, {{end}}{{(displayAuthor $author).Name}}{{end}}</small></th><td>{{.Metrics.Stats.WebViews}}</td><td>{{.Metrics.PreviewViews}}</td><td>{{.Metrics.Stats.UniqueOpens}}</td><td>{{.OpenRate}}</td><td>{{if .Metrics.X}}{{.Metrics.X.Impressions}}{{if .Metrics.XError}}<small>Last known</small>{{end}}{{else}}—{{end}}</td></tr>{{else}}<tr><td colspan="6">No published stories in this view.</td></tr>{{end}}
+  </tbody></table></div>
+  {{end}}
+  <details class="reach-notes"><summary>What these numbers mean</summary><p>Views count visible article pages, including repeat visits. Paywall previews are counted separately. Website counts begin when this tracking is deployed; older and imported views are unavailable. Known bots, editorial sessions and browsers requesting privacy are excluded where detectable.</p><p>Daily email opens include repeated opens of the same message. Lifetime estimated opens count distinct tracked message opens, not identified readers. Open rate is estimated opens divided by sends minus known bounces. Email privacy proxies may inflate opens; blocked images may hide them.</p><p>Channels overlap. These totals cannot be added together to count unique people. Nostr views are unavailable; X impressions are lifetime snapshots refreshed from each story’s Reach page. X snapshots and undated email totals are not assigned to days in the chart.</p><p>The website view counter uses no visitor cookies, account IDs, IP addresses, browser fingerprints or referrers. A random receipt for each page expires after 20 minutes to prevent duplicate beacons.</p></details>
+</section>
+{{end}}

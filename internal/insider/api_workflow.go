@@ -363,16 +363,29 @@ func (server *Server) apiPublicationAnalytics(w http.ResponseWriter, r *http.Req
 	if p == nil {
 		return
 	}
+	if !user.CanViewReach(p) {
+		apiError(w, 403, "forbidden", "Reach is available to this story's authors, assigned contributors and editors.")
+		return
+	}
 	stats, err := server.store.Stats(r.Context(), p.ID)
 	if err != nil {
 		server.apiStoredError(w, err)
 		return
 	}
+	reach, err := server.store.PublicationReach(r.Context(), []string{p.ID})
+	if err != nil {
+		server.apiStoredError(w, err)
+		return
+	}
+	m := reach[p.ID]
 	// Read the background worker's persisted aggregates; an API GET never sends
 	// mail or contacts a provider, and never returns per-reader activity.
 	apiJSON(w, 200, map[string]any{
 		"publication_id": p.ID, "retrieved_at": time.Now().UTC(), "source": "persisted_counters",
-		"web_views": stats.WebViews,
-		"email":     map[string]any{"recipients": stats.Recipients, "scheduled": stats.Scheduled, "provider_accepted": stats.Sent, "delivered": stats.Delivered, "bounced": stats.Bounced, "complained": stats.Complained, "estimated_unique_opens": stats.UniqueOpens, "estimated_total_opens": stats.TotalOpens, "campaign_status": stats.CampaignStatus},
+		"web_views":        stats.WebViews,
+		"paywall_previews": m.PreviewViews, "web_counted_since": m.CountedSince,
+		"x":           map[string]any{"post_id": m.XPostID, "metrics": m.X, "observed_at": m.XObservedAt, "has_refresh_error": m.XError != ""},
+		"nostr_views": nil,
+		"email":       map[string]any{"recipients": stats.Recipients, "scheduled": stats.Scheduled, "provider_accepted": stats.Sent, "delivered": stats.Delivered, "bounced": stats.Bounced, "complained": stats.Complained, "estimated_unique_opens": stats.UniqueOpens, "estimated_total_opens": stats.TotalOpens, "campaign_status": stats.CampaignStatus},
 	})
 }

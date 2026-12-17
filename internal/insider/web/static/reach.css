@@ -1,0 +1,64 @@
+.reach-page{padding:36px;max-width:1400px;margin:0 auto;font-size:17px}
+.reach-page .studio-page-heading h1{font-size:clamp(32px,4vw,48px);line-height:1.1;overflow-wrap:anywhere}
+.reach-page .studio-page-heading p{font-size:18px;line-height:1.5}
+.reach-filters{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin:24px 0}
+.reach-filters label{display:grid;gap:8px;font-size:16px;flex:1;min-width:200px}
+.reach-filters input,.reach-filters select{padding:12px;border:1px solid var(--rule);background:var(--paper-bright);font:inherit;width:100%;min-width:0}
+.reach-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:28px 0}
+.reach-totals article{padding:22px;border:1px solid var(--rule);background:var(--paper-bright);min-width:0}
+.reach-totals span,.reach-totals small{display:block;font-size:16px;line-height:1.45}
+.reach-totals strong{display:block;font:750 42px/1.2 var(--sans);margin:12px 0}
+.reach-totals small,.reach-table small,.reach-note{color:var(--muted)}
+.reach-table-wrap{overflow-x:auto;border:1px solid var(--rule)}
+.reach-table{width:100%;border-collapse:collapse;font-size:17px;min-width:760px}
+.reach-table th,.reach-table td{padding:18px;text-align:right;border-bottom:1px solid var(--rule);vertical-align:top}
+.reach-table th:first-child{text-align:left;min-width:270px;max-width:450px;font-weight:600}
+.reach-table thead{background:var(--paper-bright);font-size:16px}
+.reach-table small{display:block;font-size:15px;line-height:1.5;margin-top:8px;font-weight:400}
+.reach-channel{padding:24px;border:1px solid var(--rule);margin:22px 0;line-height:1.6}
+.reach-channel h2{font-size:26px;margin:0 0 12px}
+.reach-channel form{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:20px 0}
+.reach-channel small{font-size:16px}
+.reach-channel button:disabled{opacity:.55;cursor:default}
+.reach-notes{margin-top:28px;line-height:1.65;font-size:16px;max-width:900px}
+.reach-notes summary{cursor:pointer;font-weight:700}
+.reach-activity{margin:28px 0 40px;padding:28px;border:1px solid var(--rule);background:var(--paper-bright)}
+.reach-activity-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+.reach-activity-heading h2,.reach-section-heading{margin:0;font:700 26px/1.3 var(--sans)}
+.reach-activity-heading p{font-size:16px;color:var(--muted);margin:8px 0 0}
+.reach-ranges{display:flex;gap:4px;padding:4px;border:1px solid var(--rule);border-radius:8px}
+.reach-ranges a{padding:9px 14px;border-radius:4px;text-decoration:none;font-size:16px;white-space:nowrap}
+.reach-ranges a[aria-current]{background:var(--ink);color:var(--paper-bright);font-weight:700}
+.reach-ranges a:hover:not([aria-current]){background:var(--paper)}
+.reach-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:26px 0}
+.reach-metrics a{padding:18px 20px;border:1px solid var(--rule);border-bottom:4px solid var(--rule);text-decoration:none;min-width:0;border-radius:6px 6px 0 0}
+.reach-metrics a[aria-current]{border-bottom-color:#e65b0d;background:#ff671910}
+.reach-metrics a:hover{background:#ff671918}
+.reach-metrics span{display:block;font-size:16px;line-height:1.4}
+.reach-metrics strong{display:block;margin-top:10px;font:750 clamp(26px,3vw,38px)/1.1 var(--sans);font-variant-numeric:tabular-nums}
+.reach-chart-caption{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 0 20px;min-height:26px}
+.reach-chart-caption h3{font-size:18px;margin:0;font-weight:650}
+.reach-chart-caption output{font-size:16px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.reach-plot{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:240px auto;column-gap:14px}
+.reach-axis{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:15px;color:var(--muted);line-height:1;font-variant-numeric:tabular-nums}
+.reach-bars{position:relative;display:flex;gap:clamp(1px,.45vw,6px);height:240px;align-items:stretch;border-bottom:1px solid var(--rule);background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),var(--rule) calc(25% - 1px),var(--rule) 25%)}
+.reach-bar{display:flex;align-items:flex-end;flex:1 1 0;min-width:0;padding:0;border:0;background:transparent;cursor:pointer;border-radius:3px 3px 0 0;position:relative}
+.reach-bar svg{display:block;width:100%;height:100%;pointer-events:none}
+.reach-bar rect{fill:#e65b0d}
+.reach-bar:hover,.reach-bar.is-selected{background:#ff671916}
+.reach-bar:hover rect,.reach-bar.is-selected rect{fill:#a43e05}
+.reach-bar:focus-visible{outline:2px solid var(--ink);outline-offset:2px;z-index:1}
+.reach-ranges a:focus-visible,.reach-metrics a:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.reach-date-axis{grid-column:2;display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:15px;color:var(--muted)}
+.reach-chart-empty{position:absolute;left:0;right:0;top:35%;text-align:center;font-size:17px;pointer-events:none;background:var(--paper-bright);padding:12px;margin:0}
+.reach-chart-note{font-size:16px;line-height:1.5;color:var(--muted);margin:16px 0 0}
+.reach-chart-note+.reach-chart-note{margin-top:6px}
+.reach-daily-details{margin-top:18px;font-size:16px}
+.reach-daily-details summary{cursor:pointer;font-weight:600}
+.reach-daily-details .reach-table-wrap{max-height:360px;margin-top:16px}
+.reach-daily-table{min-width:500px}
+.reach-daily-table th:first-child{min-width:150px}
+.reach-section-heading+.reach-totals{margin-top:18px}
+@media(max-width:1150px){.reach-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.reach-page{padding:24px 16px}.reach-totals{gap:10px}.reach-totals article{padding:16px}.reach-totals strong{font-size:32px}.reach-filters{display:grid}.reach-channel{padding:18px}}
+@media(max-width:600px){.reach-activity{padding:18px 14px}.reach-activity-heading h2{font-size:24px}.reach-ranges{width:100%}.reach-ranges a{flex:1;text-align:center;padding:9px 8px}.reach-metrics{gap:6px;margin:20px 0}.reach-metrics a{padding:12px 8px}.reach-metrics span{font-size:16px;min-height:45px}.reach-metrics strong{font-size:26px;overflow-wrap:anywhere}.reach-plot{grid-template-rows:200px auto;column-gap:8px}.reach-bars{height:200px}.reach-chart-caption{display:grid;gap:8px}.reach-chart-caption output{min-height:24px}.reach-date-axis{font-size:15px}}

@@ -398,6 +398,12 @@ func TestEditorialAPIFiltersAndAnalytics(t *testing.T) {
 	if !strings.Contains(analytics.Body.String(), `"estimated_unique_opens":3`) || !strings.Contains(analytics.Body.String(), `"provider_accepted":8`) {
 		t.Fatal("analytics counters incorrect")
 	}
+	if !strings.Contains(analytics.Body.String(), `"paywall_previews":0`) || !strings.Contains(analytics.Body.String(), `"nostr_views":null`) || !strings.Contains(analytics.Body.String(), `"metrics":null`) {
+		t.Fatal("reach counts or unavailable platform states missing")
+	}
+	if w := apiTestRequest(t, server, "reporter", "GET", "/api/v1/publications/"+other.ID+"/analytics", "", ""); w.Code != 403 {
+		t.Fatal("reporter read another author's analytics")
+	}
 	if w := apiTestRequest(t, server, "read-only", "GET", path+"/analytics", "", ""); w.Code != 403 {
 		t.Fatal("analytics scope bypass")
 	}
