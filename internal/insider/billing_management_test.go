@@ -44,7 +44,7 @@ func TestAccountBillingAndCancellation(t *testing.T) {
 		}
 	}))
 	defer commerce.Close()
-	server := NewServer(ServerConfig{BaseURL: "https://insider.btcpp.dev", CommerceManagementEndpoint: commerce.URL + "/subscriptions", CommerceToken: "secret", TrackingSecret: []byte("test-secret")}, NewMemoryStore(), log.New(io.Discard, "", 0))
+	server := NewServer(ServerConfig{BaseURL: "https://insider.btcpp.dev", BitcoinPlusPlus: "https://btcpp.dev/", CommerceManagementEndpoint: commerce.URL + "/subscriptions", CommerceToken: "secret", TrackingSecret: []byte("test-secret")}, NewMemoryStore(), log.New(io.Discard, "", 0))
 	recorder := httptest.NewRecorder()
 	server.sessions.Create(recorder, &User{Author: Author{PersonID: "reader-account", Name: "Reader"}, Email: "reader@example.test"})
 	cookie := recorder.Result().Cookies()[0]
@@ -55,6 +55,9 @@ func TestAccountBillingAndCancellation(t *testing.T) {
 	server.Routes().ServeHTTP(page, get)
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "Cancel renewal after") || strings.Contains(page.Body.String(), "Bearer secret") {
 		t.Fatal(page.Code, page.Body.String())
+	}
+	if !strings.Contains(page.Body.String(), `href="https://btcpp.dev/dashboard/payment-methods?from=insider"`) {
+		t.Fatal("missing shared card management link")
 	}
 	form := url.Values{"csrf": {csrf}, "person_id": {"attacker-chosen"}, "request_id": {"cancel-1"}, "checkout_id": {"checkout-1"}, "product_code": {monthlyMembershipProduct}, "revision": {"4"}, "period_end": {"1999999999"}}
 	post := func() *httptest.ResponseRecorder {

@@ -6,6 +6,9 @@
     <article><span>Access tier</span><strong>{{.Account.Tier}}</strong><p>{{if .ServiceClosed}}The service has closed. Your payment history remains available below.{{else if .Account.MembershipActive}}Paid member access is active.{{else if eq .Account.Tier "free"}}Your free subscription unlocks subscriber stories sent through the streams you selected.{{else}}Public stories remain open. Choose an email stream or paid membership only if it is useful to you.{{end}}</p></article>
     <article><span>Email delivery</span><strong>{{if eq .Account.NewsletterStatus "subscribed"}}Subscribed{{else}}Not subscribed{{end}}</strong><p>{{.Account.Email}}</p>{{if .Account.PreferencesURL}}<a href="{{.Account.PreferencesURL}}">Manage newsletters, cadence, and pauses →</a>{{else if not .ServiceClosed}}<a href="/#subscribe">Choose a free publication →</a>{{end}}</article>
   </div>
+  {{if and .BitcoinPlusPlusURL (not .DemoMode)}}
+  <p><a href="{{.BitcoinPlusPlusURL}}/dashboard/payment-methods?from={{if eq .CanonicalURL "https://beta.btcpp.dev/account"}}beta{{else}}insider{{end}}">{{if and .Account.Billing (or (eq .Account.Billing.Subscription.State "renewal_unpaid") (eq .Account.Billing.Subscription.State "initial_unpaid"))}}Review unpaid invoice and payment methods{{else}}Manage payment methods{{end}} on bitcoin++ →</a></p>
+  {{end}}
   {{if .Account.BillingError}}<p role="status">{{.Account.BillingError}}</p>{{end}}
   {{if .Account.TicketBenefitError}}<p role="status">{{.Account.TicketBenefitError}}</p>{{end}}
   {{with .Account.TicketBenefit}}<section class="account-membership account-ticket-benefit" id="event-benefit">
