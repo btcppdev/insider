@@ -1,6 +1,7 @@
 package insider
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 
 type giftPage struct {
 	Link                    *GiftLink
+	Allowance               MemberGiftAllowance
 	Manage, CanRead, CanBuy bool
 	ClaimURL, LoginURL      string
 }
@@ -28,6 +30,21 @@ func (s *Server) giftToken(id string) string {
 
 func (s *Server) giftURL(link *GiftLink) string {
 	return strings.TrimRight(s.config.BaseURL, "/") + "/g/" + link.ID + "/" + s.giftToken(link.ID)
+}
+
+// Reading a page must never create a gift link or consume a prepaid read.
+func (s *Server) articleGiftLink(ctx context.Context, publicationID, personID string) (*GiftLink, error) {
+	links, err := s.store.GiftLinksByPerson(ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range links {
+		if link.PublicationID == publicationID {
+			link.URL = s.giftURL(link)
+			return link, nil
+		}
+	}
+	return nil, nil
 }
 
 func (s *Server) giftViewerCanRead(r *http.Request, p *Publication) (bool, error) {
@@ -54,18 +71,11 @@ func (s *Server) shareArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, _ := s.sessions.Current(r)
-	if user != nil {
-		links, err := s.store.GiftLinksByPerson(r.Context(), user.PersonID)
+	if user != nil && user.PersonID != "" {
+		page.Link, err = s.articleGiftLink(r.Context(), p.ID, user.PersonID)
 		if err != nil {
 			s.internalError(w, err)
 			return
-		}
-		for _, link := range links {
-			if link.PublicationID == p.ID {
-				link.URL = s.giftURL(link)
-				page.Link = link
-				break
-			}
 		}
 	}
 	s.renderGiftPage(w, r, p, page)
@@ -127,6 +137,17 @@ func (s *Server) giftRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderGiftPage(w http.ResponseWriter, r *http.Request, p *Publication, page *giftPage) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if page.Manage {
+		if user, _ := s.sessions.Current(r); user != nil && user.PersonID != "" {
+			var err error
+			page.Allowance, err = s.store.MemberGiftAllowance(r.Context(), user.PersonID, time.Now().UTC())
+			if err != nil {
+				s.internalError(w, err)
+				return
+			}
+		}
+	}
 	w.Header().Set("X-Robots-Tag", "noindex, noarchive")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	title := "A free read · " + p.Title

@@ -35,6 +35,10 @@ func TestMembershipCheckoutReturnsToUnlockedArticle(t *testing.T) {
 				const memberText = "The member-only ending of this article."
 				p.Markdown = strings.Repeat("Public opening paragraph.\n\n", 30) + memberText
 				store := NewMemoryStore(p)
+				campaign, _ := NewOpenAccessCampaign(p.ID, DefaultArticleUnlockCents, 0)
+				if err := store.ConfigureOpenAccessCampaign(context.Background(), p.ID, campaign); err != nil {
+					t.Fatal(err)
+				}
 				var purchase openAccessCheckoutRequest
 				commerce := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/subscriptions/status" {
@@ -52,7 +56,9 @@ func TestMembershipCheckoutReturnsToUnlockedArticle(t *testing.T) {
 					json.NewEncoder(w).Encode(readerCheckoutStatus{RequestID: purchase.RequestID, ProductCode: purchase.ProductCode, Status: "paid", Ready: true})
 				}))
 				defer commerce.Close()
-				s := NewServer(ServerConfig{BaseURL: "https://beta.btcpp.dev", CommerceCheckoutEndpoint: commerce.URL + "/checkouts", CommerceManagementEndpoint: commerce.URL + "/subscriptions", CommerceToken: "checkout-test", RecurringMembershipEnabled: true}, store, log.New(io.Discard, "", 0))
+				mailer := testReceiptMailer(t)
+				defer mailer.Close()
+				s := NewServer(ServerConfig{BaseURL: "https://beta.btcpp.dev", CommerceCheckoutEndpoint: commerce.URL + "/checkouts", CommerceManagementEndpoint: commerce.URL + "/subscriptions", CommerceToken: "checkout-test", CommerceFulfillmentToken: "verified-test", RecurringMembershipEnabled: true, MailerFrom: "Insider <insider@example.com>", MailerDomain: "example.com", MailerSecret: "mail-secret", MailerEndpoint: mailer.URL}, store, log.New(io.Discard, "", 0))
 				cookie, csrf, user := checkoutTestSession(s)
 				get := func(path string) *httptest.ResponseRecorder {
 					r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -82,6 +88,9 @@ func TestMembershipCheckoutReturnsToUnlockedArticle(t *testing.T) {
 				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &handoff) != nil {
 					t.Fatal("membership checkout failed", w.Code, w.Body.String())
 				}
+				if purchase.ContributionPublicationID != p.ID || purchase.PublicCredit != nil || purchase.ResourceID != "" {
+					t.Fatal("membership lost its article attribution or made the buyer public", purchase)
+				}
 				success, err := url.Parse(purchase.SuccessURL)
 				if err != nil || success.Path != "/checkout/complete" || success.Query().Get("return_to") != articleURL || success.Query().Get("article") != "" {
 					t.Fatal("membership completion lost the original article", purchase.SuccessURL)
@@ -110,9 +119,31 @@ func TestMembershipCheckoutReturnsToUnlockedArticle(t *testing.T) {
 					}
 				}
 				checkStatus(false)
+				before, _ := store.OpenAccessCampaign(context.Background(), p.ID)
+				if before.FundedCents != 0 {
+					t.Fatal("unverified checkout funded the article")
+				}
 				now := time.Now().UTC()
-				if err := store.ApplyMembershipEvent(context.Background(), MembershipCommerceEvent{EventID: "verified-membership", Kind: OpenAccessSettled, ProductCode: purchase.ProductCode, SourceReference: "test-membership", PersonID: user.PersonID, AmountCents: purchase.AmountCents, OccurredAt: now, AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0)}); err != nil {
-					t.Fatal(err)
+				tax := int64(0)
+				if provider == "stripe" {
+					tax = purchase.AmountCents / 10
+				}
+				event := openAccessFulfillmentPayload{EventID: "verified-membership", EventKind: OpenAccessSettled, ProductCode: purchase.ProductCode, ContributionPublicationID: purchase.ContributionPublicationID, SourceReference: "test-membership", PersonID: user.PersonID, BuyerEmail: user.Email, AmountCents: purchase.AmountCents + tax, TaxCents: tax, Currency: "USD", Provider: provider, ProviderReference: "verified-payment", MerchantName: "bitcoin++", Description: "Insider membership", OrderPublicID: "order-1", QuotedAt: now.Add(-time.Minute), OccurredAt: now, AccessStartsAt: now, AccessEndsAt: now.AddDate(0, 1, 0)}
+				for i := 0; i < 2; i++ {
+					body, _ := json.Marshal(event)
+					r := httptest.NewRequest(http.MethodPost, "/api/internal/commerce/open-access", strings.NewReader(string(body)))
+					r.Header.Set("Content-Type", "application/json")
+					r.Header.Set("Authorization", "Bearer verified-test")
+					r.Header.Set("Idempotency-Key", event.EventID)
+					w := httptest.NewRecorder()
+					s.Routes().ServeHTTP(w, r)
+					if w.Code != 200 {
+						t.Fatal("verified membership fulfillment failed", w.Code, w.Body.String())
+					}
+				}
+				funded, _ := store.OpenAccessCampaign(context.Background(), p.ID)
+				if funded.FundedCents != purchase.AmountCents || funded.ContributorCount != 1 || len(funded.NamedContributors) != 0 {
+					t.Fatal("membership must credit its subtotal once without public identity", funded)
 				}
 				checkStatus(true)
 				article = get(articleURL)
@@ -138,7 +169,7 @@ func TestReaderCheckoutIdentityAndReturn(t *testing.T) {
 	r := httptest.NewRequest("GET", target, nil)
 	w := httptest.NewRecorder()
 	s.Routes().ServeHTTP(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "$2.10") || !strings.Contains(w.Body.String(), `action="/checkout/signin"`) || strings.Contains(w.Body.String(), p.Markdown) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "$2.10") || !strings.Contains(w.Body.String(), `action="/checkout/signup"`) || strings.Contains(w.Body.String(), p.Markdown) {
 		t.Fatal("anonymous checkout should show the offer without protected content", w.Code)
 	}
 	r = httptest.NewRequest("GET", target, nil)

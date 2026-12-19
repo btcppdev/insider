@@ -15,6 +15,8 @@ type readerCheckoutPage struct {
 	ReturnTo, Action, Term, RequestID, StatusURL, RestartID string
 	Recurring, Card, Lightning, Waiting                     bool
 	NeedsSignIn                                             bool
+	SignupProvider, SignupQuoteExpires                      string
+	ArticlePriceCents                                       int64
 }
 
 type readerCheckoutStatus struct {
@@ -56,29 +58,63 @@ func (s *Server) checkoutUser(w http.ResponseWriter, r *http.Request) *User {
 }
 
 func (s *Server) readerCheckout(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if s.rejectClosedPurchase(w, r) {
 		return
 	}
 	u, _ := s.sessions.Current(r)
-	p := &readerCheckoutPage{ReturnTo: checkoutReturn(r.URL.Query().Get("return_to")), Action: "/account/membership/checkout", Term: "annual"}
+	q := r.URL.Query()
+	var signup *CheckoutSignup
+	if q.Get("verified_signup") != "" {
+		var err error
+		signup, err = s.checkoutSignupForUser(r, u)
+		if err != nil {
+			if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrAccountDeleted) {
+				s.internalError(w, err)
+				return
+			}
+			s.renderCheckoutSignup(w, r, checkoutSignupPage{Error: "This checkout link has expired. Return to checkout to continue."}, 410)
+			return
+		}
+		current, err := s.checkoutSignupOffer(r, signup.offerValues())
+		if err != nil || current.AmountCents != signup.AmountCents || current.Recurring != signup.Recurring {
+			s.renderCheckoutSignup(w, r, checkoutSignupPage{Error: "This offer has changed. Review checkout before continuing.", BackURL: signup.checkoutURL()}, 409)
+			return
+		}
+		q = signup.offerValues()
+	}
+	p := &readerCheckoutPage{ReturnTo: checkoutReturn(q.Get("return_to")), Action: "/account/membership/checkout", Term: "annual"}
 	p.NeedsSignIn = u == nil || u.PersonID == ""
-	if id := r.URL.Query().Get("restart"); validTipID(id) {
+	if signup != nil {
+		p.SignupProvider, p.RequestID = signup.Provider, signup.RequestID
+		p.SignupQuoteExpires = signup.ConsumedAt.Add(commerceQuoteTTL).UTC().Format(time.RFC3339)
+	}
+	if id := q.Get("restart"); validTipID(id) {
 		p.RestartID = id
 	}
-	if r.URL.Query().Get("term") == "monthly" {
+	if q.Get("term") == "monthly" {
 		p.Term = "monthly"
 	}
 	configured := s.config.DemoMode || (s.config.CommerceCheckoutEndpoint != "" && s.config.CommerceToken != "")
 	p.Lightning = configured && !s.config.LegacyCheckoutDisabled
 	p.Recurring = s.recurringMembershipAvailable()
 	p.Card = p.Lightning || p.Recurring
-	if slug := r.URL.Query().Get("article"); slug != "" {
+	if slug := q.Get("article"); slug != "" {
 		article, err := s.store.GetBySlug(r.Context(), slug)
 		if err != nil || article == nil || article.Status != StatusPublished || article.EffectiveAccess(time.Now()) != AccessMembers {
 			http.NotFound(w, r)
 			return
 		}
 		p.Article, p.ReturnTo, p.Action = article, "/p/"+article.Slug, "/p/"+article.Slug+"/purchase"
+		p.ArticlePriceCents = DefaultArticleUnlockCents
+		campaign, err := s.store.OpenAccessCampaign(r.Context(), article.ID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			s.internalError(w, err)
+			return
+		}
+		if campaign != nil && campaign.State == OpenAccessFunding {
+			p.ArticlePriceCents = campaign.ArticlePriceCents
+		}
 		p.Card, p.Recurring = p.Lightning, false
 		if !p.NeedsSignIn {
 			ready, err := s.store.HasPaidAccess(r.Context(), u.PersonID, article.ID, time.Now())

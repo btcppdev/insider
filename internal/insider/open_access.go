@@ -119,9 +119,11 @@ func (campaign *OpenAccessCampaign) ProgressPercent() int {
 type OpenAccessContributionSource string
 
 const (
-	OpenAccessAnnualMembership OpenAccessContributionSource = "annual_membership"
-	OpenAccessArticleUnlock    OpenAccessContributionSource = "article_unlock"
-	OpenAccessDirectFunding    OpenAccessContributionSource = "direct_funding"
+	OpenAccessAnnualMembership  OpenAccessContributionSource = "annual_membership"
+	OpenAccessMonthlyMembership OpenAccessContributionSource = "monthly_membership"
+	OpenAccessArticleUnlock     OpenAccessContributionSource = "article_unlock"
+	OpenAccessDirectFunding     OpenAccessContributionSource = "direct_funding"
+	OpenAccessLightningTip      OpenAccessContributionSource = "lightning_tip"
 )
 
 type OpenAccessEventKind string
@@ -132,6 +134,7 @@ const (
 )
 
 type OpenAccessContributionEvent struct {
+	AccessAction    string
 	EventID         string
 	PublicationID   string
 	Kind            OpenAccessEventKind
@@ -147,22 +150,26 @@ type OpenAccessContributionEvent struct {
 }
 
 func (event OpenAccessContributionEvent) Validate() error {
+	if event.AccessAction != "" && (event.Kind != OpenAccessReversed || !event.Source.membership() || (event.AccessAction != "retain" && event.AccessAction != "revoke")) {
+		return errors.New("invalid funding refund access action")
+	}
 	if strings.TrimSpace(event.EventID) == "" || len(event.EventID) > 200 {
 		return errors.New("open access event requires a bounded event ID")
 	}
 	if strings.TrimSpace(event.PublicationID) == "" || strings.TrimSpace(event.SourceReference) == "" || len(event.SourceReference) > 200 {
 		return errors.New("open access event requires a publication and source reference")
 	}
-	if strings.TrimSpace(event.PersonID) == "" {
+	if strings.TrimSpace(event.PersonID) == "" && event.Source != OpenAccessLightningTip {
 		return errors.New("open access event requires a bitcoin++ person ID")
 	}
 	if event.Kind != OpenAccessSettled && event.Kind != OpenAccessReversed {
 		return errors.New("open access event kind is invalid")
 	}
-	if event.Source != OpenAccessAnnualMembership && event.Source != OpenAccessArticleUnlock && event.Source != OpenAccessDirectFunding {
+	if !event.Source.membership() && event.Source != OpenAccessArticleUnlock && event.Source != OpenAccessDirectFunding && event.Source != OpenAccessLightningTip {
 		return errors.New("open access contribution source is invalid")
 	}
-	if event.AmountCents <= 0 || event.AmountCents > MaximumOpenAccessAmountCents {
+	zeroRefund := event.Kind == OpenAccessReversed && event.Source.membership() && event.AccessAction != ""
+	if event.AmountCents < 0 || (event.AmountCents == 0 && event.Source != OpenAccessLightningTip && !zeroRefund) || event.AmountCents > MaximumOpenAccessAmountCents {
 		return errors.New("open access contribution amount is invalid")
 	}
 	if event.Kind == OpenAccessReversed && strings.TrimSpace(event.ReversesEventID) == "" {
@@ -176,14 +183,18 @@ func (event OpenAccessContributionEvent) Validate() error {
 			return errors.New("public credit must be a confirmed snapshot of the contributing bitcoin++ person")
 		}
 	}
-	if event.Kind == OpenAccessSettled && event.Source == OpenAccessAnnualMembership {
+	if event.Kind == OpenAccessSettled && event.Source.membership() {
 		if event.AccessStartsAt.IsZero() || event.AccessEndsAt.IsZero() || !event.AccessEndsAt.After(event.AccessStartsAt) {
-			return errors.New("annual membership contribution requires a valid access period")
+			return errors.New("membership contribution requires a valid access period")
 		}
 	} else if !event.AccessStartsAt.IsZero() || !event.AccessEndsAt.IsZero() {
-		return errors.New("only settled annual memberships may include an access period")
+		return errors.New("only settled memberships may include an access period")
 	}
 	return nil
+}
+
+func (source OpenAccessContributionSource) membership() bool {
+	return source == OpenAccessAnnualMembership || source == OpenAccessMonthlyMembership
 }
 
 func FormatUSD(cents int64) string {

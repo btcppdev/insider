@@ -1,0 +1,39 @@
+@font-face {
+  font-family: "Ubuntu-BoldItalic";
+  src: url("fonts/Ubuntu-BoldItalic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* Shared bitcoin++ wordmark: natural letter spacing, joined plus signs. */
+btcpp-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  font-family: "Ubuntu-BoldItalic", Ubuntu, sans-serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: inherit;
+  font-synthesis: none;
+  line-height: inherit;
+  letter-spacing: normal;
+  text-transform: lowercase;
+}
+
+btcpp-pluses {
+  display: inline-flex;
+  align-items: baseline;
+  font: inherit;
+  letter-spacing: 0;
+  vertical-align: baseline;
+}
+
+btcpp-plus {
+  display: inline-block;
+  font: inherit;
+}
+
+btcpp-plus + btcpp-plus {
+  margin-left: -.16em;
+}

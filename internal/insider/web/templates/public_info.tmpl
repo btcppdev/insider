@@ -1,0 +1,22 @@
+{{define "content"}}
+<section class="public-info">
+  {{if eq .InfoPage "/write-for-us"}}
+  <h1>Write for us</h1>
+  <p class="public-info__intro">Help readers understand the people, ideas, and engineering moving Bitcoin forward.</p>
+  <h2>Send us a pitch</h2><p>Tell us the story you want to cover, why it matters now, and what you bring to it. Original reporting, technical explainers, and conversations with builders are a good place to start.</p>
+  <p>Include a short outline, relevant writing samples, and your availability. We’ll discuss scope and terms before you begin.</p>
+  <a class="button" href="mailto:insider@btcpp.dev?subject=Insider%20story%20pitch">Pitch a story →</a>
+  {{else if eq .InfoPage "/support"}}
+  <h1>Support Insider</h1>
+  <p class="public-info__intro">Help fund independent reporting from the Bitcoin builder community.</p>
+  <h2>Become a member</h2><p>Membership supports our writers and gives you access to member stories.</p><a class="button" href="/checkout">Explore membership →</a>
+  <h2>Tip a story</h2><p>Found something useful? Send a Lightning tip from the article. Each tip is credited to that story and shared with its authors according to its editorial tip policy.</p><a class="public-info__link" href="/search">Find a story to support →</a>
+  <h2>Spread the word</h2><p>Share a story with a friend, recommend Insider, or subscribe to our <a href="/feed">RSS feed</a>.</p>
+  {{else if eq .InfoPage "/advertise"}}
+  <h1>Advertise with us</h1>
+  <p class="public-info__intro">Reach readers who care about building on Bitcoin.</p>
+  <h2>Start a conversation</h2><p>Tell us about your project, the audience you want to reach, and your timing. We’ll discuss suitable opportunities, availability, and pricing.</p>
+  <a class="button" href="mailto:insider@btcpp.dev?subject=Insider%20advertising%20inquiry">Ask about advertising →</a>
+  {{end}}
+</section>
+{{end}}

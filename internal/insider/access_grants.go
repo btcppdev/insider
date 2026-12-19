@@ -246,7 +246,7 @@ func (s *MemoryStore) HasMembershipAccess(_ context.Context, personID string, no
 }
 
 func (s *MemoryStore) applyAccessGrantLocked(event OpenAccessContributionEvent) error {
-	if event.Source != OpenAccessAnnualMembership && event.Source != OpenAccessArticleUnlock {
+	if event.AccessAction == "retain" || (!event.Source.membership() && event.Source != OpenAccessArticleUnlock) {
 		return nil
 	}
 	for _, grant := range s.accessGrants {
@@ -274,7 +274,7 @@ func (s *MemoryStore) applyAccessGrantLocked(event OpenAccessContributionEvent) 
 		ID: randomUUID(), PersonID: event.PersonID, SourceKind: AccessSourceCommerce, SourceReference: event.SourceReference,
 		StartsAt: event.OccurredAt, CreatedAt: time.Now().UTC(),
 	}
-	if event.Source == OpenAccessAnnualMembership {
+	if event.Source.membership() {
 		grant.Benefit = BenefitMembership
 		grant.PolicyKey = AccessPolicyPaidMembership
 		grant.StartsAt = event.AccessStartsAt
@@ -426,7 +426,7 @@ func (store *PostgresStore) HasMembershipAccess(ctx context.Context, personID st
 }
 
 func applyPostgresAccessGrant(ctx context.Context, tx pgx.Tx, event OpenAccessContributionEvent) error {
-	if event.Source != OpenAccessAnnualMembership && event.Source != OpenAccessArticleUnlock {
+	if event.AccessAction == "retain" || (!event.Source.membership() && event.Source != OpenAccessArticleUnlock) {
 		return nil
 	}
 	if event.Kind == OpenAccessReversed {
@@ -438,13 +438,21 @@ func applyPostgresAccessGrant(ctx context.Context, tx pgx.Tx, event OpenAccessCo
 			return err
 		}
 		if command.RowsAffected() == 0 {
-			return errors.New("reversal has no matching access grant")
+			// Another reviewed partial refund may already have revoked this
+			// grant. Keep its original audit facts intact.
+			var revoked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM insider_access_grants WHERE source_kind='commerce' AND source_reference=$1 AND person_id=$2 AND revoked_at IS NOT NULL)`, event.SourceReference, event.PersonID).Scan(&revoked); err != nil {
+				return err
+			}
+			if !revoked {
+				return errors.New("reversal has no matching access grant")
+			}
 		}
 		return nil
 	}
 	benefit, policyKey, publicationID := BenefitArticle, AccessPolicyArticlePurchase, event.PublicationID
 	startsAt, endsAt := event.OccurredAt, (*time.Time)(nil)
-	if event.Source == OpenAccessAnnualMembership {
+	if event.Source.membership() {
 		benefit, policyKey, publicationID = BenefitMembership, AccessPolicyPaidMembership, ""
 		startsAt, endsAt = event.AccessStartsAt, &event.AccessEndsAt
 	}

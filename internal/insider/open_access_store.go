@@ -158,6 +158,10 @@ func validateOpenAccessEventAgainstCampaign(event OpenAccessContributionEvent, c
 			if event.AmountCents != AnnualMembershipCents {
 				return errors.New("annual membership contribution must be $210")
 			}
+		case OpenAccessMonthlyMembership:
+			if event.AmountCents != MonthlyMembershipCents {
+				return errors.New("monthly membership contribution must be $21")
+			}
 		case OpenAccessArticleUnlock:
 			if event.AmountCents != campaign.ArticlePriceCents {
 				return errors.New("article contribution does not match its frozen unlock price")
@@ -211,7 +215,11 @@ func openAccessTotals(events []OpenAccessContributionEvent) (int64, int, []Publi
 			continue
 		}
 		funded += amount
-		activePeople[event.PersonID] = true
+		contributor := event.PersonID
+		if contributor == "" {
+			contributor = "anonymous-tip:" + event.SourceReference
+		}
+		activePeople[contributor] = true
 		if event.PublicCredit != nil {
 			if _, recorded := credits[event.PersonID]; !recorded {
 				credits[event.PersonID] = *event.PublicCredit
@@ -275,6 +283,9 @@ func cloneOpenAccessEvent(event OpenAccessContributionEvent) OpenAccessContribut
 }
 
 func sameOpenAccessEvent(left, right OpenAccessContributionEvent) bool {
+	if left.AccessAction != right.AccessAction {
+		return false
+	}
 	if left.EventID != right.EventID || left.PublicationID != right.PublicationID || left.Kind != right.Kind || left.Source != right.Source || left.SourceReference != right.SourceReference || left.PersonID != right.PersonID || left.AmountCents != right.AmountCents || left.ReversesEventID != right.ReversesEventID {
 		return false
 	}

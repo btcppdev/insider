@@ -476,6 +476,9 @@ func (server *Server) saveAndSendReceiptAdjustment(request *http.Request, payloa
 	if _, err := server.store.SaveReceiptAdjustment(request.Context(), adjustment); err != nil {
 		return err
 	}
+	// PostgreSQL may return an equivalent timestamp in a different location
+	// on retries. Keep receipt email text stable for the outbox idempotency key.
+	adjustment.AdjustedAt = adjustment.AdjustedAt.UTC()
 	receipt, err := server.store.ReceiptByIDForPerson(request.Context(), adjustment.PersonID, adjustment.ReceiptID)
 	if err != nil {
 		return err

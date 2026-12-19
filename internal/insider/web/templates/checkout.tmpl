@@ -24,25 +24,25 @@
   {{else}}
   <div class="checkout-layout">
     <div class="checkout-summary">
-      <span class="checkout-eyebrow">bitcoin++ Insider</span>
       <h1>{{if .Article}}Keep reading.{{else}}Get the inside scoop.{{end}}</h1>
-      {{if .Article}}<p class="checkout-description">Unlock this article with one payment.</p><h2 class="checkout-story">{{.Article.Title}}</h2><p class="checkout-price">$2.10 <span>once</span></p>
-      {{else}}<p class="checkout-description">Independent reporting from inside Bitcoin. Every member story, in full.</p><p class="checkout-price"><span data-checkout-price>{{if eq .Term "monthly"}}$21{{else}}$210{{end}}</span> <span data-checkout-period>{{if eq .Term "monthly"}}/ month{{else}}/ year{{end}}</span></p><ul class="checkout-benefits"><li>Full access to member articles</li><li>One bitcoin++ account, everywhere</li><li>Newsletter choices stay yours</li></ul>{{end}}
+      {{if .Article}}<p class="checkout-description">Unlock this article with one payment.</p><h2 class="checkout-story">{{.Article.Title}}</h2><p class="checkout-price">{{formatUSD .ArticlePriceCents}} <span>once</span></p>
+      {{else}}<p class="checkout-description">Independent reporting from inside Bitcoin. Every member story, in full.</p><p class="checkout-price"><span data-checkout-price>{{if eq .Term "monthly"}}$21{{else}}$210{{end}}</span> <span data-checkout-period>{{if eq .Term "monthly"}}/ month{{else}}/ year{{end}}</span></p><ul class="checkout-benefits"><li>Full access to member articles</li><li>21 gift reads every month</li><li>One bitcoin++ account, everywhere</li><li>Newsletter choices stay yours</li></ul>{{end}}
     </div>
     <div class="checkout-card">
       <h2>{{if .Article}}Unlock your article{{else}}Become an Insider{{end}}</h2>
       {{with $.User}}<p class="checkout-identity">{{.Email}}</p>{{end}}
       {{if or .Card .Lightning}}
-      <form {{if .NeedsSignIn}}method="get" action="/checkout/signin"{{else}}method="post" action="{{.Action}}"{{end}} data-reader-checkout data-checkout-action="{{.Action}}" data-person="{{with $.User}}{{.PersonID}}{{end}}" data-recurring="{{.Recurring}}" data-restart="{{.RestartID}}">
+      <form {{if .NeedsSignIn}}method="post" action="/checkout/signup"{{else}}method="post" action="{{.Action}}"{{end}} data-reader-checkout data-checkout-action="{{.Action}}" data-person="{{with $.User}}{{.PersonID}}{{end}}" data-recurring="{{.Recurring}}" data-restart="{{.RestartID}}" data-signup-provider="{{.SignupProvider}}">
         {{if .Article}}<input type="hidden" name="article" value="{{.Article.Slug}}">{{end}}
-        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="request_id" value="{{$.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{$.CheckoutExpiresAt}}"><input type="hidden" name="checkout_flow" value="focused"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><input type="hidden" name="renewal_consent" value="yes">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="request_id" value="{{if .SignupProvider}}{{.RequestID}}{{else}}{{$.CheckoutRequestID}}{{end}}"><input type="hidden" name="quote_expires_at" value="{{if .SignupProvider}}{{.SignupQuoteExpires}}{{else}}{{$.CheckoutExpiresAt}}{{end}}"><input type="hidden" name="checkout_flow" value="focused"><input type="hidden" name="return_to" value="{{.ReturnTo}}"><input type="hidden" name="renewal_consent" value="yes">
         {{if not .Article}}<fieldset class="checkout-terms"><legend>Choose your membership</legend><label><input type="radio" name="term" value="monthly" {{if eq .Term "monthly"}}checked{{end}}><span><b>Monthly</b><small>$21 / month</small></span></label><label><input type="radio" name="term" value="annual" {{if eq .Term "annual"}}checked{{end}}><span><b>Yearly <em>Save $42</em></b><small>$210 / year</small></span></label></fieldset>{{end}}
+        {{if .NeedsSignIn}}<label class="checkout-email-label" for="checkout-email">Email<input id="checkout-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>{{end}}
         <div class="checkout-methods">
           {{if .Card}}<button class="button checkout-card-pay" type="submit" name="payment_provider" value="stripe">{{if .Recurring}}Subscribe with card{{else}}Pay with card{{end}} <span aria-hidden="true">→</span></button>{{end}}
           {{if .Lightning}}<button class="button button--secondary checkout-lightning-pay" type="submit" name="payment_provider" value="opennode"><span aria-hidden="true">ϟ</span> Pay with Lightning</button>{{end}}
         </div>
         {{if not .Article}}<p class="checkout-small" data-annual-benefit {{if eq .Term "monthly"}}hidden{{end}}><strong>Yearly includes 50% off one bitcoin++ event ticket.</strong> Standard tickets, while available. Excludes season-pass holders.</p>{{end}}
-        {{if .NeedsSignIn}}<p class="checkout-small">You’ll sign in with bitcoin++ before payment.</p>{{end}}
+        {{if .NeedsSignIn}}<p class="checkout-small">We’ll email you a link to continue. No password needed.</p>{{end}}
         {{if .Recurring}}<p class="checkout-consent">By choosing “Subscribe with card”, you agree to automatic renewal at <span data-checkout-renewal>{{if eq .Term "monthly"}}$21/month{{else}}$210/year{{end}}</span> plus applicable tax. Cancel renewal anytime in your Insider account; access continues through your paid period.</p>{{end}}
         <p class="checkout-error" role="alert" data-checkout-error hidden></p>
         <a class="button button--secondary" data-checkout-signin href="/auth/login" hidden>Sign in to continue</a>

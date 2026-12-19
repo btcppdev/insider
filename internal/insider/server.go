@@ -85,6 +85,8 @@ type Server struct {
 }
 
 type pageData struct {
+	Search              *searchPage
+	InfoPage            string
 	Reach               *reachPage
 	ReachToken          string
 	ReachKind           string
@@ -105,6 +107,7 @@ type pageData struct {
 	StoryBoard          *storyBoardPage
 	Story               *StoryCard
 	Studio              *studioPage
+	DeleteDraftHasXCopy bool
 	StudioSection       string
 	Calendar            *publicationCalendar
 	DigestSchedules     []digestScheduleView
@@ -146,6 +149,7 @@ type pageData struct {
 	AssetUploadLimit    string
 	HasXEmbeds          bool
 	TipsEnabled         bool
+	TipTotalsEnabled    bool
 	ArticlePreview      bool
 	ArticleAccess       AccessLevel
 	AccessLabel         string
@@ -157,6 +161,9 @@ type pageData struct {
 	CheckoutRequestID   string
 	CheckoutExpiresAt   string
 	ViewerIsMember      bool
+	ArticleGift         *GiftLink
+	MemberGifts         *MemberGiftAllowance
+	GiftSharingEnabled  bool
 	GiftPage            *giftPage
 	EarningsPreference  *AuthorEarningsPreference
 	TipSharePage        *tipSharePage
@@ -172,6 +179,7 @@ type pageData struct {
 	NostrConfigured     bool
 	PreferencePage      *subscriberPreferencePage
 	SubscriptionRequest *subscriptionRequestPage
+	CheckoutSignup      *checkoutSignupPage
 	Account             *accountPage
 	Receipt             *Receipt
 	ContributorOptions  []Author
@@ -181,6 +189,7 @@ type pageData struct {
 	AccessGrantPage     *accessGrantPage
 	TemplatePage        *templatePage
 	DraftReviewPage     *draftReviewPage
+	EditorReview        *editorReview
 	OpenSuggestions     int
 	SuggestionOnly      bool
 	ReviewLocked        bool
@@ -252,10 +261,14 @@ func (server *Server) Routes() http.Handler {
 	}
 	mux.HandleFunc("GET /", server.home)
 	mux.HandleFunc("GET /healthz", server.health)
+	mux.HandleFunc("GET /api/tip-totals", server.tipTotals)
 	mux.HandleFunc("GET /search", server.search)
+	mux.HandleFunc("GET /write-for-us", server.publicInfo)
+	mux.HandleFunc("GET /support", server.publicInfo)
+	mux.HandleFunc("GET /advertise", server.publicInfo)
 	mux.HandleFunc("GET /archive", server.archive)
-	mux.HandleFunc("GET /sections", server.archive)
-	mux.HandleFunc("GET /sections/{section}", server.archive)
+	mux.HandleFunc("GET /sections", server.sectionSearch)
+	mux.HandleFunc("GET /sections/{section}", server.sectionSearch)
 	mux.HandleFunc("GET /authors", server.archive)
 	mux.HandleFunc("GET /authors/{author}", server.archive)
 	mux.HandleFunc("GET /podcasts", server.podcasts)
@@ -266,12 +279,14 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /p/{slug}", server.article)
 	mux.HandleFunc("GET /articles/{slug}", server.article)
 	mux.HandleFunc("POST /api/articles/{slug}/tips", server.createTip)
+	mux.HandleFunc("GET /api/articles/{slug}/funding", server.articleFunding)
 	mux.HandleFunc("GET /api/tips/{id}", server.tipStatus)
 	mux.HandleFunc("GET /api/tips/{id}/qr", server.tipQR)
 	mux.HandleFunc("POST /p/{slug}/open-access/checkout", server.createOpenAccessCheckout)
 	mux.HandleFunc("POST /p/{slug}/purchase", server.createArticlePurchaseCheckout)
 	mux.HandleFunc("GET /p/{slug}/share", server.shareArticle)
 	mux.HandleFunc("POST /p/{slug}/gifts/checkout", server.createGiftCheckout)
+	mux.HandleFunc("POST /p/{slug}/gifts/link", server.createMemberGiftLink)
 	mux.HandleFunc("GET /g/{id}/{token}", server.giftRead)
 	mux.HandleFunc("POST /g/{id}/{token}/claim", server.claimGiftRead)
 	mux.HandleFunc("GET /account/gifts/{id}", server.manageGiftLink)
@@ -302,6 +317,9 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /account/membership/checkout", server.createMembershipCheckout)
 	mux.HandleFunc("GET /checkout", server.readerCheckout)
 	mux.HandleFunc("GET /checkout/signin", server.checkoutSignIn)
+	mux.HandleFunc("POST /checkout/signup", server.requestCheckoutSignup)
+	mux.HandleFunc("GET /checkout/confirm", server.confirmCheckoutSignup)
+	mux.HandleFunc("POST /checkout/confirm", server.confirmCheckoutSignup)
 	mux.HandleFunc("POST /events/reader", server.readerFunnelEvent)
 	mux.HandleFunc("GET /studio/funnel", server.readerFunnelReport)
 	mux.HandleFunc("GET /studio/reach", server.reachReport)
@@ -368,6 +386,8 @@ func (server *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /studio/schedule/resolve", server.resolveSchedule)
 	mux.HandleFunc("POST /studio/articles", server.createPublication)
 	mux.HandleFunc("GET /studio/articles/{id}/edit", server.withPublicationAccess(server.editPublication))
+	mux.HandleFunc("GET /studio/articles/{id}/delete", server.withPublicationAccess(server.deleteDraft))
+	mux.HandleFunc("POST /studio/articles/{id}/delete", server.withPublicationAccess(server.deleteDraft))
 	mux.HandleFunc("GET /studio/articles/{id}/reviews", server.withPublicationAccess(server.draftReviewPage))
 	mux.HandleFunc("POST /studio/articles/{id}/reviews", server.withPublicationAccess(server.draftReviewAction))
 	mux.HandleFunc("POST /studio/articles/{id}/changes", server.withPublicationAccess(server.draftChangesPreview))
@@ -727,6 +747,21 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 		server.internalError(w, campaignErr)
 		return
 	}
+	var articleGift *GiftLink
+	var memberGifts *MemberGiftAllowance
+	if effectiveAccess == AccessMembers && !closureEffective(closure, now) && len(server.config.TrackingSecret) > 0 && user != nil && user.PersonID != "" {
+		allowance, allowanceErr := server.store.MemberGiftAllowance(r.Context(), user.PersonID, now)
+		if allowanceErr != nil {
+			server.internalError(w, allowanceErr)
+			return
+		}
+		memberGifts = &allowance
+		articleGift, err = server.articleGiftLink(r.Context(), publication.ID, user.PersonID)
+		if err != nil {
+			server.internalError(w, err)
+			return
+		}
+	}
 	server.render(w, r, "article.tmpl", pageData{
 		Title: publication.Title, Description: publication.Dek,
 		Social:       social,
@@ -737,6 +772,8 @@ func (server *Server) article(w http.ResponseWriter, r *http.Request) {
 		ArticlePurchaseURL: server.articlePurchaseURL(publication, articlePreview),
 		OpenAccessCampaign: openAccessCampaign,
 		ViewerIsMember:     viewerIsMember,
+		ArticleGift:        articleGift,
+		MemberGifts:        memberGifts,
 		MarkdownDigest:     markdownDigest, MarkdownURL: "/p/" + url.PathEscape(publication.Slug) + "/source.md",
 	})
 }
@@ -758,20 +795,6 @@ func (server *Server) articlePurchaseURL(publication *Publication, articlePrevie
 	query.Set("return_to", strings.TrimRight(server.config.BaseURL, "/")+"/p/"+publication.Slug)
 	target.RawQuery = query.Encode()
 	return target.String()
-}
-
-func (server *Server) search(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	var items []*Publication
-	var err error
-	if query != "" {
-		items, err = server.store.Search(r.Context(), query, 40)
-	}
-	if err != nil {
-		server.internalError(w, err)
-		return
-	}
-	server.render(w, r, "search.tmpl", pageData{Title: "Search", Query: query, Publications: items})
 }
 
 func (server *Server) podcasts(w http.ResponseWriter, r *http.Request) {
@@ -1657,6 +1680,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			if review, err := server.store.DraftReview(r.Context(), data.Publication.ID, data.User); err == nil {
 				data.DraftReviewPage = draftReviewView(data.Publication, data.User, review)
 				data.OpenSuggestions = data.DraftReviewPage.OpenSuggestions
+				data.EditorReview = editorReviewView(data.Publication, data.User, review)
 			}
 		}
 		data.SuggestionOnly = !data.User.CanEditPublication(data.Publication) && reviewableDraft(data.Publication)
@@ -1701,7 +1725,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	}
 	data.CSRF, data.Year, data.DemoMode = csrf, time.Now().Year(), server.config.DemoMode
 	switch name {
-	case "studio.tmpl", "editor.tmpl", "draft_review.tmpl":
+	case "studio.tmpl", "editor.tmpl", "draft_review.tmpl", "draft_delete.tmpl":
 		data.StudioSection = "Publications"
 	case "calendar.tmpl":
 		data.StudioSection = "Calendar"
@@ -1766,10 +1790,12 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	data.AssetUploadLimit = humanBytes(server.maxAssetBytes)
 	data.HasXEmbeds = name == "article.tmpl" && !data.ArticlePreview && data.Publication != nil && data.Publication.HTML != "" && strings.Contains(data.Publication.HTML, `class="twitter-tweet`)
 	data.TipsEnabled = !data.ServiceClosed && server.tipsEnabled()
+	data.TipTotalsEnabled = server.tipsEnabled()
 	if data.Publication != nil && !data.Publication.hasLinkedAuthors() {
 		data.TipsEnabled = false
 	}
 	data.OpenAccessCheckout = !data.ServiceClosed && !server.config.LegacyCheckoutDisabled && (server.config.DemoMode || (strings.TrimSpace(server.config.CommerceCheckoutEndpoint) != "" && strings.TrimSpace(server.config.CommerceToken) != ""))
+	data.GiftSharingEnabled = !data.ServiceClosed && len(server.config.TrackingSecret) > 0
 	data.CheckoutRequestID = randomID()
 	data.CheckoutExpiresAt = time.Now().UTC().Add(commerceQuoteTTL).Format(time.RFC3339)
 	if !data.ServiceClosed && name == "article.tmpl" && data.Publication != nil && data.ArticleAccess != AccessPublic {
@@ -1788,15 +1814,23 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 	}
 	defer cancelProfiles()
 	funcs := template.FuncMap{
-		"xReachProblem": xReachProblem,
-		"authorURL":     authorArchiveURL,
-		"sectionURL":    sectionArchiveURL,
-		"displayAuthor": func(author Author) Author { return server.displayAuthor(profileContext, author) },
+		"quietEditorNotice":  quietEditorNotice,
+		"xReachProblem":      xReachProblem,
+		"authorURL":          authorArchiveURL,
+		"sectionURL":         sectionArchiveURL,
+		"displayAuthor":      func(author Author) Author { return server.displayAuthor(profileContext, author) },
+		"displayContributor": func(credit PublicAccessCredit) Author { return server.displayContributor(profileContext, credit) },
 		"reviewThreadContext": func(thread draftThreadView) any {
 			return struct {
 				Thread draftThreadView
 				Page   pageData
 			}{thread, data}
+		},
+		"reviewProposalContext": func(proposal editorReviewProposal) any {
+			return struct {
+				Proposal editorReviewProposal
+				Page     pageData
+			}{proposal, data}
 		},
 		"storyDeadline": storyDeadline,
 		"storySchedule": func(at *time.Time) string {
@@ -1890,7 +1924,7 @@ func (server *Server) render(w http.ResponseWriter, r *http.Request, name string
 			}
 		},
 	}
-	tmpl, err := template.New("base.tmpl").Funcs(funcs).ParseFS(webFiles, "web/templates/base.tmpl", "web/templates/review_comments.tmpl", "web/templates/"+name)
+	tmpl, err := template.New("base.tmpl").Funcs(funcs).ParseFS(webFiles, "web/templates/base.tmpl", "web/templates/review_comments.tmpl", "web/templates/editor_review.tmpl", "web/templates/"+name)
 	if err != nil {
 		server.internalError(w, err)
 		return

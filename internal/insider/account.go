@@ -91,6 +91,26 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 	if r.FormValue("checkout_flow") == "focused" {
 		payload.SuccessURL = checkoutCompletionURL(server.config.BaseURL, r.FormValue("return_to"), "")
 		payload.CancelURL = strings.TrimRight(server.config.BaseURL, "/") + "/checkout?return_to=" + url.QueryEscape(checkoutReturn(r.FormValue("return_to"))) + "&term=" + url.QueryEscape(r.FormValue("term"))
+		// Resolve attribution from the article on the server, never from a
+		// browser-supplied campaign ID or amount.
+		returnTo := checkoutReturn(r.FormValue("return_to"))
+		if strings.HasPrefix(returnTo, "/p/") {
+			article, err := server.store.GetBySlug(r.Context(), strings.TrimPrefix(returnTo, "/p/"))
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				server.internalError(w, err)
+				return
+			}
+			if article != nil && article.Status == StatusPublished {
+				campaign, err := server.store.OpenAccessCampaign(r.Context(), article.ID)
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					server.internalError(w, err)
+					return
+				}
+				if campaign != nil && campaign.State == OpenAccessFunding && article.EffectiveAccess(time.Now()) == AccessMembers {
+					payload.ContributionPublicationID = article.ID
+				}
+			}
+		}
 	}
 	if server.config.DemoMode {
 		startsAt := time.Now().UTC()
@@ -98,11 +118,22 @@ func (server *Server) createMembershipCheckout(w http.ResponseWriter, r *http.Re
 		if term == "year" {
 			endsAt = startsAt.AddDate(1, 0, 0)
 		}
-		err := server.store.ApplyMembershipEvent(r.Context(), MembershipCommerceEvent{
+		event := MembershipCommerceEvent{
 			EventID: "demo-" + requestID, Kind: OpenAccessSettled, ProductCode: productCode,
 			SourceReference: "demo-" + requestID, PersonID: user.PersonID, AmountCents: amountCents,
 			OccurredAt: startsAt, AccessStartsAt: startsAt, AccessEndsAt: endsAt,
-		})
+		}
+		var err error
+		if payload.ContributionPublicationID != "" {
+			source, _ := openAccessSourceForProduct(productCode)
+			_, _, err = server.store.ApplyOpenAccessEvent(r.Context(), OpenAccessContributionEvent{
+				EventID: event.EventID, PublicationID: payload.ContributionPublicationID, Kind: event.Kind,
+				Source: source, SourceReference: event.SourceReference, PersonID: event.PersonID, AmountCents: event.AmountCents,
+				OccurredAt: event.OccurredAt, AccessStartsAt: event.AccessStartsAt, AccessEndsAt: event.AccessEndsAt,
+			})
+		} else {
+			err = server.store.ApplyMembershipEvent(r.Context(), event)
+		}
 		if err != nil {
 			server.internalError(w, err)
 			return
@@ -150,6 +181,7 @@ type accountPage struct {
 	MembershipActive   bool
 	Receipts           []Receipt
 	GiftLinks          []*GiftLink
+	MemberGifts        MemberGiftAllowance
 }
 
 func (server *Server) account(w http.ResponseWriter, r *http.Request) {
@@ -197,6 +229,11 @@ func (server *Server) account(w http.ResponseWriter, r *http.Request) {
 	}
 	page.Receipts = receipts
 	page.GiftLinks, err = server.store.GiftLinksByPerson(r.Context(), user.PersonID)
+	if err != nil {
+		server.internalError(w, err)
+		return
+	}
+	page.MemberGifts, err = server.store.MemberGiftAllowance(r.Context(), user.PersonID, now)
 	if err != nil {
 		server.internalError(w, err)
 		return

@@ -21,9 +21,9 @@
   border: 1px solid #8d8679;
   cursor: pointer;
   font: 800 10px monospace;
-  letter-spacing: .06em;
+  letter-spacing:0;
   padding: 7px 10px;
-  text-transform: uppercase;
+  text-transform:none;
 }
 
 .asset-button:hover {

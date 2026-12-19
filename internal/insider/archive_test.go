@@ -42,8 +42,8 @@ func TestArchivesFilterPublishedStoriesAndPreserveBylines(t *testing.T) {
 		{"/authors/tumabitcoiner", []string{"Title core-one", "Title joint-two", "2 stories"}, []string{"Title guest-three"}},
 		{"/authors/old-tuma?section=deep-dives", []string{"Title joint-two", "1 story"}, []string{"Title core-one", "Title guest-three"}},
 		{"/authors/" + profileAuthorID, []string{"Title core-one", "Title joint-two"}, []string{"Title guest-three"}},
-		{"/sections", []string{"This Week in Bitcoin Core", "Deep dives"}, []string{"Last Week in Bitcoin"}},
-		{"/sections/bitcoin-core", []string{"Title core-one", "Title guest-three"}, []string{"Title joint-two"}},
+		{"/search", []string{"This Week in Bitcoin Core", "Deep dives"}, []string{"Last Week in Bitcoin"}},
+		{"/search?section=bitcoin-core", []string{"Title core-one", "Title guest-three"}, []string{"Title joint-two"}},
 		{authorArchiveURL(guest), []string{"Title joint-two", "Title guest-three"}, []string{"Title core-one"}},
 	} {
 		t.Run(test.path, func(t *testing.T) {

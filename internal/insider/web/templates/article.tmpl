@@ -1,13 +1,15 @@
 {{define "content"}}
 {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
+{{$goalReached := and .OpenAccessCampaign (eq .OpenAccessCampaign.State "unlocked")}}
+{{$campaignSupport := and $goalReached (not .ViewerIsMember)}}
+{{$campaignPaywall := and .ArticlePreview .OpenAccessCampaign (eq .OpenAccessCampaign.State "funding")}}
+{{$campaignContribution := and $campaignPaywall .User (or .OpenAccessCheckout .ArticlePurchaseURL)}}
 <article class="article">
-  <div class="article-register"><span>ENTRY / {{protocolID .Publication.Slug}}</span><a href="{{sectionURL .Publication}}">SECTION / {{seriesLabel .Publication}}</a><span>ACCESS / {{.AccessLabel}}</span></div>
   <header class="article-header">
-    <div class="story-meta"><span>{{.Publication.Kind}}</span><a href="{{sectionURL .Publication}}">{{seriesLabel .Publication}}</a><span>{{readingTime .Publication}} min read</span><span>{{.AccessLabel}}</span></div>
-    <h1>{{.Publication.Title}}</h1><p class="article-dek">{{.Publication.Dek}}</p>
+    <h1{{if eq .ArticleAccess "members"}} class="article-title--members" aria-describedby="article-access-label"{{end}}>{{.Publication.Title}}</h1>{{if eq .ArticleAccess "members"}}<span class="sr-only" id="article-access-label">Members-only article</span>{{end}}<p class="article-dek">{{.Publication.Dek}}</p>
     <div class="article-byline">{{range .Publication.Authors}}{{with displayAuthor .}}<div class="article-author">{{template "author-avatar" .}}<div><p>By <a href="{{authorURL .}}">{{.Name}}</a></p><time>Published {{date $.Publication.PublishedAt}}</time></div></div>{{end}}{{end}}</div>
   </header>
-  {{if or (ne .Publication.Access "public") .Publication.PublicAt .Publication.PublicAccessCredit .Publication.PublicAccessCredits .Publication.PublicAccessContributorCount .OpenAccessCampaign}}
+  {{if and (not $goalReached) (ne .ArticleAccess "members") (or (ne .Publication.Access "public") .Publication.PublicAt .Publication.PublicAccessCredit .Publication.PublicAccessCredits .Publication.PublicAccessContributorCount .OpenAccessCampaign)}}
   <aside class="access-note access-note--{{.ArticleAccess}}" aria-label="Access policy">
     <b>{{.AccessLabel}}</b>
     {{if eq .ArticleAccess "public"}}
@@ -23,31 +25,16 @@
     {{end}}
   </aside>
   {{end}}
-  {{if .OpenAccessCampaign}}
-  <section class="open-access-campaign open-access-campaign--{{.OpenAccessCampaign.State}}" id="fund-open-access" aria-labelledby="open-access-title">
-    <div class="open-access-campaign__signal" aria-hidden="true"><span>PUBLIC ACCESS</span><b>{{.OpenAccessCampaign.ProgressPercent}}%</b></div>
+  {{if $campaignSupport}}
+  <section class="open-access-campaign open-access-campaign--unlocked" aria-labelledby="open-access-title">
+    <div class="open-access-campaign__signal" aria-hidden="true"><span>Public access</span><b>100%</b></div>
     <div class="open-access-campaign__copy">
-      {{if eq .OpenAccessCampaign.State "funding"}}
-      <h2 id="open-access-title">Help open this reporting to everyone.</h2>
-      <p>Reader purchases count toward a permanent public release. Ten annual memberships, 1,000 {{formatUSD .OpenAccessCampaign.ArticlePriceCents}} article unlocks, or production cost plus 25% opens the full article—whichever target is highest.</p>
-      <div class="open-access-progress"><progress max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress><div><b>{{formatUSD .OpenAccessCampaign.FundedCents}} funded</b><span>{{formatUSD .OpenAccessCampaign.TargetCents}} target · {{formatUSD .OpenAccessCampaign.RemainingCents}} to go</span></div></div>
-      {{if .ServiceClosed}}<p class="open-access-campaign__status">Funding has ended because Insider Edition has closed.</p>{{else if .User}}
-        {{if .OpenAccessCheckout}}<form class="open-access-actions" method="post" action="/p/{{.Publication.Slug}}/open-access/checkout">
-          <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="request_id" value="{{.CheckoutRequestID}}"><input type="hidden" name="quote_expires_at" value="{{.CheckoutExpiresAt}}">
-          <fieldset class="open-access-provider"><legend>Pay with</legend><label><input type="radio" name="payment_provider" value="stripe" checked> Card</label><label><input type="radio" name="payment_provider" value="opennode"> Bitcoin / Lightning</label></fieldset>
-          <label class="open-access-credit"><input type="checkbox" name="public_attribution" value="yes"> Credit my bitcoin++ profile if this article opens</label>
-          <div>
-            {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="article_unlock">Unlock this article · {{formatUSD .OpenAccessCampaign.ArticlePriceCents}}</button>{{end}}
-            {{if not .ViewerIsMember}}<button class="button button--secondary" name="kind" value="annual_membership">Join for a year · {{formatUSD 21000}}</button>{{end}}
-            <button class="button" name="kind" value="direct_funding">Make it free for everyone · {{formatUSD .OpenAccessCampaign.RemainingCents}}</button>
-          </div>
-        </form>{{end}}
-      {{else if .OpenAccessCheckout}}<a class="button" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}">Sign in to contribute →</a>{{end}}
-      {{else}}
       <h2 id="open-access-title">Readers opened this article for everyone.</h2>
-      <p>{{formatUSD .OpenAccessCampaign.FundedCents}} in memberships and article purchases crossed the {{formatUSD .OpenAccessCampaign.TargetCents}} release target. This article stays in the open archive.</p>
-      {{if .OpenAccessCampaign.NamedContributors}}<div class="open-access-contributors"><span>Public contributors</span>{{range .OpenAccessCampaign.NamedContributors}}{{if .ProfileURL}}<a href="{{.ProfileURL}}">{{.Name}} ↗</a>{{else}}<b>{{.Name}}</b>{{end}}{{end}}{{if .OpenAccessCampaign.AnonymousContributorCount}}<em>+ {{.OpenAccessCampaign.AnonymousContributorCount}} private</em>{{end}}</div>{{end}}
-      {{end}}
+      <div class="open-access-completed-progress" data-funding-display data-funding-endpoint="/api/articles/{{.Publication.Slug}}/funding">
+        <div class="paywall-campaign__totals"><b data-funding-total>{{formatUSD .OpenAccessCampaign.FundedCents}} of {{formatUSD .OpenAccessCampaign.TargetCents}} funded</b><span data-funding-percent>{{.OpenAccessCampaign.ProgressPercent}}%</span></div>
+        <progress aria-label="Public access funding" max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress>
+      </div>
+      {{template "campaign-contributors" .OpenAccessCampaign}}
     </div>
   </section>
   {{end}}
@@ -56,89 +43,173 @@
     <div class="article-copy">
       {{if .ArticlePreview}}
       <div class="member-preview">
-        <div class="prose member-preview__body">{{safeHTML .Publication.HTML}}</div>
-        <section class="paywall paywall--preview{{if and (not .ServiceClosed) (eq .ArticleAccess "members")}} paywall--purchase{{end}}">
+        <div class="prose member-preview__body" data-reading-body>{{safeHTML .Publication.HTML}}</div>
+        <section class="paywall paywall--preview{{if and (not .ServiceClosed) (eq .ArticleAccess "members")}} paywall--purchase{{end}}"{{if .OpenAccessCampaign}} id="fund-open-access"{{end}}>
 	          {{if .ServiceClosed}}<h2>This preview remains available.</h2><p>Insider Edition has closed. Paid and subscriber access has ended.</p>{{else if eq .ArticleAccess "subscribers"}}
 	          <h2>Free for Insider email readers.</h2><p>{{.AccessExplanation}}</p>
 	          <form class="subscribe paywall-subscribe" method="post" action="{{.SubscribeURL}}"><input type="hidden" name="stream" value="{{.SubscribeStream}}"><label class="sr-only" for="preview-email">Email address</label><input id="preview-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required><button>Subscribe to {{.SubscribeLabel}} →</button></form>
 	          {{if not .User}}<a class="paywall-signin" href="{{.SignInURL}}">Already subscribed? Sign in</a>{{end}}
 	          {{else}}
 	          <h2>Keep reading.</h2>
-	          {{if not .User}}<div class="paywall-returning"><p>Already a member or bought this article?</p><a class="button paywall-login" href="/auth/login?return_to=%2Fp%2F{{.Publication.Slug}}"><span>Sign in to read</span><span aria-hidden="true">→</span></a></div>{{end}}
+              {{if .OpenAccessCampaign}}{{if eq .OpenAccessCampaign.State "funding"}}
+              <div class="paywall-campaign" aria-labelledby="paywall-campaign-title" data-funding-display data-funding-endpoint="/api/articles/{{.Publication.Slug}}/funding">
+                <h3 id="paywall-campaign-title">Help open this reporting to everyone.</h3>
+                <p>Article purchases and contributions help make this story free for everyone.</p>
+                <div class="paywall-campaign__totals"><b data-funding-total>{{formatUSD .OpenAccessCampaign.FundedCents}} of {{formatUSD .OpenAccessCampaign.TargetCents}} funded</b><span data-funding-percent>{{.OpenAccessCampaign.ProgressPercent}}%</span></div>
+                <progress aria-label="Public access funding" max="{{.OpenAccessCampaign.TargetCents}}" value="{{.OpenAccessCampaign.FundedCents}}">{{.OpenAccessCampaign.ProgressPercent}}%</progress>
+                {{template "campaign-contributors" .OpenAccessCampaign}}
+              </div>
+              {{end}}{{end}}
 	          {{if or .OpenAccessCheckout .ArticlePurchaseURL}}
-	          <a class="button paywall-primary" data-funnel-offer="article" href="{{if .OpenAccessCheckout}}/checkout?article={{.Publication.Slug}}{{else}}{{.ArticlePurchaseURL}}{{end}}"><span>Unlock this article{{if .OpenAccessCheckout}} · {{formatUSD 210}}{{end}}</span><span aria-hidden="true">→</span></a>
+	          <a class="button paywall-primary" data-funnel-offer="article" href="{{if .OpenAccessCheckout}}/checkout?article={{.Publication.Slug}}{{else}}{{.ArticlePurchaseURL}}{{end}}"><span>Unlock this article{{if .OpenAccessCheckout}} · {{if .OpenAccessCampaign}}{{formatUSD .OpenAccessCampaign.ArticlePriceCents}}{{else}}{{formatUSD 210}}{{end}}{{end}}</span><span aria-hidden="true">→</span></a>
+              {{template "paywall-sign-in" .}}
 	          <div class="paywall-membership"><p>Want every member story?</p><a data-funnel-offer="annual" href="{{.MembershipURL}}">Explore membership <span aria-hidden="true">→</span></a></div>
+              {{if and $campaignContribution .TipsEnabled}}{{template "campaign-contribution" .}}{{end}}
 	          {{else}}
 	          <p class="paywall-benefit">Get every member story with Insider.</p>
 	          <a class="button paywall-primary" data-funnel-offer="annual" href="{{.MembershipURL}}"><span>Become a member</span><span aria-hidden="true">→</span></a>
+              {{template "paywall-sign-in" .}}
 	          {{end}}
 	          {{end}}
         </section>
       </div>
       {{else}}
       {{if .Publication.Media}}{{if eq .Publication.Kind "video"}}<video class="article-video" controls playsinline preload="metadata" poster="{{.Publication.CoverURL}}" src="{{.Publication.Media.URL}}"><a href="{{.Publication.Media.URL}}">Open the video</a></video>{{else}}<audio class="audio-player" controls preload="metadata" src="{{.Publication.Media.URL}}"></audio>{{end}}{{end}}
-      <div class="prose">{{safeHTML .Publication.HTML}}</div>
+      <div class="prose" data-reading-body>{{safeHTML .Publication.HTML}}</div>
       {{end}}
-      <footer class="article-footer"><div class="tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div><div class="share"><span>Share this story</span><button data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">Share ↗</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a>{{if and .OpenAccessCheckout (eq .ArticleAccess "members")}}<a href="/p/{{.Publication.Slug}}/share">Share this article →</a>{{end}}</div></footer>
-      {{if and .TipsEnabled (not .ArticlePreview)}}
-      <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget">
+      {{if .Publication.Tags}}<nav class="tags article-tags" aria-label="Article tags">{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</nav>{{end}}
+      {{if and $campaignSupport .TipsEnabled (not .ArticlePreview)}}
+      <section class="article-contribution" aria-labelledby="article-contribution-title">
+        <h2 id="article-contribution-title">Support this reporting.</h2>
+        {{template "campaign-contribution" .}}
+      </section>
+      {{end}}
+      {{if and .TipsEnabled (not .ArticlePreview) (not $campaignSupport)}}
+      <section class="article-support" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-testid="article-tip-widget"{{if .OpenAccessCampaign}} data-tip-funding="/api/articles/{{.Publication.Slug}}/funding"{{end}}>
         <div class="article-support__intro">
           <h2>Send some signal back.</h2>
           <p>Support Insider’s reporting with a Lightning tip. Received by bitcoin++ and credited to this story.</p>
         </div>
-        <div class="tip-controls">
-          <div class="tip-amounts" role="group" aria-label="Tip amount in sats">
-            <button type="button" data-tip-amount="1000" aria-pressed="true"><b>1K</b><small>SATS</small></button>
-            <button type="button" data-tip-amount="5000" aria-pressed="false"><b>5K</b><small>SATS</small></button>
-            <button type="button" data-tip-amount="21000" aria-pressed="false"><b>21K</b><small>SATS</small></button>
-            <label><span>Custom</span><input data-tip-custom type="number" min="21" max="1000000" inputmode="numeric" placeholder="SATS" aria-label="Custom tip amount in sats"></label>
-          </div>
-          <button class="button tip-pay" type="button" data-tip-pay>⚡ Tip with Lightning</button>
-          <dialog class="tip-dialog" data-tip-dialog aria-labelledby="tip-dialog-title">
-            <button class="tip-dialog__close" data-tip-close type="button" aria-label="Close tip payment">×</button>
-            <h2 id="tip-dialog-title">Tip this story</h2>
-            <p class="tip-dialog__amount" data-tip-total></p>
-            <p class="tip-status" data-tip-status role="status" aria-live="polite"></p>
-            <div class="tip-invoice" data-tip-invoice hidden>
-              <img class="tip-qr" data-tip-qr width="280" height="280" alt="Scan to pay with Lightning">
-              <p class="tip-expiry" data-tip-expiry></p>
-              <p class="tip-expiry" data-tip-author-share></p>
-              <a class="button button--secondary" data-tip-wallet href="#">Open Lightning wallet</a>
-              <button class="button button--secondary" type="button" data-tip-webln hidden>Pay with connected wallet</button>
-              <button class="tip-copy" type="button" data-tip-copy>Copy invoice</button>
-              <code class="tip-request" data-tip-request></code>
-            </div>
-            <button class="button" type="button" data-tip-retry hidden>Try again</button>
-          </dialog>
-        </div>
+        {{template "tip-controls" .}}
       </section>
 	      {{end}}
 	    </div>
-	    <aside class="article-context" aria-label="People and links in this article">
-	      {{if .ContextLinks}}<div class="article-context__cards">
-	        {{range .ContextLinks}}<a class="article-context__card" href="{{.URL}}">
-	          {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{end}}
-	          <span>{{.Kind}}</span><b>{{.Title}}</b><p>{{.Description}}</p><em>Open on btcpp.dev ↗</em>
-	        </a>{{end}}
-	      </div>{{else}}<div class="article-context__people">
+	    <aside class="article-context" aria-label="Authors, sources and links in this article">
+          <div class="reading-progress" data-reading-progress data-reading-active="false" hidden>
+            <div class="reading-progress__label"><span>{{if .ArticlePreview}}Preview read{{else}}Article read{{end}}</span><b data-reading-percent>0%</b></div>
+            <progress max="100" value="0" aria-label="{{if .ArticlePreview}}Preview{{else}}Article{{end}} reading progress">0%</progress>
+          </div>
+	      <div class="article-context__overview">
+          <div class="article-tip-bar">{{template "tip-summary" .Publication}}{{if and .TipsEnabled (or (not .ArticlePreview) $campaignContribution)}}<button class="article-tip-button" type="button" data-tip-open aria-controls="tip-dialog">{{if .OpenAccessCampaign}}⚡ Contribute{{else}}⚡ Tip this article{{end}}</button>{{end}}</div>
+	      <div class="article-context__people">
 	        {{range .Publication.Authors}}{{with displayAuthor .}}
 	        <a class="article-context__person" href="{{authorURL .}}">
 	          {{template "author-avatar" .}}
 	          <span><b>{{.Name}}</b><small>All articles →</small></span>
 	        </a>
 	        {{end}}{{end}}
+	      </div>
+          </div>
+	      {{if .ContextLinks}}<div class="article-context__cards">
+	        {{range .ContextLinks}}<a class="article-context__card" href="{{.URL}}">
+	          {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{end}}
+	          <span>{{.Kind}}</span><b>{{.Title}}</b><p>{{.Description}}</p><em>Open on btcpp.dev ↗</em>
+	        </a>{{end}}
 	      </div>{{end}}
 	      <div class="article-context__links">
-	        <span>Related on <span class="brand-name">bitcoin++</span></span>
-	        <a href="{{.BitcoinPlusPlusURL}}/events"><b>Talks &amp; workshops</b><em>Browse the archive ↗</em></a>
+		        <a href="{{.BitcoinPlusPlusURL}}/events"><b>Talks &amp; workshops</b><em>Browse the archive ↗</em></a>
 	      </div>
-	      {{if .Publication.Tags}}<div class="article-context__topics"><span>Follow the thread</span><div>{{range .Publication.Tags}}<a href="/search?q={{.}}">{{.}}</a>{{end}}</div></div>{{end}}
+          <section class="article-integrity" aria-label="Canonical article source">
+            <div><span>Markdown body</span><b>SHA-256</b><code>{{.MarkdownDigest}}</code></div>
+            <a href="{{.MarkdownURL}}">View complete Markdown <span>↗</span></a>
+          </section>
+          {{if and (eq .ArticleAccess "members") .GiftSharingEnabled (or (and .MemberGifts .MemberGifts.Eligible) .OpenAccessCheckout (and .ArticleGift .ArticleGift.Purchased))}}
+          <section class="article-context__share article-gift-share" aria-label="Share this article">
+            {{if and .MemberGifts .MemberGifts.Eligible}}
+              <h2>Share this article</h2>
+              <p><strong>{{.MemberGifts.Remaining}} free {{if eq .MemberGifts.Remaining 1}}read{{else}}reads{{end}} left this month</strong></p>
+              <p>Shared across all articles. Resets {{dateValue .MemberGifts.ResetsAt}}.</p>
+              {{if and .ArticleGift .ArticleGift.Remaining}}<p>{{.ArticleGift.Remaining}} purchased reads left for this article.</p>{{end}}
+              {{if and .ArticleGift .ArticleGift.Available}}
+              <input class="article-gift-url" aria-label="Your gift link" value="{{.ArticleGift.URL}}" readonly hidden>
+              <button class="button" type="button" data-gift-copy>Copy gift link</button>
+              <p data-gift-copy-status role="status" hidden></p>
+              <noscript><a href="/p/{{.Publication.Slug}}/share">View gift link →</a></noscript>
+              {{else if .MemberGifts.Remaining}}{{template "member-gift-create" .}}{{end}}
+              <a class="article-gift-more" href="/account#gift-reads">Your gift reads →</a>
+              {{if .OpenAccessCheckout}}<a class="article-gift-more" href="/p/{{.Publication.Slug}}/share">Buy more reads →</a>{{end}}
+            {{else if and .ArticleGift .ArticleGift.Purchased}}
+              <h2>{{if .ArticleGift.Remaining}}{{.ArticleGift.Remaining}} gift {{if eq .ArticleGift.Remaining 1}}read{{else}}reads{{end}} left{{else}}No gift reads left{{end}}</h2>
+              {{if .ArticleGift.Remaining}}
+              <input class="article-gift-url" aria-label="Your gift link" value="{{.ArticleGift.URL}}" readonly hidden>
+              <button class="button" type="button" data-gift-copy>Copy gift link</button>
+              <p data-gift-copy-status role="status" hidden></p>
+              <noscript><a href="{{.ArticleGift.URL}}">Open gift link →</a></noscript>
+              {{end}}
+              {{if .OpenAccessCheckout}}<a class="{{if not .ArticleGift.Remaining}}button{{else}}article-gift-more{{end}}" href="/p/{{.Publication.Slug}}/share">Buy more reads →</a>{{end}}
+            {{else}}
+              <h2>Share this article</h2>
+              <p>Let a friend read the full story.</p>
+              {{if .OpenAccessCheckout}}<a class="button" href="/p/{{.Publication.Slug}}/share">Buy gift reads →</a>{{end}}
+            {{end}}
+          </section>
+          {{else}}
+          <div class="share article-context__share"><span>Share this story</span><button type="button" data-share data-title="{{.Publication.Title}}" data-url="{{.CanonicalURL}}">{{if eq .ArticleAccess "members"}}Share preview ↗{{else}}Share ↗{{end}}</button><a href="mailto:?subject={{.Publication.Title}}&amp;body={{.CanonicalURL}}">Email</a></div>
+          {{end}}
 	    </aside>
 	  </div>
-	  <footer class="article-integrity" aria-label="Canonical article source">
-    <div><span>Markdown body</span><b>SHA-256</b><code>{{.MarkdownDigest}}</code></div>
-    <a href="{{.MarkdownURL}}">View complete Markdown <span>↗</span></a>
-	  </footer>
 </article>
-{{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}</div></section>{{end}}
+{{if .Recommendations}}<section class="recommendations"><div class="section-heading"><div><h2>Continue down the rabbit hole</h2></div></div><div class="recommendation-grid">{{range .Recommendations}}<article class="recommendation--{{accessClass .}}"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><div class="story-meta"><span>{{.Kind}}</span><span>{{readingTime .}} min</span></div><p>{{.Dek}}</p>{{template "tip-summary" .}}</article>{{end}}</div></section>{{end}}
+{{end}}
+
+{{define "paywall-sign-in"}}{{if not .User}}
+<div class="paywall-returning"><a class="button paywall-login" href="{{.SignInURL}}"><span>Sign in to read</span><span aria-hidden="true">→</span></a></div>
+{{end}}{{end}}
+
+{{define "tip-controls"}}
+        <div class="tip-controls">
+          <div class="tip-amounts" role="group" aria-label="Tip amount in sats">
+            <button type="button" data-tip-amount="1000" aria-pressed="true"><b>1K</b><small>sats</small></button>
+            <button type="button" data-tip-amount="5000" aria-pressed="false"><b>5K</b><small>sats</small></button>
+            <button type="button" data-tip-amount="21000" aria-pressed="false"><b>21K</b><small>sats</small></button>
+            <label><span>Custom</span><input data-tip-custom type="number" min="21" max="1000000" inputmode="numeric" placeholder="sats" aria-label="Custom tip amount in sats"></label>
+          </div>
+          <button class="button tip-pay" type="button" data-tip-pay>{{if .OpenAccessCampaign}}{{if eq .OpenAccessCampaign.State "unlocked"}}⚡ Pay your part{{else}}⚡ Contribute with Lightning{{end}}{{else}}⚡ Tip with Lightning{{end}}</button>
+          <dialog id="tip-dialog" class="tip-dialog" data-tip-dialog aria-labelledby="tip-dialog-title">
+            <div class="tip-dialog__header">
+              <button class="tip-dialog__close" data-tip-close type="button" aria-label="Close tip payment">×</button>
+              <h2 id="tip-dialog-title">{{if .OpenAccessCampaign}}Contribute to this story{{else}}Tip this story{{end}}</h2>
+            </div>
+            <div class="tip-dialog__scroll" data-tip-scroll>
+            <form class="tip-picker" data-tip-picker hidden>
+              <div class="tip-picker__presets" role="group" aria-label="Tip amount"><button type="button" data-tip-preset="1000">1K sats</button><button type="button" data-tip-preset="5000">5K sats</button><button type="button" data-tip-preset="21000">21K sats</button></div>
+              <label>Amount in sats<input data-tip-picker-amount type="number" min="21" max="1000000" value="1000" inputmode="numeric" required></label>
+              <button class="button" type="submit">Get Lightning invoice →</button>
+            </form>
+            <p class="tip-dialog__amount" data-tip-total></p>
+            <p class="tip-status" data-tip-status role="status" aria-live="polite"></p>
+            <div class="tip-invoice" data-tip-invoice hidden>
+              <img class="tip-qr" data-tip-qr width="280" height="280" alt="Scan to pay with Lightning">
+              <p class="tip-expiry" data-tip-expiry></p>
+              <a class="button button--secondary" data-tip-wallet href="#">Open Lightning wallet</a>
+              <button class="button button--secondary" type="button" data-tip-webln hidden>Pay with connected wallet</button>
+              <button class="tip-copy" type="button" data-tip-copy>Copy invoice</button>
+              <code class="tip-request" data-tip-request></code>
+            </div>
+            <button class="button" type="button" data-tip-retry hidden>Try again</button>
+            <a class="button" data-tip-read hidden href="/p/{{.Publication.Slug}}">Read the full article →</a>
+            </div>
+          </dialog>
+        </div>
+{{end}}
+
+{{define "campaign-contribution"}}
+<div class="campaign-contribution" data-tip-widget data-tip-endpoint="/api/articles/{{.Publication.Slug}}/tips" data-tip-funding="/api/articles/{{.Publication.Slug}}/funding"{{if .ArticlePreview}} data-tip-preview{{end}} data-testid="article-tip-widget">
+  {{if .ArticlePreview}}<p>Or contribute toward opening this article for everyone.</p>{{end}}
+  {{template "tip-controls" .}}
+</div>
+{{end}}
+
+{{define "campaign-contributors"}}
+{{if .NamedContributors}}<div class="open-access-contributors"><span>Public contributors</span>{{range .NamedContributors}}{{with displayContributor .}}{{if .ProfileURL}}<a class="open-access-contributor" href="{{.ProfileURL}}">{{template "author-avatar" .}}<span>{{.Name}}</span><span aria-hidden="true">↗</span></a>{{else}}<span class="open-access-contributor">{{template "author-avatar" .}}<span>{{.Name}}</span></span>{{end}}{{end}}{{end}}{{if .AnonymousContributorCount}}<em>+ {{.AnonymousContributorCount}} private</em>{{end}}</div>{{end}}
 {{end}}

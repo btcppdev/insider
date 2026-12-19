@@ -118,17 +118,34 @@ func (server *Server) createArticlePurchaseCheckout(w http.ResponseWriter, r *ht
 		PaymentProvider: provider, QuoteExpiresAt: expiresAt.UTC(),
 		SuccessURL: articleURL + "?notice=" + url.QueryEscape("Payment received. This article will unlock after settlement."), CancelURL: articleURL,
 	}
+	campaign, err := server.store.OpenAccessCampaign(r.Context(), publication.ID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		server.internalError(w, err)
+		return
+	}
+	if campaign != nil && campaign.State == OpenAccessFunding {
+		payload.AmountCents = campaign.ArticlePriceCents
+		payload.ContributionPublicationID = publication.ID
+	}
 	if r.FormValue("checkout_flow") == "focused" {
 		payload.SuccessURL = checkoutCompletionURL(server.config.BaseURL, "/p/"+publication.Slug, publication.Slug)
 		payload.CancelURL = strings.TrimRight(server.config.BaseURL, "/") + "/checkout?article=" + url.QueryEscape(publication.Slug)
 	}
 	if server.config.DemoMode {
 		now := time.Now().UTC()
-		err := server.store.ApplyArticlePurchaseEvent(r.Context(), ArticlePurchaseCommerceEvent{
-			EventID: "demo-" + requestID, Kind: OpenAccessSettled, ProductCode: openAccessArticleProduct,
-			PublicationID: publication.ID, SourceReference: "demo-" + requestID, PersonID: user.PersonID,
-			AmountCents: DefaultArticleUnlockCents, OccurredAt: now,
-		})
+		if payload.ContributionPublicationID != "" {
+			_, _, err = server.store.ApplyOpenAccessEvent(r.Context(), OpenAccessContributionEvent{
+				EventID: "demo-" + requestID, PublicationID: publication.ID, Kind: OpenAccessSettled,
+				Source: OpenAccessArticleUnlock, SourceReference: "demo-" + requestID, PersonID: user.PersonID,
+				AmountCents: payload.AmountCents, OccurredAt: now,
+			})
+		} else {
+			err = server.store.ApplyArticlePurchaseEvent(r.Context(), ArticlePurchaseCommerceEvent{
+				EventID: "demo-" + requestID, Kind: OpenAccessSettled, ProductCode: openAccessArticleProduct,
+				PublicationID: publication.ID, SourceReference: "demo-" + requestID, PersonID: user.PersonID,
+				AmountCents: payload.AmountCents, OccurredAt: now,
+			})
+		}
 		if err != nil {
 			server.internalError(w, err)
 			return
@@ -393,6 +410,10 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		writeJSONError(w, "fulfillment idempotency key does not match the event", http.StatusBadRequest)
 		return
 	}
+	if payload.ProductCode == tipFundingProduct {
+		server.fulfillTipFunding(w, r, payload)
+		return
+	}
 	if payload.CheckoutID != "" && !lifecycleUUID.MatchString(payload.CheckoutID) {
 		writeJSONError(w, "invalid subscription checkout reference", http.StatusBadRequest)
 		return
@@ -406,11 +427,12 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if payload.EventKind == OpenAccessReversed {
-		if (payload.ContributionPublicationID == "" || payload.ProductCode == giftReadsProduct) && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
+		membership := payload.ProductCode == openAccessAnnualProduct || payload.ProductCode == monthlyMembershipProduct
+		if (payload.ContributionPublicationID == "" || payload.ProductCode == giftReadsProduct || membership) && (payload.AccessAction != "retain" && payload.AccessAction != "revoke") {
 			writeJSONError(w, "refund requires a reviewed access action", http.StatusBadRequest)
 			return
 		}
-		if payload.ContributionPublicationID != "" && payload.ProductCode != giftReadsProduct && payload.AccessAction != "" {
+		if payload.ContributionPublicationID != "" && payload.ProductCode != giftReadsProduct && !membership && payload.AccessAction != "" {
 			writeJSONError(w, "funding reversal access decisions require separate review", http.StatusBadRequest)
 			return
 		}
@@ -493,16 +515,28 @@ func (server *Server) openAccessFulfillment(w http.ResponseWriter, r *http.Reque
 		writeJSONError(w, "unsupported fulfillment product or currency", http.StatusBadRequest)
 		return
 	}
-	if source != OpenAccessAnnualMembership && payload.ResourceID != payload.ContributionPublicationID {
+	if (!source.membership() && payload.ResourceID != payload.ContributionPublicationID) || (source.membership() && payload.ResourceID != "") {
 		writeJSONError(w, "fulfillment resource does not match its contribution article", http.StatusBadRequest)
 		return
 	}
 	event := OpenAccessContributionEvent{
-		EventID: payload.EventID, PublicationID: payload.ContributionPublicationID,
+		AccessAction: payload.AccessAction,
+		EventID:      payload.EventID, PublicationID: payload.ContributionPublicationID,
 		Kind: payload.EventKind, Source: source, SourceReference: payload.SourceReference,
 		PersonID: payload.PersonID, AmountCents: payload.AmountCents, ReversesEventID: payload.ReversesEventID,
 		PublicCredit: payload.PublicCredit, OccurredAt: payload.OccurredAt,
 		AccessStartsAt: payload.AccessStartsAt, AccessEndsAt: payload.AccessEndsAt,
+	}
+	if source.membership() {
+		// Tax is collected for the tax authority, not the article's goal.
+		event.AmountCents = payload.AmountCents - payload.TaxCents
+		if payload.EventKind == OpenAccessReversed {
+			if payload.AdjustmentAmountCents > 0 {
+				event.AmountCents = giftRefundContribution(payload.AdjustmentAmountCents, event.AmountCents, payload.AmountCents)
+			} else {
+				event.AmountCents = giftRefundContribution(payload.AdjustmentAmountSatoshis, event.AmountCents, payload.SettledSats)
+			}
+		}
 	}
 	campaign, unlocked, err := server.store.ApplyOpenAccessEvent(r.Context(), event)
 	if err != nil {
@@ -530,6 +564,8 @@ func openAccessSourceForProduct(productCode string) (OpenAccessContributionSourc
 	switch strings.TrimSpace(productCode) {
 	case openAccessAnnualProduct:
 		return OpenAccessAnnualMembership, nil
+	case monthlyMembershipProduct:
+		return OpenAccessMonthlyMembership, nil
 	case openAccessArticleProduct:
 		return OpenAccessArticleUnlock, nil
 	case openAccessReleaseProduct:

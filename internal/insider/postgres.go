@@ -302,10 +302,12 @@ func savePublication(ctx context.Context, target publicationQuerier, publication
 }
 
 func (store *PostgresStore) Search(ctx context.Context, query string, limit int) ([]*Publication, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 40
+	// A nonpositive limit returns all matches, as in MemoryStore.Search.
+	var rowLimit *int
+	if limit > 0 {
+		rowLimit = &limit
 	}
-	rows, err := store.pool.Query(ctx, publicationSelect+` WHERE status='published' AND kind <> 'digest' AND (search_document @@ websearch_to_tsquery('english',$1) OR (public_at <= now() AND to_tsvector('english',coalesce(markdown,'')) @@ websearch_to_tsquery('english',$1)) OR similarity(title,$1) > 0.15 OR similarity(dek,$1) > 0.12) ORDER BY greatest(ts_rank_cd(search_document,websearch_to_tsquery('english',$1)),CASE WHEN public_at <= now() THEN ts_rank_cd(to_tsvector('english',coalesce(markdown,'')),websearch_to_tsquery('english',$1)) ELSE 0 END,similarity(title,$1),similarity(dek,$1)) DESC,published_at DESC LIMIT $2`, query, limit)
+	rows, err := store.pool.Query(ctx, publicationSelect+` WHERE status='published' AND kind <> 'digest' AND (search_document @@ websearch_to_tsquery('english',$1) OR (public_at <= now() AND to_tsvector('english',coalesce(markdown,'')) @@ websearch_to_tsquery('english',$1)) OR similarity(title,$1) > 0.15 OR similarity(dek,$1) > 0.12) ORDER BY greatest(ts_rank_cd(search_document,websearch_to_tsquery('english',$1)),CASE WHEN public_at <= now() THEN ts_rank_cd(to_tsvector('english',coalesce(markdown,'')),websearch_to_tsquery('english',$1)) ELSE 0 END,similarity(title,$1),similarity(dek,$1)) DESC,published_at DESC LIMIT $2`, query, rowLimit)
 	if err != nil {
 		return nil, err
 	}

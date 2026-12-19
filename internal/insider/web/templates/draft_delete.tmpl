@@ -1,0 +1,15 @@
+{{define "content"}}
+<section class="studio-panel draft-delete-panel">
+  <a href="/studio/articles/{{.Publication.ID}}/edit">← Back to draft</a>
+  <header class="studio-page-heading"><div><h1>Delete this draft?</h1></div></header>
+  <h2>{{.Publication.Title}}</h2>
+  <p>This permanently removes the draft, its notes, suggestions, version history, and story board card.</p>
+  {{if .DeleteDraftHasXCopy}}<p class="notice">Any draft already created on X stays on X. Delete that copy in X separately.</p>{{end}}
+  <form method="post" action="/studio/articles/{{.Publication.ID}}/delete" class="draft-delete-actions">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="version" value="{{.Publication.UpdatedAt.Format "2006-01-02T15:04:05.999999999Z07:00"}}">
+    <a class="button button--secondary" href="/studio/articles/{{.Publication.ID}}/edit">Keep draft</a>
+    <button class="button button--danger" type="submit">Delete draft</button>
+  </form>
+</section>
+{{end}}

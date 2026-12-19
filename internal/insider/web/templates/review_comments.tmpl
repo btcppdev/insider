@@ -1,16 +1,18 @@
 {{define "review-comments"}}
 <section class="comment-panel" id="comments" data-comment-panel aria-label="Comments">
-  <header class="comment-panel-heading"><h2>Comments <span class="review-count" data-comment-count>{{len .DraftReviewPage.Threads}}</span></h2><button class="review-text-button" type="button" data-focus-comment aria-label="Add a comment">＋ Add</button></header>
+  <header class="comment-panel-heading"><h2>Comments <span class="review-count" data-comment-count>{{len .DraftReviewPage.Threads}}</span></h2>{{if not .EditorReview}}<button class="review-text-button" type="button" data-focus-comment aria-label="Add a comment">＋ Add</button>{{end}}</header>
   <p class="review-message" role="alert" data-comment-error hidden></p>
   <p class="review-feedback" role="status" data-comment-status></p>
+  {{if .EditorReview}}<details class="comment-compose" data-comment-compose><summary>Add a comment</summary>{{end}}
   <form class="review-comment-form" method="post" action="/studio/articles/{{.Publication.ID}}/reviews" data-review-form data-review-inline data-comment-key="new" data-new-comment>
-    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="comment">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .EditorReview}}<input type="hidden" name="review_workspace" value="editor">{{end}}<input type="hidden" name="action" value="comment">
     {{if .DraftReviewPage.Selected}}<input type="hidden" name="suggestion_id" value="{{.DraftReviewPage.Selected.ID}}">{{else}}<input type="hidden" name="comment_context" value="draft">{{end}}
     <input type="hidden" name="field" value=""><input type="hidden" name="quote" value="">
     <div class="comment-anchor" data-comment-anchor hidden><blockquote data-comment-quote></blockquote><button class="review-icon-button" type="button" data-clear-quote aria-label="Remove quoted passage">×</button></div>
     <textarea name="body" rows="3" maxlength="10000" required placeholder="Leave a comment…" aria-label="New comment"></textarea>
     <div class="comment-compose-actions"><span class="comment-shortcut" title="Command or Control + Enter">⌘ / Ctrl ↵</span><button class="button" type="submit">Comment</button></div>
   </form>
+  {{if .EditorReview}}</details>{{end}}
   <div class="comment-threads">
     {{range .DraftReviewPage.Threads}}{{template "review-thread" (reviewThreadContext .)}}{{else}}<p class="comment-empty">Select text to comment on a passage.</p>{{end}}
   </div>
@@ -23,17 +25,17 @@
 <article class="review-thread {{if .Root.Resolved}}review-thread--resolved{{end}}" id="comment-{{.Root.ID}}" data-thread-id="{{.Root.ID}}">
   <header><span class="comment-avatar" aria-hidden="true">{{initials .Root.Author.Name}}</span><div><strong>{{.Root.Author.Name}}</strong><time>{{.Root.CreatedAt.Format "Jan 2 · 15:04"}}</time></div>
     {{if .CanResolve}}<form method="post" action="/studio/articles/{{$page.Publication.ID}}/reviews" data-review-form data-review-inline>
-      <input type="hidden" name="csrf" value="{{$page.CSRF}}"><input type="hidden" name="review_id" value="{{.Root.ID}}">
+      <input type="hidden" name="csrf" value="{{$page.CSRF}}">{{if $page.EditorReview}}<input type="hidden" name="review_workspace" value="editor">{{end}}<input type="hidden" name="review_id" value="{{.Root.ID}}">
       {{if $page.DraftReviewPage.Selected}}<input type="hidden" name="suggestion_id" value="{{$page.DraftReviewPage.Selected.ID}}">{{else}}<input type="hidden" name="comment_context" value="draft">{{end}}
       <button class="review-text-button" name="action" value="{{if .Root.Resolved}}reopen{{else}}resolve{{end}}">{{if .Root.Resolved}}Reopen{{else}}✓ Resolve{{end}}</button>
     </form>{{end}}
   </header>
-  {{if .Root.SuggestionID}}<a class="comment-context" href="/studio/articles/{{$page.Publication.ID}}/reviews?suggestion={{.Root.SuggestionID}}">On a suggestion ↗</a>{{end}}
-  {{if .Root.Quote}}<blockquote>{{.Root.Quote}}</blockquote>{{if .Outdated}}<small>Earlier version</small>{{end}}{{end}}
+  {{if .Root.SuggestionID}}<a class="comment-context" href="{{if and $page.EditorReview ($page.EditorReview.HasSuggestion .Root.SuggestionID)}}#suggestion-{{.Root.SuggestionID}}{{else}}/studio/articles/{{$page.Publication.ID}}/reviews?suggestion={{.Root.SuggestionID}}{{end}}">On a suggestion</a>{{end}}
+  {{if .Root.Quote}}<blockquote>{{.Root.Quote}}</blockquote>{{if $page.EditorReview}}<button class="review-text-button" type="button" data-locate-comment data-quote="{{.Root.Quote}}" data-field="{{.Root.Field}}">Show passage</button>{{end}}{{if .Outdated}}<small>Earlier version</small>{{end}}{{end}}
   <p class="review-comment-body">{{.Root.Body}}</p>
   {{range .Replies}}<div class="review-reply"><strong>{{.Author.Name}}</strong> <time>{{.CreatedAt.Format "Jan 2 · 15:04"}}</time><p class="review-comment-body">{{.Body}}</p></div>{{end}}
   {{if not .Root.Resolved}}<form class="review-comment-form review-reply-form" method="post" action="/studio/articles/{{$page.Publication.ID}}/reviews" data-review-form data-review-inline data-comment-key="{{.Root.ID}}">
-    <input type="hidden" name="csrf" value="{{$page.CSRF}}"><input type="hidden" name="action" value="comment"><input type="hidden" name="thread_id" value="{{.Root.ID}}">
+    <input type="hidden" name="csrf" value="{{$page.CSRF}}">{{if $page.EditorReview}}<input type="hidden" name="review_workspace" value="editor">{{end}}<input type="hidden" name="action" value="comment"><input type="hidden" name="thread_id" value="{{.Root.ID}}">
     {{if $page.DraftReviewPage.Selected}}<input type="hidden" name="suggestion_id" value="{{$page.DraftReviewPage.Selected.ID}}">{{else}}<input type="hidden" name="comment_context" value="draft">{{end}}
     <textarea name="body" rows="1" maxlength="10000" required placeholder="Reply…" aria-label="Reply to {{.Root.Author.Name}}"></textarea><button class="review-icon-button" type="submit" aria-label="Send reply" title="Send reply">↑</button>
   </form>{{end}}

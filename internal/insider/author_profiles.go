@@ -119,6 +119,23 @@ func authorPresentation(saved, current Author) Author {
 	return saved
 }
 
+// Only call this for a public credit, never a private payment identity. Photos
+// are refreshed for display rather than added to the historical payment record.
+func (server *Server) displayContributor(ctx context.Context, credit PublicAccessCredit) Author {
+	saved := Author{PersonID: credit.PersonID, PublicID: credit.PublicID, Name: credit.Name, ProfileURL: credit.ProfileURL}
+	if !validUUID(credit.PersonID) {
+		return saved
+	}
+	deleted, err := server.store.AccountDeleted(ctx, credit.PersonID)
+	if err != nil || deleted {
+		saved.PublicID, saved.ProfileURL = "", ""
+		return saved
+	}
+	current := server.displayAuthor(ctx, saved)
+	current.Name = credit.Name // Keep the name credited at contribution time.
+	return current
+}
+
 var bitcoinPlusPlusPhotoFilename = regexp.MustCompile(`(?i)^[a-z0-9][a-z0-9._-]*\.(avif|gif|jpe?g|png|webp)$`)
 
 // The bitcoin++ identity API's legacy photo field is a speaker object filename,

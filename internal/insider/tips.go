@@ -28,6 +28,8 @@ type tipAuthor struct {
 }
 
 type upstreamTipRequest struct {
+	Funding         bool          `json:"funding,omitempty"`
+	ContributorID   string        `json:"contributor_id,omitempty"`
 	PublicationID   string        `json:"publication_id"`
 	PublicationSlug string        `json:"publication_slug"`
 	CanonicalURL    string        `json:"canonical_url"`
@@ -38,14 +40,16 @@ type upstreamTipRequest struct {
 }
 
 type TipInvoice struct {
-	ID             string    `json:"id"`
-	AmountSats     int64     `json:"amount_sats"`
-	PaymentRequest string    `json:"payment_request"`
-	LightningURI   string    `json:"lightning_uri"`
-	QRCodeURL      string    `json:"qr_code_url,omitempty"`
-	ExpiresAt      time.Time `json:"expires_at"`
-	Status         string    `json:"status"`
-	AuthorPoolBPS  int       `json:"author_pool_bps"`
+	FundingAmountCents *int64    `json:"funding_amount_cents,omitempty"`
+	FundingStatus      string    `json:"funding_status,omitempty"`
+	ID                 string    `json:"id"`
+	AmountSats         int64     `json:"amount_sats"`
+	PaymentRequest     string    `json:"payment_request"`
+	LightningURI       string    `json:"lightning_uri"`
+	QRCodeURL          string    `json:"qr_code_url,omitempty"`
+	ExpiresAt          time.Time `json:"expires_at"`
+	Status             string    `json:"status"`
+	AuthorPoolBPS      int       `json:"author_pool_bps"`
 }
 
 type TipStatus struct {
@@ -118,6 +122,17 @@ func (server *Server) createTip(w http.ResponseWriter, r *http.Request) {
 		Title:        publication.Title, AmountSats: input.AmountSats, Authors: authors,
 		Allocation: allocation,
 	}
+	campaign, campaignErr := server.store.OpenAccessCampaign(r.Context(), publication.ID)
+	if campaignErr != nil && !errors.Is(campaignErr, ErrNotFound) {
+		server.internalError(w, campaignErr)
+		return
+	}
+	if campaign != nil {
+		payload.Funding = true
+		if user, _ := server.sessions.Current(r); user != nil {
+			payload.ContributorID = user.PersonID
+		}
+	}
 	var invoice TipInvoice
 	if err := server.tipAPI(r, http.MethodPost, server.config.TipEndpoint, payload, &invoice); err != nil {
 		server.logger.Printf("create article tip: %v", err)
@@ -128,13 +143,13 @@ func (server *Server) createTip(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(TipInvoice{ID: invoice.ID, AmountSats: invoice.AmountSats, Status: "creating"})
+		_ = json.NewEncoder(w).Encode(TipInvoice{ID: invoice.ID, AmountSats: invoice.AmountSats, Status: "creating", FundingAmountCents: invoice.FundingAmountCents, FundingStatus: invoice.FundingStatus})
 		return
 	}
 	if validTipID(invoice.ID) && invoice.AmountSats == input.AmountSats && (invoice.Status == "paid" || invoice.Status == "expired" || invoice.Status == "failed") {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(TipInvoice{ID: invoice.ID, AmountSats: invoice.AmountSats, Status: invoice.Status})
+		_ = json.NewEncoder(w).Encode(TipInvoice{ID: invoice.ID, AmountSats: invoice.AmountSats, Status: invoice.Status, FundingAmountCents: invoice.FundingAmountCents, FundingStatus: invoice.FundingStatus})
 		return
 	}
 	if invoice.ID == "" || invoice.PaymentRequest == "" || invoice.ExpiresAt.IsZero() {

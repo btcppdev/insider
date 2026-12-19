@@ -14,6 +14,7 @@
         <div class="podcast-episode__meta">{{with .PublishedAt}}<time datetime="{{.Format "2006-01-02"}}">{{.Format "Jan 2, 2006"}}</time>{{end}}{{with mediaDuration .Media}}<span>{{.}}</span>{{end}}<span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div>
         {{if .Dek}}<p>{{.Dek}}</p>{{end}}
         {{if .Authors}}<p class="podcast-episode__byline">By {{range $index, $author := .Authors}}{{if $index}}, {{end}}{{with displayAuthor $author}}<a href="{{authorURL .}}">{{.Name}}</a>{{end}}{{end}}</p>{{end}}
+        {{template "tip-summary" .}}
         <a class="podcast-episode__listen" href="/p/{{.Slug}}">Listen &amp; read notes <span aria-hidden="true">→</span></a>
       </div>
     </article>

@@ -1,28 +1,48 @@
 {{define "content"}}
-<section class="studio-panel editor-shell">
-  <header class="studio-page-heading"><div><h1>{{if .Publication.ID}}Edit publication{{else}}New publication{{end}}<span aria-hidden="true">.</span></h1></div></header>
-  <header class="editor-topbar"><div class="editor-location"><a href="/studio">← Publications</a>{{if .User.CanReport}}<a href="/studio/board">Story board</a>{{end}}<span class="status-pill status-pill--{{.Publication.Status}}">{{.Publication.Status}}</span></div><div class="editor-topbar-actions"><button class="button button--secondary" type="submit" form="publication-editor" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if or (eq .Publication.Status "published") (eq .Publication.Status "scheduled")}}Save changes{{else}}Save draft{{end}}</button>{{if not .SuggestionOnly}}<a class="button" href="#publication-options" data-open-settings>Settings &amp; publishing <span aria-hidden="true">→</span></a>{{end}}</div></header>
-  {{if .Notice}}<div class="notice notice--editor" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
+<section class="studio-panel editor-shell"{{if .EditorReview}} data-review-workspace{{end}}>
+  <header class="studio-page-heading"><div class="editor-title-row"><h1>{{if .SuggestionOnly}}Review article{{else if .Publication.ID}}Edit publication{{else}}New publication{{end}}<span aria-hidden="true">.</span></h1><span class="status-pill status-pill--{{.Publication.Status}}">{{.Publication.Status}}</span></div></header>
+  <header class="editor-topbar editor-commandbar" aria-label="Editor controls">
+    {{if .EditorReview}}<div class="editor-toolbar-views" role="group" aria-label="Article view">
+      <button type="button" class="review-text-button" data-writing-view aria-pressed="true">Edit Markdown</button>
+      <button type="button" class="review-text-button" data-review-view data-diff-layout="inline" aria-pressed="false" title="{{.EditorReview.ChangeCount}} changes in {{.OpenSuggestions}} pending {{if eq .OpenSuggestions 1}}suggestion{{else}}suggestions{{end}}">Inline <span class="review-count" data-review-change-count>{{.EditorReview.ChangeCount}}</span></button>
+      <button type="button" class="review-text-button" data-review-view data-diff-layout="split" aria-pressed="false">Side by side</button>
+    </div>{{end}}
+    <div class="editor-topbar-actions">
+      {{if .EditorReview}}<button type="button" class="review-text-button editor-comments-toggle" data-toggle-discussion aria-expanded="false">Comments <span class="review-count" data-comment-total>{{len .DraftReviewPage.Threads}}</span></button>{{else if .DraftReviewPage}}<button type="button" class="review-text-button" data-focus-comment>Comment <span class="review-count" data-comment-total>{{len .DraftReviewPage.Threads}}</span></button>{{end}}
+      <button class="button" type="submit" form="publication-editor" name="action" value="draft" {{if .ReviewLocked}}disabled{{end}}>{{if .SuggestionOnly}}Submit suggestion{{else if or (eq .Publication.Status "published") (eq .Publication.Status "scheduled")}}Save changes{{else}}Save draft{{end}}</button>
+      {{if not .SuggestionOnly}}<a class="button button--secondary" href="#publication-options" data-open-settings aria-label="Settings &amp; publishing"><span>Settings<span class="editor-settings-detail"> &amp; publishing</span></span></a>{{end}}
+      <details class="editor-overflow" data-editor-more><summary>More <span aria-hidden="true">⋯</span></summary><div class="editor-overflow-menu">
+        {{if and .Publication.ID (not .HasPendingRevision) (or (eq .Publication.Status "draft") (eq .Publication.Status "in_review") (eq .Publication.Status "scheduled"))}}
+          {{if .User.CanEditPublication .Publication}}
+            {{if .EditorReview}}<label class="editor-writing-mode">Writing mode<select form="publication-editor" name="edit_mode" data-edit-mode><option value="edit">Edit draft</option><option value="suggest">Suggest edits</option></select></label>{{else}}<fieldset class="review-mode-switch" aria-label="Writing mode"><label><input type="radio" form="publication-editor" name="edit_mode" value="edit" checked data-edit-mode><span>Edit draft</span></label><label><input type="radio" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode><span>Suggest edits</span></label></fieldset>{{end}}
+          {{else}}<input type="hidden" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode>{{end}}
+        {{end}}
+        {{if .Publication.ID}}<button type="button" class="review-text-button" data-unsaved-diff>My unsaved changes</button><a href="/studio/articles/{{.Publication.ID}}/reviews#history">Version history</a>{{if not .EditorReview}}<a href="/studio/articles/{{.Publication.ID}}/reviews">Suggestions{{if .OpenSuggestions}} · {{.OpenSuggestions}}{{end}}</a>{{end}}{{end}}
+        {{if .User.CanReport}}<a href="/studio/board">Story board</a>{{end}}<a href="/studio">All publications</a>
+        {{if .User.CanDeleteDraft .Publication}}<a class="draft-delete-link" href="/studio/articles/{{.Publication.ID}}/delete">Delete draft</a>{{end}}
+      </div></details>
+    </div>
+  </header>
+  {{if .Notice}}<div class="{{if quietEditorNotice .Notice}}sr-only{{else}}notice notice--editor{{end}}" role="status">{{.Notice}}</div>{{end}}{{if .FormError}}<div class="form-error" role="alert">{{.FormError}}</div>{{end}}
   {{if and .Publication.NostrApprovalRequired (.User.CanSchedule .Publication)}}
-  <div class="notice notice--editor" role="alert"><b>New Nostr signature required.</b> Your changes and scheduled time are saved. Publishing will wait until you approve the updated article.
+  <div class="notice notice--editor" role="alert" data-nostr-approval><b>New Nostr signature required.</b> Your changes and scheduled time are saved. Publishing will wait until you approve the updated article.
     <form method="post" action="/studio/articles/{{.Publication.ID}}/nostr-signing"><input type="hidden" name="csrf" value="{{.CSRF}}">{{if .NostrSigningActive}}{{if .NostrSigning.AuthorizationURL}}<a class="button" href="{{.NostrSigning.AuthorizationURL}}" target="_blank" rel="noopener noreferrer">Review in Bunker ↗</a>{{else}}<span>Connecting to Bunker…</span>{{end}}{{else}}<button class="button button--secondary" type="submit">Request updated signature</button>{{end}}</form>
-  </div>{{end}}
-  {{if .Publication.ID}}<div class="editor-review-tools">
-    {{if and (not .HasPendingRevision) (or (eq .Publication.Status "draft") (eq .Publication.Status "in_review") (eq .Publication.Status "scheduled"))}}
-      {{if .User.CanEditPublication .Publication}}<fieldset class="review-mode-switch" aria-label="Writing mode"><label><input type="radio" form="publication-editor" name="edit_mode" value="edit" checked data-edit-mode><span>✎ Edit</span></label><label><input type="radio" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode><span>Suggest edits</span></label></fieldset>
-      {{else}}<input type="hidden" form="publication-editor" name="edit_mode" value="suggest" data-edit-mode><span class="suggesting-indicator">✎ Suggesting edits</span>{{end}}
-    {{end}}
-    {{if .DraftReviewPage}}<button type="button" class="review-text-button" data-focus-comment>Comment <span class="review-count" data-comment-total>{{len .DraftReviewPage.Threads}}</span></button>{{end}}
-    <a class="review-text-button" href="/studio/articles/{{.Publication.ID}}/reviews">Suggestions{{if .OpenSuggestions}} <span class="review-count">{{.OpenSuggestions}} pending</span>{{end}}</a>
-    <button type="button" class="review-text-button" data-unsaved-diff>My changes</button>
-    <a class="review-text-button review-history-link" href="/studio/articles/{{.Publication.ID}}/reviews#history">History</a>
   </div>{{end}}
   {{if .ReviewLocked}}<p class="review-note">Another reviewer is editing this revision. You can still leave comments.</p>{{end}}
   {{if .HasPendingRevision}}<section class="editor-review-panel"><h2>Review this revision</h2><p>These edits are waiting for approval.</p>{{if .User.CanEditPublication .Publication}}<form method="post" action="/studio/articles/{{.Publication.ID}}/review"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{editorialVersion .Publication.UpdatedAt}}"><button class="button" name="action" value="approve">Accept changes</button><button class="button button--secondary" name="action" value="discard">Discard revision</button></form>{{end}}</section>{{else if and (not (.User.CanSchedule .Publication)) (or (eq .Publication.Status "published") (eq .Publication.Status "scheduled"))}}<p class="notice">Your changes will be saved for review before they affect this post.</p>{{end}}
   {{if and .HasPendingRevision .Publication.ReviewNote}}<p class="notice"><b>Revision note:</b> {{.Publication.ReviewNote}}</p>{{end}}
+  {{if .EditorReview}}
+  <div class="passage-actions" data-selection-tools hidden><span>Selected passage</span><button type="button" class="review-text-button" data-focus-comment>Comment</button>{{if .EditorReview.CanSuggest}}<button type="button" class="review-text-button" data-suggest-passage>Suggest change</button>{{end}}</div>
+  <p class="workspace-message" data-workspace-message role="status" hidden></p>
+  <section class="suggestion-editing" data-suggestion-editing hidden><div><strong data-suggestion-editing-title>Editing your suggestion</strong><p data-suggestion-editing-description>Your changes stay in this suggestion until an editor accepts them.</p></div><button class="button button--secondary" type="button" data-stop-suggestion>Back to draft</button></section>
+  <form class="passage-suggestion" data-passage-form hidden><h2>Suggest a change</h2><blockquote data-passage-quote></blockquote><label for="passage-replacement">Your wording <span>(Markdown)</span></label><textarea id="passage-replacement" name="replacement" rows="4"></textarea><label for="passage-note">Note <span>(optional)</span></label><input id="passage-note" name="note" maxlength="4000"><div class="suggestion-actions"><button class="button" type="submit">Add suggestion</button><button class="button button--secondary" type="button" data-cancel-passage>Cancel</button></div></form>
+  {{end}}
   <div class="editor-workspace{{if .DraftReviewPage}} editor-workspace--comments{{end}}">
+  <div class="editor-document-column">
+    {{if .EditorReview}}{{template "editor-review-document" .}}{{end}}
   <form id="publication-editor" class="editor-form" data-publication-id="{{.Publication.ID}}" method="post" action="{{if .Publication.ID}}/studio/articles/{{.Publication.ID}}{{else}}/studio/articles{{end}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .EditorReview}}<input type="hidden" name="review_workspace" value="editor">{{end}}
     <input type="hidden" name="version" value="{{editorialVersion .Publication.UpdatedAt}}">
 	<input type="hidden" name="source_publication_id" value="{{.Publication.ID}}">
     <details class="suggestion-note" data-suggestion-note{{if not .SuggestionOnly}} hidden{{end}}><summary>Add a note <span>optional</span></summary><textarea name="review_note" rows="2" maxlength="4000" aria-label="Suggestion note" placeholder="What changed?"></textarea></details>
@@ -38,9 +58,10 @@
       <textarea class="markdown-input document-source" data-document-source aria-label="Complete Markdown document" aria-describedby="document-help" rows="24" readonly spellcheck="false"></textarea>
       <p class="asset-help" id="document-help">Edit the title, subtitle, story and publication settings to update this document.</p>
     </div>
-    <details class="editor-writing-help"><summary>Formatting &amp; media help</summary><p class="asset-help">Set a preview end at the cursor for protected stories; without one, readers receive the safe first 15%. Paste an X/Twitter post or YouTube video URL to embed it with a readable email fallback.{{if .AssetUploads}} Images are embedded; uploaded video and audio get a player; documents become links. Choose files or drop them into the editor. Maximum {{.AssetUploadLimit}} per file.{{else}} File uploads need storage configuration.{{end}}</p></details><p class="asset-status" data-editor-status role="status" aria-live="polite"></p></div></fieldset>
+    <p class="asset-status" data-editor-status role="status" aria-live="polite"></p></div></fieldset>
   </form>
-  {{if .DraftReviewPage}}<aside class="editor-comments" aria-label="Draft discussion">{{template "review-comments" .}}</aside>{{end}}
+  </div>
+  {{if .EditorReview}}{{template "editor-review" .}}{{else if .DraftReviewPage}}<aside class="editor-comments" aria-label="Draft discussion">{{template "review-comments" .}}</aside>{{end}}
   </div>
 	<dialog class="changes-dialog" data-changes-dialog aria-labelledby="changes-dialog-title"><header><h2 id="changes-dialog-title">My unsaved changes</h2><button class="button button--secondary" type="button" data-close-changes>Back to writing</button></header><div data-changes-body aria-live="polite"></div></dialog>
   <dialog id="embed-dialog" class="embed-dialog" aria-labelledby="embed-dialog-title" aria-describedby="embed-dialog-description">

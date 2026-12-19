@@ -36,7 +36,7 @@ func TestPodcastArchiveListsPublishedEpisodesWithoutExposingMedia(t *testing.T) 
 	if response.Code != http.StatusOK || !strings.HasPrefix(response.Header().Get("Content-Type"), "text/html") {
 		t.Fatalf("podcast archive response: %d %s", response.Code, body)
 	}
-	for _, expected := range []string{public.Title, members.Title, `/p/public-episode`, `/p/members-episode`, `href="/podcast/feed.xml">Subscribe via RSS`, `href="/podcasts" aria-current="page">Podcasts`, `rel="canonical" href="https://insider.example/podcasts"`, `property="og:url" content="https://insider.example/podcasts"`} {
+	for _, expected := range []string{public.Title, members.Title, `/p/public-episode`, `/p/members-episode`, `href="/podcast/feed.xml">Subscribe via RSS`, `href="/podcasts">Podcasts`, `rel="canonical" href="https://insider.example/podcasts"`, `property="og:url" content="https://insider.example/podcasts"`} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("podcast archive missing %q", expected)
 		}

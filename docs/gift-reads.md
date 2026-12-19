@@ -1,5 +1,8 @@
 # Gift reads
 
+Paid members receive 21 included gift reads per month. Readers can also purchase
+additional reads for a specific article.
+
 The paywall and member-article sharing controls link to **Share this article** at
 `/p/{slug}/share`. A buyer can choose 5, 10, 25, or 1–1,000 custom gift reads at
 $2.10 each. An additional $2.10 unlock for the buyer is optional and is omitted
@@ -11,6 +14,44 @@ remaining inventory, so links already posted to group chats or social media keep
 working. `/account` lists the buyer's gift links; `/account/gifts/{id}` shows the
 remaining and claimed counts, copy/share controls, and the top-up form. Recipient
 identities are not exposed to the buyer.
+
+On a member article, the sidebar sharing widget offers gift reads instead of a
+regular preview link. A signed-in buyer sees their own remaining paid inventory
+and can copy the reusable gift URL directly, or buy more. Unpaid checkouts never
+appear as usable reads. Exhausted/refunded links show no copy action. This uses
+the article's access level, so members also see the gifting controls. Once the
+article is public, the widget uses ordinary sharing. Viewing the article neither
+creates a gift link nor consumes inventory; personalized responses are private
+and never cached.
+
+## Included membership reads
+
+Active paid monthly and yearly memberships include **21 gift reads per calendar
+month**, shared across every article. The period resets at 00:00 UTC on the first;
+unused reads do not roll over. Imported paid-through Substack memberships also
+qualify. Free accounts, trials, complimentary access, and ticket/contributor
+benefits do not grant an allowance.
+
+The article share box shows the remaining allowance and **Copy gift link**.
+`POST /p/{slug}/gifts/link` authenticates the member and checks CSRF before creating
+or returning the existing owner/article link. Copying or previewing it spends
+nothing. Without JavaScript the form opens the share page with the link instead.
+`/account#gift-reads` shows monthly usage and per-article claim counts; purchased
+inventory is displayed separately. No recipient identity is shown to the sender.
+
+Claims use the owner's current month's allowance first, then that article's paid
+inventory. Existing links become usable again at the monthly reset while paid
+membership is active. After membership expiry or revocation, new claims can only
+use purchased inventory. Previously claimed article access remains available.
+Renewal cancellation alone does not end the paid-through benefit.
+
+Migration `031_member_gift_reads.sql` records included claims separately from
+payment events, with 21 uniquely numbered slots per owner/month. PostgreSQL locks
+both accounts in a stable order before checking eligibility and granting access,
+so claims across different articles cannot overspend the allowance or duplicate
+recipient access. Included gifts use `btcpp_benefit / member_gift` access grants;
+they create no commerce payment, receipt, or open-access funding contribution.
+No companion payment API change or monthly reset job is needed.
 
 ## Claiming
 

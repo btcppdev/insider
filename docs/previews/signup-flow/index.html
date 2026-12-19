@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Free & paid signup · Insider flow review</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="preview.css">
+  <script src="preview.js" defer></script>
+</head>
+<body>
+  <header class="review-header">
+    <a class="review-brand" href="#top"><img src="/static/insider_white.png" alt="bitcoin++ Insider Edition"></a>
+    <span>Flow review <span aria-hidden="true">/</span> Free & paid signup</span>
+    <span class="preview-badge">Local preview · No real payments</span>
+  </header>
+  <main id="top">
+    <section class="intro">
+      <p class="edition">From “I want to read this” to reading it.</p>
+      <h1>One email. Two ways to join.</h1>
+      <p class="lede">Free readers and paid members both start with email. Review the shorter signup flow, compare card and Lightning, and leave notes beside each screen.</p>
+      <p class="scope">Updated to the email-first implementation. No profile form or OAuth screen in either signup path. These are condensed local screen studies; Stripe and wallet examples are illustrative. Not yet deployed.</p>
+      <nav class="journey" aria-label="Journey overview"><a href="#choose">Choose membership <span>→</span></a><a href="#verify">Verify email <span>→</span></a><a href="#free">Free signup <span>→</span></a><a href="#pay">Pay <span>→</span></a><a href="#read">Back to the article</a></nav>
+    </section>
+
+    <div class="review-controls" aria-label="Preview controls">
+      <fieldset><legend>Membership</legend><div class="segmented"><button type="button" data-term="annual" aria-pressed="true">Yearly · $210</button><button type="button" data-term="monthly" aria-pressed="false">Monthly · $21</button></div></fieldset>
+      <fieldset><legend>Show payment screens</legend><div class="segmented"><button type="button" data-method="both" aria-pressed="true">Both</button><button type="button" data-method="card" aria-pressed="false">Card</button><button type="button" data-method="lightning" aria-pressed="false">Lightning</button></div></fieldset>
+      <div class="review-actions"><button type="button" id="notes-toggle" aria-pressed="false">Add review notes</button><button type="button" id="copy-notes">Copy notes</button></div>
+      <span id="review-status" class="sr-only" role="status" aria-live="polite"></span>
+    </div>
+
+    <section class="phase" id="choose" aria-labelledby="choose-title">
+      <div class="phase-head"><h2 id="choose-title"><span>01</span> Choose membership</h2><p>Paid signup starts on Insider. New readers only need their email.</p></div>
+      <div class="screens">
+        <article class="study" id="screen-article" data-label="1 · Article paywall">
+          <header class="study-head"><b>1</b><h3>The article catches their attention</h3><span>Insider</span></header>
+          <div class="screen dark">
+            <div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"><span>Sign in</span></div>
+            <div class="screen-content">
+              <h4 class="story-title">Bitcoin’s next chapter</h4><p class="byline">By the Insider team</p>
+              <div class="article-copy preview-copy"><p>The most interesting changes in Bitcoin start with the people building it. Here’s what they’re working on—and why it matters.</p></div>
+              <div class="paywall"><h4>Keep reading.</h4><div class="progress-label"><span>$1,680 of $2,100</span><span>80%</span></div><div class="progress"><i style="width:80%"></i></div><p class="muted">Help open this reporting to everyone.</p><button type="button" class="action orange" data-article-purchase>Unlock this article · $2.10</button><button type="button" class="action outline" data-jump="screen-membership">Sign in to read</button><button type="button" class="text-action" data-jump="screen-membership">Explore membership →</button></div>
+            </div>
+          </div>
+          <p class="annotation">This walkthrough follows <strong>Explore membership</strong>. Buying just this article uses the same account steps, then a one-time payment.</p>
+        </article>
+
+        <article class="study" id="screen-membership" data-label="2 · Membership selection">
+          <header class="study-head"><b>2</b><h3>Pick a term and payment method</h3><span>Insider</span></header>
+          <div class="screen dark">
+            <div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div>
+            <div class="screen-content"><span class="back">← Back to the article</span><h4>Get the inside scoop.</h4><p>Independent reporting from inside Bitcoin. Every member story, in full. Plus 21 gift reads every month.</p>
+              <div class="purchase-card"><h5>Become an Insider</h5><div class="plan-options"><button type="button" data-term="monthly" aria-pressed="false"><b>Monthly</b><span>$21 / month</span></button><button type="button" data-term="annual" aria-pressed="true"><b>Yearly <em>Save $42</em></b><span>$210 / year</span></button></div>
+              <label>Email<input type="email" value="reader@example.test" readonly></label><button type="button" class="action ink" data-payment-choice="card">Subscribe with card →</button><button type="button" class="action outline" data-payment-choice="lightning">ϟ Pay with Lightning</button>
+              <p class="small" data-annual><strong>Yearly includes 50% off one <span class="wordmark">bitcoin++</span> event ticket.</strong> Standard tickets, while available. Excludes season-pass holders.</p>
+              <p class="small">We’ll email you a link to continue. No password needed.</p><p class="small">By choosing “Subscribe with card”, you agree to automatic renewal at <span data-renewal>$210/year</span> plus applicable tax. Cancel renewal anytime in your Insider account; access continues through your paid period.</p></div>
+            </div>
+          </div>
+          <p class="annotation">The article, term, and payment choice are saved on the server. Opening email in another tab keeps that selection. <strong>No charge at this step.</strong></p>
+        </article>
+
+      </div>
+    </section>
+
+    <section class="phase" id="verify" aria-labelledby="verify-title">
+      <div class="phase-head"><h2 id="verify-title"><span>02</span> Verify their email</h2><p>Open the email, then confirm and continue to your selected payment method.</p></div>
+      <div class="screens">
+
+        <article class="study" id="screen-email" data-label="3 · Check their inbox"><header class="study-head"><b>3</b><h3>Check their inbox</h3><span>Insider + email</span></header><div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><h4>Check your inbox.</h4><p>We sent a link to <strong>reader@example.test</strong>.</p><p>Open it to confirm your email and continue to payment.</p><div class="purchase-card"><h5>Continue to checkout.</h5><p><span data-plan-name>Yearly</span> Insider membership · <span data-price>$210</span> before applicable tax.</p><button type="button" class="action ink" data-jump="screen-confirm">Continue to checkout →</button><p class="small">This link expires in 30 minutes. No payment has been taken.</p></div></div></div><p class="annotation">The email can open in a different tab or browser. The selected offer travels with the confirmation link; it does not depend on browser storage.</p></article>
+
+        <article class="study" id="screen-confirm" data-label="4 · Create your account"><header class="study-head"><b>4</b><h3>Create your account</h3><span>Insider</span></header><div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><div class="purchase-card"><h4>Create your account.</h4><p>Confirm your email to create your <span class="wordmark">bitcoin++</span> account and join Insider.</p><p>reader@example.test</p><p><span data-plan-name>Yearly</span> Insider membership · <span data-price>$210</span> before applicable tax.</p><button type="button" class="action ink" data-to-payment>Create account &amp; continue →</button></div></div></div><p class="annotation">Creates or links the <span class="wordmark">bitcoin++</span> account with a default profile, then opens the chosen checkout automatically. No profile form or OAuth permission screen. Existing newsletter choices stay unchanged.</p></article>
+      </div>
+    </section>
+
+    <section class="phase" id="pay" aria-labelledby="pay-title">
+      <div class="phase-head"><h2 id="pay-title"><span>03</span> Make the payment</h2><p>Alternative paths. The reader only goes through one of these.</p></div>
+      <div class="screens payment-screens">
+        <article class="study" id="screen-card" data-label="5A · Stripe card checkout" data-branch="card">
+          <header class="study-head"><b>5A</b><h3>Pay by card</h3><span>Stripe · Illustrative</span></header>
+          <div class="screen stripe"><div class="screen-nav stripe-brand"><img src="/static/insider_white.png" alt="Insider Edition"><span>Checkout</span></div><div class="screen-content"><span class="muted">Subscribe to Insider Edition</span><p class="price"><span data-price>$210</span><small data-period> / year</small></p><p class="small">Plus applicable tax</p><hr><label>Email<input value="reader@example.test" readonly></label><label>Card information<span class="fake-input">4242 4242 4242 4242</span></label><div class="two-fields"><span class="fake-input">MM / YY</span><span class="fake-input">CVC</span></div><label>Cardholder name<input value="Demo reader" readonly></label><label>Billing address<span class="fake-input">Country and postal address</span></label><button type="button" class="action stripe-action" data-jump="screen-settling">Subscribe →</button><p class="small">Renews at <span data-renewal>$210/year</span> plus applicable tax until cancelled.</p><p class="provider-foot">Powered by Stripe</p></div></div>
+          <p class="annotation">Hosted checkout collects card and billing details. Wallet buttons, tax, and any bank verification depend on Stripe, device, and card. <strong>This is a visual example, not a live Stripe session.</strong></p>
+        </article>
+
+        <article class="study" id="screen-lightning" data-label="5B · Lightning checkout" data-branch="lightning">
+          <header class="study-head"><b>5B</b><h3>Pay with Lightning</h3><span>Insider · OpenNode</span></header>
+          <div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content lightning"><span class="back">← Back to the article</span><h4>Pay with Lightning.</h4><p>Scan with your wallet. This page updates automatically.</p><strong class="sats" data-sats>210,000 sats</strong><div class="qr-wrap"><img src="invoice-preview.png" width="220" height="220" alt="Demonstration QR code, not a payable invoice"><span>Preview invoice</span></div><p class="expiry">Expires in 19:59</p><button type="button" class="action green" data-jump="screen-wallet">Open in wallet ↗</button><button type="button" class="action outline" data-copy-invoice>Copy invoice</button><code class="invoice">lnbc_preview_only_not_a_payable_invoice</code><p class="small">Need a hand? inbox@btcpp.dev</p></div></div>
+          <p class="annotation">A fixed <span data-fixed-term>year</span> of access, with no automatic renewal. The invoice requests a 20-minute expiry. The sats amount here is illustrative; real checkout uses the provider’s quote.</p>
+        </article>
+
+        <article class="study" id="screen-wallet" data-label="5B continued · Lightning wallet" data-branch="lightning">
+          <header class="study-head"><b>↗</b><h3>Approve in their wallet</h3><span>Wallet · Illustrative</span></header>
+          <div class="screen wallet"><div class="screen-nav"><span>Lightning wallet</span><span>External app</span></div><div class="screen-content"><div class="wallet-symbol" aria-hidden="true">ϟ</div><h4>Review payment</h4><p class="sats" data-sats>210,000 sats</p><p>Insider membership</p><dl class="wallet-summary"><div><dt>Amount</dt><dd data-sats>210,000 sats</dd></div><div><dt>Network fee</dt><dd>Shown by wallet</dd></div></dl><button type="button" class="action green" data-jump="screen-settling">Confirm payment →</button><p class="small">Return to the open checkout page after paying.</p></div></div>
+          <p class="annotation">On a phone, “Open in wallet” switches apps. On desktop, the reader can scan with their phone. The actual wallet interface varies.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="phase" id="read" aria-labelledby="read-title">
+      <div class="phase-head"><h2 id="read-title"><span>04</span> Back to reading</h2><p>Payment unlocks this reader’s access, even if the public funding goal is still open.</p></div>
+      <div class="screens">
+        <article class="study" id="screen-settling" data-label="6 · Confirm payment and access">
+          <header class="study-head"><b>6</b><h3>Confirm payment and open access</h3><span>Insider · Automatic</span></header>
+          <div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><div class="settlement-states"><div><span class="state-dot pending" aria-hidden="true"></span><h4>Payment confirmed.</h4><p>We’ll take you back as soon as your access is ready. There’s no need to pay again.</p></div><div class="state-arrow" aria-hidden="true">↓</div><div><span class="state-dot" aria-hidden="true">✓</span><h4>You’re in.</h4><p>Opening your access…</p></div></div><button type="button" class="action outline preview-control" data-jump="screen-reading">Preview automatic return →</button></div></div>
+          <p class="annotation">These are successive states, shown together. Verified payment activates membership, then Insider <strong>automatically returns to the original article</strong>. No “continue” click is required in the real flow.</p>
+        </article>
+
+        <article class="study" id="screen-reading" data-label="7 · Full article">
+          <header class="study-head"><b>7</b><h3>Finish the article</h3><span>Insider</span></header>
+          <div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"><span>My account</span></div><div class="screen-content"><h4 class="story-title">Bitcoin’s next chapter</h4><p class="byline">By the Insider team</p><div class="article-copy"><p>The most interesting changes in Bitcoin start with the people building it. Here’s what they’re working on—and why it matters.</p><p>For the teams bringing new ideas into production, the work is both technical and deeply collaborative. Small improvements become the foundations of something bigger.</p><h5>The work behind the headlines</h5><p>This is where the full reporting continues. The membership paywall is gone, and the reader can pick up where they left off.</p></div><div class="member-note">Full article available</div></div></div>
+          <p class="annotation">The initial membership amount, before tax, also contributes to this article’s active goal: <strong data-price>$210</strong>. Later recurring renewals do not. This behavior is implemented locally and still needs its paired deployment.</p>
+        </article>
+
+        <article class="study" id="screen-receipt" data-label="After payment · Receipt">
+          <header class="study-head"><b>✓</b><h3>A receipt in their inbox</h3><span>Email · Illustrative</span></header>
+          <div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><h4>Payment receipt</h4><div class="receipt-panel"><p><strong>Receipt</strong><br>INS-PREVIEW</p><p><strong>Merchant</strong><br><span class="wordmark">bitcoin++</span></p><p><strong><span data-plan-name>Yearly</span> Insider membership</strong></p><p class="price" data-price>$210</p><p>Tax: $0 in this example.<br>Paid with <span data-receipt-method>Card or Lightning</span>.</p></div></div></div>
+          <p class="annotation">Transactional receipt delivery happens separately. The reader does <strong>not</strong> need to open the email to unlock access. This uses the current receipt’s structure with sample details, not a custom welcome campaign.</p>
+        </article>
+      </div>
+    </section>
+
+<section class="phase" id="free" aria-labelledby="free-title"><div class="phase-head"><h2 id="free-title"><span>Free</span> Just the newsletter</h2><p>Email → confirmation → preferences. No payment.</p></div><div class="screens"><article class="study" id="screen-free" data-label="F1 · Join for free"><header class="study-head"><b>F1</b><h3>Join for free</h3><span>Insider</span></header><div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><h4>Choose what reaches your inbox.</h4><label>Email address<input value="reader@example.test" readonly></label><button type="button" class="action green" data-jump="screen-free-email">Get Insider →</button><p>Starts with Last Week in Bitcoin. Every reader can tune streams, frequency, pauses, and unsubscribe settings.</p></div></div><p class="annotation">Free signup subscribes the reader only after they confirm their email.</p></article>
+<article class="study" id="screen-free-email" data-label="F2 · Confirm the subscription"><header class="study-head"><b>F2</b><h3>Confirm the subscription</h3><span>Insider + email</span></header><div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><h4>Check your inbox.</h4><p>We sent reader@example.test a link to confirm Last Week in Bitcoin.</p><div class="purchase-card"><h5>Confirm Last Week in Bitcoin</h5><p>Confirming creates or links your free <span class="wordmark">bitcoin++</span> account and subscribes you to this email stream.</p><button type="button" class="action ink" data-jump="screen-free-preferences">Confirm subscription →</button></div></div></div><p class="annotation">Free signup uses its existing 48-hour email link. Opening it confirms the selected newsletter and signs the reader in.</p></article>
+<article class="study" id="screen-free-preferences" data-label="F3 · Choose what to receive"><header class="study-head"><b>F3</b><h3>Choose what to receive</h3><span>Insider · Condensed</span></header><div class="screen dark"><div class="screen-nav"><img src="/static/insider_white.png" alt="Insider Edition"></div><div class="screen-content"><h4>Choose your signal.</h4><p>reader@example.test</p><div class="notice">Subscription confirmed.</div><ul class="permissions"><li>Last Week in Bitcoin</li></ul><p>Other newsletters remain unselected until the reader chooses them.</p><p class="small">Newsletter choices, delivery frequency, pause, and unsubscribe are managed here.</p></div></div><p class="annotation">The default profile is created automatically. Free readers can access public and free-subscriber articles, and upgrade later.</p></article></div></section>
+    <details class="recovery" id="recovery">
+      <summary>Review the recovery states <span>Expired links, invoice expiry, and payment delays</span></summary>
+      <div class="screens">
+        <article class="study" id="screen-expired-link" data-label="Recovery · Expired email link"><header class="study-head"><b>↺</b><h3>Email link expired</h3><span>btcpp.dev</span></header><div class="screen account"><div class="screen-content"><h4>This link is no longer valid.</h4><p>It may have expired or already been used.</p><button type="button" class="action ochre" data-jump="screen-membership">Return to checkout →</button></div></div><p class="annotation">The reader requests a fresh link. We should test that the original article and checkout choice survive this detour.</p></article>
+        <article class="study" id="screen-expired-invoice" data-label="Recovery · Expired Lightning invoice"><header class="study-head"><b>↺</b><h3>Lightning invoice expired</h3><span>Insider</span></header><div class="screen dark"><div class="screen-content"><h4>This invoice has expired.</h4><p>If you already paid, check again before starting a new checkout.</p><button type="button" class="action outline" data-jump="screen-settling">Check again</button><button type="button" class="action green" data-jump="screen-lightning">Start a new checkout</button></div></div><p class="annotation">Do not pay an expired invoice. The existing flow can recheck payment or start another checkout with a new quote.</p></article>
+        <article class="study" id="screen-pending" data-label="Recovery · Payment still processing"><header class="study-head"><b>…</b><h3>Payment is still processing</h3><span>Insider</span></header><div class="screen dark"><div class="screen-content"><h4>Confirming your access.</h4><p>There’s no need to pay again.</p><button type="button" class="action outline" data-jump="screen-settling">Check again</button><p class="small">Need a hand? inbox@btcpp.dev</p></div></div><p class="annotation">The page waits for verified payment and access. Delayed confirmation is different from a failed payment; it should not encourage another charge.</p></article>
+      </div>
+    </details>
+
+    <section class="review-takeaways" aria-labelledby="takeaway-title"><h2 id="takeaway-title">What changed</h2><ol><li><strong>Email first for everyone.</strong> Both signup paths create or link the same <span class="wordmark">bitcoin++</span> account without asking for a profile.</li><li><strong>Checkout survives the inbox.</strong> The selected article, term, and payment method stay on the server, so a different tab or browser can continue.</li><li><strong>Newsletter choices stay separate.</strong> Paying does not subscribe someone to newsletters. Free signup confirms only the selected stream.</li></ol><p>Implemented and tested locally. No production deployment or live payment rehearsal yet.</p></section>
+  </main>
+  <footer class="review-footer"><img src="/static/insider_white.png" alt="bitcoin++ Insider Edition"><p>Free & paid signup · Local flow review · December 2026</p><a href="#top">Back to the overview ↑</a></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

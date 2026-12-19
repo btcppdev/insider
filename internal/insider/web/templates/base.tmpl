@@ -29,40 +29,43 @@
   {{end}}
   <link rel="alternate" type="application/rss+xml" title="bitcoin++'s Insider Edition" href="/feed">
   <link rel="alternate" type="application/rss+xml" title="bitcoin++ Insider Podcast" href="/podcast/feed.xml">
-  <link rel="stylesheet" href="/static/app.css?v=author-archives-1">
+  <link rel="stylesheet" href="/static/app.css?v=article-gifts-1">
+  <link rel="stylesheet" href="/static/brand-wordmark.css?v=ubuntu-1">
+  <script src="/static/brand-wordmark.js?v=ubuntu-1" defer></script>
   {{if .GiftPage}}<link rel="stylesheet" href="/static/gift_reads.css?v=inline-custom-1">{{end}}
-  <link rel="stylesheet" href="/static/editor-assets.css?v=direct-uploads-1">
-  {{if .StudioSection}}<link rel="stylesheet" href="/static/editorial-tools.css?v=review-inline-2">{{end}}
-  <script src="/static/app.js?v=author-archives-1" defer></script>
+  <link rel="stylesheet" href="/static/editor-assets.css?v=natural-case-1">
+  {{if .StudioSection}}<link rel="stylesheet" href="/static/editorial-tools.css?v=editor-toolbar-5">{{end}}
+  <script src="/static/app.js?v=member-gifts-1" defer></script>
   <script src="/static/editor-uploads.js?v=direct-uploads-1" defer></script>
-  {{if .StudioSection}}<script src="/static/draft-review.js?v=review-inline-2" defer></script>{{end}}
-  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=no-eyebrows-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
-  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=fit-window-1">{{end}}
+  {{if .StudioSection}}<script src="/static/draft-review.js?v=editor-toolbar-5" defer></script>{{end}}
+  {{if .EditorReview}}<script src="/static/editor-review.js?v=editor-toolbar-5" defer></script>{{end}}
+  {{if .StoryBoard}}<link rel="stylesheet" href="/static/story-board.css?v=natural-case-1"><script src="/static/story-board.js?v=1" defer></script>{{end}}
+  {{if or .Calendar .Studio}}<link rel="stylesheet" href="/static/calendar.css?v=natural-case-1">{{end}}
   {{if .Calendar}}<script src="/static/calendar.js?v=fit-window-1" defer></script>{{end}}
-  <link rel="stylesheet" href="/static/mobile.css?v=readable-type-1">
+  <link rel="stylesheet" href="/static/mobile.css?v=article-tags-1">
   {{if .FunnelToken}}<script src="/static/funnel.js?v=1" defer></script>{{end}}
   {{if .ReachToken}}<script src="/static/reach.js?v=1" defer></script>{{end}}
   {{if .Reach}}<link rel="stylesheet" href="/static/reach.css?v=daily-2"><script src="/static/reach-chart.js?v=1" defer></script>{{end}}
-  {{if .ReaderCheckout}}<link rel="stylesheet" href="/static/checkout.css?v=readable-type-1"><script src="/static/checkout.js?v=author-archives-1" defer></script>{{end}}
+  {{if .ReaderCheckout}}<link rel="stylesheet" href="/static/checkout.css?v=email-signup-1"><script src="/static/checkout.js?v=email-signup-1" defer></script>{{end}}
   {{if eq .BodyClass "podcast-page-body"}}<link rel="stylesheet" href="/static/podcasts.css?v=readable-type-1">{{end}}
-  {{if or (eq .BodyClass "home-page") (eq .BodyClass "article-page") (eq .BodyClass "search-page-body") (eq .BodyClass "podcast-page-body")}}<link rel="stylesheet" href="/static/edition.css?v=1">{{end}}
+  {{if or (eq .BodyClass "home-page") (eq .BodyClass "article-page") (eq .BodyClass "search-page-body") (eq .BodyClass "podcast-page-body")}}<link rel="stylesheet" href="/static/edition.css?v=natural-case-1">{{end}}
   {{if .StudioSection}}<link rel="stylesheet" href="/static/studio.css?v=reader-funnel-1">{{end}}
   {{if .PodcastDesk}}<link rel="stylesheet" href="/static/podcast-studio.css?v=1">{{end}}
   {{if .HasXEmbeds}}<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>{{end}}
 </head>
-<body class="{{.BodyClass}}{{if and .ReaderCheckout .ReaderCheckout.Waiting}} checkout-payment-page{{end}}"{{if .FunnelToken}} data-funnel-token="{{.FunnelToken}}" data-funnel-kind="{{.FunnelKind}}"{{end}}{{if .ReachToken}} data-reach-token="{{.ReachToken}}" data-reach-kind="{{.ReachKind}}"{{end}}>
+<body class="{{.BodyClass}}{{if and .ReaderCheckout .ReaderCheckout.Waiting}} checkout-payment-page{{end}}"{{if .FunnelToken}} data-funnel-token="{{.FunnelToken}}" data-funnel-kind="{{.FunnelKind}}"{{end}}{{if .ReachToken}} data-reach-token="{{.ReachToken}}" data-reach-kind="{{.ReachKind}}"{{end}}{{if .TipTotalsEnabled}} data-tip-totals-enabled{{end}}>
   {{if .TickerPublications}}
   <div class="site-ticker" aria-label="Latest bitcoin++ Insider headlines">
-    <span class="site-ticker__label">bitcoin++</span>
-    <span class="site-ticker__edition">INSIDER</span>
+    <a class="site-ticker__brand" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--ticker" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></a>
     <div class="site-ticker__viewport"><div class="site-ticker__track">
-      <div class="site-ticker__items">{{range .TickerPublications}}<a href="/p/{{.Slug}}"><em>{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
-      <div class="site-ticker__items" aria-hidden="true">{{range .TickerPublications}}<a href="/p/{{.Slug}}" tabindex="-1"><em>{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
+      <div class="site-ticker__items">{{range .TickerPublications}}<a href="/p/{{.Slug}}"><em class="site-ticker__access--{{accessClass .}}">{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
+      <div class="site-ticker__items" aria-hidden="true">{{range .TickerPublications}}<a href="/p/{{.Slug}}" tabindex="-1"><em class="site-ticker__access--{{accessClass .}}">{{accessLabel .}}</em><strong>{{.Title}}</strong></a><b>•</b>{{end}}</div>
     </div></div>
   </div>
   {{end}}
   <header class="site-header">
-    <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="{{if or .StudioSection .ReaderCheckout}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a>
+    {{if eq .BodyClass "home-page"}}<p class="site-header__dateline">{{.EditionDate}}</p>{{end}}
+    <a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--header" aria-hidden="true"><img src="{{if .StudioSection}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a>
     <nav class="site-nav" aria-label="Main navigation">
       {{template "site-navigation" .}}
     </nav>
@@ -78,23 +81,27 @@
       <p>Unused prepaid time is refundable on permanent closure. Contact <a href="mailto:inbox@btcpp.dev">inbox@btcpp.dev</a> for help. You can still sign in to view receipts and manage newsletter preferences.</p>
     </section>{{end}}
     {{if .StudioSection}}
-    <div class="studio-shell">
-      {{template "studio-sidebar" .}}
+    <div class="studio-shell{{if and .EditorReview (not .User.CanReport)}} studio-shell--contributor{{end}}">
+      {{if or (not .EditorReview) .User.CanReport}}{{template "studio-sidebar" .}}{{end}}
       <div class="studio-content" id="studio-content" tabindex="-1">{{template "content" .}}</div>
     </div>
     {{else}}{{template "content" .}}{{end}}
   </main>
   <footer class="site-footer">
-    <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="{{if or .StudioSection .ReaderCheckout}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
-    <div class="footer-links"><a href="https://btcpp.dev">btcpp.dev ↗</a><a href="/feed">RSS</a><a href="/podcast/feed.xml">Podcast RSS</a><span>© {{.Year}} bitcoin++</span></div>
-    <div class="footer-register" aria-hidden="true"><span>CANONICAL / INSIDER.BTCPP.DEV</span><span>FORMAT / HUMAN + MACHINE READABLE</span></div>
+    <div><a class="brand-lockup-link" href="/" aria-label="bitcoin++ Insider Edition home"><span class="brand-lockup brand-lockup--footer" aria-hidden="true"><img src="{{if .StudioSection}}/static/insider_black.svg{{else}}/static/insider_white.png{{end}}" alt=""></span></a><p>The inside scoop from bitcoin++</p></div>
+    <nav class="footer-navigation" aria-label="Footer">
+      <div><h2>Read &amp; listen</h2><a href="/search">Explore sections</a><a href="/authors">Authors</a><a href="/podcasts">Podcasts</a></div>
+      <div><h2>Get involved</h2><a href="/write-for-us">Write for us</a><a href="/support">Support us</a><a href="/advertise">Advertise with us</a></div>
+      <div><h2>Stay connected</h2><a href="/feed">RSS</a><a href="/podcast/feed.xml">Podcast RSS</a><a href="https://btcpp.dev">bitcoin++ ↗</a></div>
+    </nav>
+    <p class="footer-copyright"><span>© {{.Year}} bitcoin++ Insider Edition</span><span>All rights reserved.</span></p>
   </footer>
 </body>
 </html>{{end}}
 
 {{define "site-navigation"}}
-<a href="/">Stories</a><a href="/sections">Sections</a><a href="/authors">Authors</a><a href="/podcasts"{{if eq .BodyClass "podcast-page-body"}} aria-current="page"{{end}}>Podcasts</a><a href="/search">Search</a>
-{{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button" href="{{.SignInURL}}">Sign in</a>{{end}}
+<a href="/search"{{if .Search}} aria-current="page"{{end}}>Explore</a>
+{{if .User}}<a href="/account">Account</a>{{if .User.CanWrite}}<a href="/studio">Studio</a>{{end}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="nav-button">Sign out</button></form>{{else}}<a class="nav-button nav-signin" href="{{.SignInURL}}">Sign in</a>{{end}}
 {{end}}
 
 {{define "studio-sidebar"}}
@@ -135,3 +142,14 @@
 {{end}}
 
 {{define "author-avatar"}}<span class="author-avatar" aria-hidden="true"><span>{{initials .Name}}</span>{{if .PhotoURL}}<img data-author-avatar src="{{.PhotoURL}}" alt="" loading="lazy">{{end}}</span>{{end}}
+
+{{define "tip-summary"}}<span class="tip-summary" data-tip-summary data-tip-slug="{{.Slug}}" hidden></span>{{end}}
+
+{{define "member-gift-create"}}
+<form method="post" action="/p/{{.Publication.Slug}}/gifts/link" data-member-gift-create>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input class="article-gift-url" aria-label="Your gift link" readonly hidden>
+  <button class="button" type="submit">Copy gift link</button>
+  <p data-gift-copy-status role="status" hidden></p>
+</form>
+{{end}}

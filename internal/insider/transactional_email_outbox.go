@@ -52,7 +52,7 @@ func (job *TransactionalEmailJob) Validate() error {
 
 func validTransactionalEmailKind(kind string) bool {
 	switch kind {
-	case "insider.subscription_confirmation", "insider.editorial_test", "insider.receipt", "insider.receipt_adjustment", "insider.subscription_cancellation", renewalReminderKind:
+	case "insider.subscription_confirmation", "insider.checkout_confirmation", "insider.editorial_test", "insider.receipt", "insider.receipt_adjustment", "insider.subscription_cancellation", renewalReminderKind:
 		return true
 	default:
 		return false

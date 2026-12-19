@@ -1,30 +1,29 @@
 {{define "content"}}
 {{if .Notice}}<div class="notice" role="status">{{.Notice}}</div>{{end}}
 <section class="front-page" aria-labelledby="front-page-title">
+  <h1 id="front-page-title" class="sr-only">bitcoin++ Insider Edition</h1>
   <header class="front-page__edition">
-    <p>{{.EditionDate}}</p>
-    <h1 id="front-page-title"><span class="sr-only">bitcoin++ Insider Edition</span><span class="brand-lockup brand-lockup--edition" aria-hidden="true"><img src="/static/insider_white.png" alt=""></span></h1>
-    <p>Independent · Open web · Reader supported</p>
+    <p class="front-page__date">{{.EditionDate}}</p>
   </header>
   {{if .Sections}}<nav class="archive-sections" aria-label="Browse by section">{{range .Sections}}<a href="/sections/{{.Series}}">{{.Series.Label}}</a>{{end}}</nav>{{end}}
   {{if .LeadPublication}}
   <div class="front-page__grid">
     <article class="front-lead">
       <div class="front-lead__copy">
-        <div class="story-meta"><a href="{{sectionURL .LeadPublication}}">{{seriesLabel .LeadPublication}}</a><span>{{readingTime .LeadPublication}} min read</span></div>
         <h2><a href="/p/{{.LeadPublication.Slug}}">{{.LeadPublication.Title}}</a></h2>
+        <div class="story-meta"><a href="{{sectionURL .LeadPublication}}">{{seriesLabel .LeadPublication}}</a><span>{{readingTime .LeadPublication}} min read</span></div>
         <p class="front-lead__dek">{{.LeadPublication.Dek}}</p>
         <div class="front-byline">{{range .LeadPublication.Authors}}{{with displayAuthor .}}{{template "author-avatar" .}}<span>By <a href="{{authorURL .}}">{{.Name}}</a></span>{{end}}{{end}}<time>{{date .LeadPublication.PublishedAt}}</time></div>
+        {{template "tip-summary" .LeadPublication}}
         <a class="access-flag access-flag--{{accessClass .LeadPublication}}" href="/p/{{.LeadPublication.Slug}}"><b>{{accessLabel .LeadPublication}}</b><span>{{accessShort .LeadPublication}}</span></a>
       </div>
       <a class="front-lead__art" href="/p/{{.LeadPublication.Slug}}" aria-label="Read {{.LeadPublication.Title}}">
         {{if .LeadPublication.CoverURL}}<img src="{{.LeadPublication.CoverURL}}" alt="{{.LeadPublication.CoverAlt}}">{{else}}<span class="art-grid"></span><span class="art-orbit"></span><span class="art-code">{{protocolID .LeadPublication.Slug}}</span>{{end}}
-        <span class="art-label">LEAD / {{protocolID .LeadPublication.Slug}}</span><span class="art-read">READ STORY →</span>
+        <span class="art-read">Read story →</span>
       </a>
     </article>
     {{if .HomepageVideo}}
     <aside class="front-stream" aria-labelledby="front-stream-title">
-      <div class="front-stream__register"><span>WATCH / NOW</span><span class="stream-status"><i></i> AUTOPLAY · MUTED</span></div>
       <div class="front-stream__player">
         {{if .HomepageVideo.DirectURL}}
         <video autoplay muted playsinline controls preload="metadata" poster="{{.HomepageVideo.Publication.CoverURL}}" data-home-stream>
@@ -37,15 +36,15 @@
         <span class="front-stream__scan" aria-hidden="true"></span>
       </div>
       <div class="front-stream__copy">
-        <div class="story-meta"><a href="{{sectionURL .HomepageVideo.Publication}}">{{seriesLabel .HomepageVideo.Publication}}</a><span>{{accessLabel .HomepageVideo.Publication}}</span></div>
         <h2 id="front-stream-title"><a href="/p/{{.HomepageVideo.Publication.Slug}}">{{.HomepageVideo.Publication.Title}}</a></h2>
+        <div class="story-meta"><a href="{{sectionURL .HomepageVideo.Publication}}">{{seriesLabel .HomepageVideo.Publication}}</a><span>{{accessLabel .HomepageVideo.Publication}}</span></div>
         <p>{{.HomepageVideo.Publication.Dek}}</p>
+        {{template "tip-summary" .HomepageVideo.Publication}}
         <div class="front-stream__links"><a href="/p/{{.HomepageVideo.Publication.Slug}}">View episode notes →</a>{{if .HomepageVideo.WatchURL}}<a href="{{.HomepageVideo.WatchURL}}" target="_blank" rel="noreferrer noopener">YouTube ↗</a>{{end}}</div>
       </div>
     </aside>
     {{else}}
     <aside class="front-stream front-stream--standby" aria-label="Video stream">
-      <div class="front-stream__register"><span>WATCH / NEXT</span><span class="stream-status">STREAM STANDBY</span></div>
       <div class="front-stream__standby"><span class="art-grid"></span><b>++</b><p>Next video transmission loading soon.</p></div>
       <div class="front-stream__copy"><h2>Watch builders explain the work in their own words.</h2><a href="https://btcpp.dev/events">Browse bitcoin++ talks →</a></div>
     </aside>
@@ -53,7 +52,7 @@
   </div>
   {{if .SecondaryStories}}
   <div class="front-briefs" aria-label="More top stories">
-    {{range .SecondaryStories}}<article><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></article>{{end}}
+    {{range .SecondaryStories}}<article><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div><p>{{.Dek}}</p>{{template "tip-summary" .}}</article>{{end}}
   </div>
   {{end}}
   {{else}}
@@ -68,7 +67,7 @@
 {{if .Publications}}
 <section class="latest">
   <div class="section-heading"><div><h2>Latest dispatches</h2></div><a href="/archive">Explore the archive →</a></div>
-  <div class="newsline-list">{{range .Publications}}<article class="newsline-item"><a class="newsline-item__art newsline-item__art--{{.Kind}}" href="/p/{{.Slug}}" aria-label="{{if eq .Kind "podcast"}}Listen to{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} {{.Title}}">{{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.CoverAlt}}">{{else}}<span class="story-card__matrix"></span><b>{{protocolID .Slug}}</b>{{end}}</a><div class="newsline-item__meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><time>{{date .PublishedAt}}</time><span>{{readingTime .}} min</span></div><div class="newsline-item__copy"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></div><div class="newsline-item__access"><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span><small>{{accessShort .}}</small></div><a class="newsline-item__action" href="/p/{{.Slug}}">{{if eq .Kind "podcast"}}Listen{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} <span>↗</span></a></article>{{end}}</div>
+  <div class="newsline-list">{{range .Publications}}<article class="newsline-item"><a class="newsline-item__art newsline-item__art--{{.Kind}}" href="/p/{{.Slug}}" aria-label="{{if eq .Kind "podcast"}}Listen to{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} {{.Title}}">{{if .CoverURL}}<img src="{{.CoverURL}}" alt="{{.CoverAlt}}">{{else}}<span class="story-card__matrix"></span><b>{{protocolID .Slug}}</b>{{end}}</a><div class="newsline-item__meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><time>{{date .PublishedAt}}</time><span>{{readingTime .}} min</span></div><div class="newsline-item__copy"><h3><a href="/p/{{.Slug}}">{{.Title}}</a></h3><p>{{.Dek}}</p></div><div class="newsline-item__access"><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span><small>{{accessShort .}}</small>{{template "tip-summary" .}}</div><a class="newsline-item__action" href="/p/{{.Slug}}">{{if eq .Kind "podcast"}}Listen{{else if eq .Kind "video"}}Watch{{else}}Read{{end}} <span>↗</span></a></article>{{end}}</div>
   <div class="archive-pagination"><a class="button button--secondary" href="/archive">View all stories →</a></div>
 </section>
 {{end}}

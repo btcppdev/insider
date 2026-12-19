@@ -41,11 +41,16 @@
     };
     form.addEventListener('submit', async (event) => {
       if (!event.submitter || busy) { event.preventDefault(); return; }
+      // Anonymous readers verify email on Insider; the server stores their offer.
+      if (!form.dataset.person) {
+        window.insiderFunnel?.('offer_selected', form.querySelector('[name=term]:checked')?.value || 'article', event.submitter.value);
+        return;
+      }
       event.preventDefault();
       const button = event.submitter;
       const body = new URLSearchParams(new FormData(form));
       body.set(button.name, button.value);
-      const choice = `${form.dataset.person}:${action}:${body.get('term') || 'article'}:${button.value}:${form.dataset.recurring}`;
+      const choice = `${form.dataset.person}:${action}:${body.get('term') || 'article'}:${button.value}:${form.dataset.recurring}:${body.get('return_to') || '/account'}`;
       const key = `insider-checkout:${choice}`;
       // A retry or reload uses the same quote and key, including after a lost
       // response. Changing the payment choice is a distinct immutable quote.
@@ -102,7 +107,20 @@
       } finally { clearTimeout(timeout); }
     });
     const back = new URL(location.href);
-    const nonce = back.searchParams.get('checkout_resume');
+    const signupProvider = form.dataset.signupProvider;
+    if (signupProvider && form.dataset.person) {
+      // Only a confirmed, unexpired server intent for this signed-in person
+      // supplies these attributes. The URL alone cannot authorize a checkout.
+      resumeQuote = { id: form.elements.request_id.value, expires: form.elements.quote_expires_at.value };
+      back.searchParams.delete('verified_signup');
+      back.searchParams.set('return_to', form.elements.return_to.value);
+      if (form.elements.article) back.searchParams.set('article', form.elements.article.value);
+      else back.searchParams.set('term', form.querySelector('[name="term"]:checked').value);
+      history.replaceState(null, '', back.pathname + back.search);
+      const button = [...form.querySelectorAll('button[name=payment_provider]')].find(el => el.value === signupProvider);
+      if (button) form.requestSubmit(button);
+    }
+    const nonce = signupProvider ? null : back.searchParams.get('checkout_resume');
     if (nonce) {
       back.searchParams.delete('checkout_resume');
       history.replaceState(null, '', back.pathname + back.search);

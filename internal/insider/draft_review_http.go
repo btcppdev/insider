@@ -155,6 +155,9 @@ func (server *Server) applyDraftReviewForm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	message := map[string]string{"suggest": "Suggestion submitted for review.", "update_suggestion": "Suggestion updated.", "rebase_suggestion": "Suggestion now compares against the current draft.", "accept": "Suggestion applied. A new version was saved.", "reject": "Suggestion declined.", "withdraw": "Suggestion withdrawn.", "restore": "Earlier writing restored as a new version.", "comment": "Comment added.", "resolve": "Thread resolved.", "reopen": "Thread reopened."}[cmd.Action]
+	if r.FormValue("review_workspace") == "editor" && cmd.Action == "rebase_suggestion" {
+		message = "Suggestion updated."
+	}
 	server.wakeXArticleStaging()
 	if p.NostrApprovalRequired && (cmd.Action == "accept" || cmd.Action == "restore") {
 		http.Redirect(w, r, "/studio/articles/"+p.ID+"/edit?notice="+url.QueryEscape(message), http.StatusSeeOther)
@@ -171,7 +174,11 @@ func (server *Server) applyDraftReviewForm(w http.ResponseWriter, r *http.Reques
 	} else if cmd.SuggestionID != "" {
 		query.Set("suggestion", cmd.SuggestionID)
 	}
-	http.Redirect(w, r, "/studio/articles/"+p.ID+"/reviews?"+query.Encode(), 303)
+	path := "/studio/articles/" + p.ID + "/reviews"
+	if r.FormValue("review_workspace") == "editor" {
+		path = "/studio/articles/" + p.ID + "/edit"
+	}
+	http.Redirect(w, r, path+"?"+query.Encode(), 303)
 }
 func (server *Server) draftChangesPreview(w http.ResponseWriter, r *http.Request) {
 	user := server.requireWriter(w, r)

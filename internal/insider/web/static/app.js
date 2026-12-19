@@ -1,3 +1,52 @@
+// Reading position is local to this page; it sends and stores no reader data.
+(() => {
+  const body = document.querySelector('[data-reading-body]');
+  const tracker = document.querySelector('[data-reading-progress]');
+  if (!body || !tracker || (!body.children.length && !body.textContent.trim())) return;
+  const bar = tracker.querySelector('progress');
+  const label = tracker.querySelector('[data-reading-percent]');
+  const mobile = window.matchMedia('(max-width:850px)');
+  let frame = 0, previous = -1;
+  tracker.hidden = false;
+
+  function update() {
+    frame = 0;
+    // A payment dialog fixes the page in place; retain its reading position.
+    if (document.documentElement.classList.contains('tip-dialog-open')) return;
+    const rect = body.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = (viewport?.offsetTop || 0) + (mobile.matches ? 20 : 28);
+    const bottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight)
+      - (mobile.matches ? tracker.getBoundingClientRect().height + 20 : 28);
+    const remainingScroll = rect.height - (bottom - top);
+    // Short articles finish when their last line is visible. Longer articles
+    // start at the first paragraph and finish at the last, excluding the footer.
+    const fraction = remainingScroll <= 0 ? (rect.bottom <= bottom ? 1 : 0) : (top - rect.top) / remainingScroll;
+    const percent = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+    if (percent !== previous) {
+      bar.value = percent;
+      bar.textContent = label.textContent = `${percent}%`;
+      previous = percent;
+    }
+    tracker.dataset.readingActive = String(rect.height > 0 && rect.top < bottom && rect.bottom > top);
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+  window.addEventListener('scroll', schedule, {passive:true});
+  window.addEventListener('resize', schedule, {passive:true});
+  window.addEventListener('pageshow', schedule);
+  window.visualViewport?.addEventListener('resize', schedule, {passive:true});
+  document.addEventListener('load', schedule, true);
+  document.fonts?.ready.then(schedule);
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(schedule);
+    observer.observe(body);
+    observer.observe(document.body);
+  }
+  schedule();
+})();
+
 // The native details menu also works before JavaScript loads.
 document.querySelectorAll('[data-gift-checkout]').forEach(form => {
   const quantity = form.elements.quantity;
@@ -64,15 +113,49 @@ document.querySelectorAll('[data-gift-checkout]').forEach(form => {
   });
   update();
 });
+document.querySelectorAll('[data-member-gift-create]').forEach(form => {
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = form.querySelector('button');
+    const input = form.querySelector('input[readonly]');
+    const status = form.querySelector('[data-gift-copy-status]');
+    if (button.disabled) return;
+    button.disabled = true;
+    status.hidden = false;
+    try {
+      if (!input.value) {
+        status.textContent = 'Preparing your gift link…';
+        const response = await fetch(form.action, {method:'POST', body:new URLSearchParams(new FormData(form)), headers:{Accept:'application/json'}});
+        if (!response.ok) throw new Error(response.status === 401 ? 'Sign in again to share this article.' : response.status === 409 ? 'No included reads are available. Check your allowance in your account.' : 'Could not create the link. Refresh the page and try again.');
+        const result = await response.json();
+        input.value = result.url;
+      }
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = 'Link copied. Ready to share.';
+      } catch {
+        input.hidden = false;
+        input.focus(); input.select();
+        status.textContent = 'Link selected. Copy it to share.';
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+});
 document.querySelectorAll('[data-gift-copy]').forEach(button => {
   button.addEventListener('click', async () => {
-    const panel = button.closest('.gift-link-panel');
+    const panel = button.closest('.gift-link-panel, .article-gift-share');
     const input = panel.querySelector('input[readonly]');
     const status = panel.querySelector('[data-gift-copy-status]');
+    status.hidden = false;
     try {
       await navigator.clipboard.writeText(input.value);
       status.textContent = 'Link copied. Ready to share.';
     } catch {
+      input.hidden = false;
       input.focus(); input.select();
       status.textContent = 'Link selected. Copy it to share.';
     }
@@ -479,7 +562,30 @@ function canonicalYouTubeVideoURL(value) {
   return `https://www.youtube.com/watch?v=${videoID}`;
 }
 
+refreshTipTotals();
 document.querySelectorAll("[data-tip-widget]").forEach(setupTipWidget);
+
+async function refreshTipTotals() {
+  if (!document.body.hasAttribute("data-tip-totals-enabled")) return;
+  const summaries = Array.from(document.querySelectorAll("[data-tip-summary]"));
+  const slugs = [...new Set(summaries.map(node => node.dataset.tipSlug))];
+  for (let offset = 0; offset < slugs.length; offset += 50) {
+    const query = new URLSearchParams();
+    slugs.slice(offset, offset + 50).forEach(slug => query.append("slug", slug));
+    try {
+      const response = await fetch(`/api/tip-totals?${query}`, {headers:{Accept:"application/json"},credentials:"omit",cache:"no-store"});
+      if (!response.ok) continue;
+      const {totals} = await response.json();
+      summaries.forEach(node => {
+        const total = totals?.[node.dataset.tipSlug];
+        if (!total || !Number.isSafeInteger(total.amount_sats) || total.amount_sats < 0 || !Number.isSafeInteger(total.tip_count) || total.tip_count < 0) return;
+        node.textContent = `⚡ ${total.amount_sats.toLocaleString()} sats tipped`;
+        node.title = `${total.tip_count.toLocaleString()} confirmed ${total.tip_count === 1 ? "tip" : "tips"}`;
+        node.hidden = false;
+      });
+    } catch (_) { /* Keep totals unavailable rather than inventing a zero. */ }
+  }
+}
 
 function setupTipWidget(widget) {
   const amountButtons = Array.from(widget.querySelectorAll("[data-tip-amount]"));
@@ -496,6 +602,41 @@ function setupTipWidget(widget) {
   const retry = widget.querySelector("[data-tip-retry]");
   const expiry = widget.querySelector("[data-tip-expiry]");
   const total = widget.querySelector("[data-tip-total]");
+  const picker = widget.querySelector("[data-tip-picker]");
+  const readLink = widget.querySelector("[data-tip-read]");
+  const contribution = Boolean(widget.dataset.tipFunding);
+  let fundingUnlocked = false;
+  let fundingRefreshPending = false;
+  const scrollPanel = widget.querySelector("[data-tip-scroll]");
+  let pageScroll = null;
+  function unlockPageScroll() {
+    if (!pageScroll) return;
+    const root = document.documentElement;
+    root.classList.remove("tip-dialog-open");
+    ["--tip-page-top", "--tip-page-left", "--tip-page-padding"].forEach(name => root.style.removeProperty(name));
+    window.scrollTo({left:pageScroll.x,top:pageScroll.y,behavior:"instant"});
+    pageScroll = null;
+  }
+  function openTipDialog() {
+    if (dialog.open) return;
+    const root = document.documentElement;
+    pageScroll = {x:window.scrollX,y:window.scrollY};
+    const scrollbar = window.innerWidth - root.clientWidth;
+    const padding = parseFloat(getComputedStyle(document.body).paddingRight) || 0;
+    root.style.setProperty("--tip-page-top", `${-pageScroll.y}px`);
+    root.style.setProperty("--tip-page-left", `${-pageScroll.x}px`);
+    root.style.setProperty("--tip-page-padding", `${padding + scrollbar}px`);
+    // A native modal makes the page inert, but does not stop mobile page
+    // scrolling. Fix the body in place until close, then restore its position.
+    root.classList.add("tip-dialog-open");
+    try {
+      dialog.showModal();
+      if (scrollPanel) scrollPanel.scrollTop = 0;
+    } catch (error) {
+      unlockPageScroll();
+      throw error;
+    }
+  }
   const storageKey = `insider-tip:${widget.dataset.tipEndpoint}`;
   let selectedAmount = 1000, attempt = null, invoice = null, busy = false, polling = false, pollTimer, clockTimer;
   try {
@@ -511,9 +652,33 @@ function setupTipWidget(widget) {
   const terminal = () => invoice && ["paid", "expired", "failed"].includes(invoice.status);
   const validInvoice = () => invoice?.status === "unpaid" && invoice.payment_request && Date.parse(invoice.expires_at) > Date.now();
   const stopTimers = () => { clearTimeout(pollTimer); clearInterval(clockTimer); };
+  const fundingPending = () => invoice?.status === "paid" && invoice.funding_status === "pending";
+  async function refreshFunding() {
+    if (!contribution || fundingRefreshPending) return;
+    fundingRefreshPending = true;
+    try {
+      const response = await fetch(widget.dataset.tipFunding, {headers:{Accept:"application/json"},credentials:"omit",cache:"no-store"});
+      if (!response.ok) return;
+      const campaign = await response.json();
+      if (!["funding","unlocked"].includes(campaign.state) || !Number.isSafeInteger(campaign.funded_cents) || campaign.funded_cents < 0 || !Number.isSafeInteger(campaign.target_cents) || campaign.target_cents <= 0) return;
+      const percentage = Math.min(100, Math.floor(campaign.funded_cents * 100 / campaign.target_cents));
+      const money = cents => new Intl.NumberFormat("en-US", {style:"currency",currency:"USD",minimumFractionDigits:cents%100?2:0}).format(cents/100);
+      document.querySelectorAll("[data-funding-display]").forEach(display => {
+        if (display.dataset.fundingEndpoint !== widget.dataset.tipFunding) return;
+        display.querySelector("[data-funding-total]").textContent = `${money(campaign.funded_cents)} of ${money(campaign.target_cents)} funded`;
+        display.querySelector("[data-funding-percent]").textContent = `${percentage}%`;
+        const progress = display.querySelector("progress");
+        progress.max = campaign.target_cents; progress.value = campaign.funded_cents; progress.textContent = `${percentage}%`;
+      });
+      fundingUnlocked = widget.hasAttribute("data-tip-preview") && campaign.state === "unlocked";
+      if (readLink) readLink.hidden = !fundingUnlocked;
+      if (fundingUnlocked && !dialog.open) window.location.reload();
+    } catch (_) { /* The durable payment callback keeps working if this view cannot refresh. */ }
+    finally { fundingRefreshPending = false; }
+  }
   function schedule() {
     clearTimeout(pollTimer);
-    if (dialog.open && attempt?.id && !terminal()) pollTimer = setTimeout(poll, 3000);
+    if (dialog.open && attempt?.id && (!terminal() || fundingPending())) pollTimer = setTimeout(poll, 3000);
   }
   function updateClock() {
     if (!invoice) return;
@@ -534,10 +699,12 @@ function setupTipWidget(widget) {
     retry.hidden = true;
     if (invoice?.status === "paid") {
       qr.removeAttribute("src");
-      setTipStatus(status, "Tip received. Thank you for supporting this story.", "success");
-      payButton.textContent = "Tip again with Lightning";
-      try { sessionStorage.removeItem(storageKey); } catch (_) {}
+      setTipStatus(status, contribution ? (fundingPending() ? "Contribution received. Updating the funding goal…" : "Contribution received. Thank you for supporting this story.") : "Tip received. Thank you for supporting this story.", "success");
+      payButton.textContent = contribution ? "Contribute again with Lightning" : "Tip again with Lightning";
+      if (!fundingPending()) { try { sessionStorage.removeItem(storageKey); } catch (_) {} }
       stopTimers();
+      refreshTipTotals();
+      refreshFunding();
       return;
     }
     if (validInvoice()) {
@@ -545,7 +712,6 @@ function setupTipWidget(widget) {
       if (qr.getAttribute("src") !== src) qr.src = src;
       walletLink.href = `lightning:${invoice.payment_request}`;
       invoiceText.textContent = invoice.payment_request;
-      widget.querySelector("[data-tip-author-share]").textContent = `${invoice.author_pool_bps / 100}% of your tip goes to the authors, before fees.`;
       walletButton.hidden = !lightningProvider();
       setTipStatus(status, "Scan with your Lightning wallet.");
       updateClock();
@@ -626,12 +792,36 @@ function setupTipWidget(widget) {
       invoice = null;
       saveAttempt();
     }
-    dialog.showModal();
+    if (picker) picker.hidden = true;
+    openTipDialog();
     render();
     clearInterval(clockTimer);
     clockTimer = setInterval(updateClock, 1000);
     if (attempt.id) poll(); else create();
   });
+  document.querySelectorAll("[data-tip-open]").forEach(button => button.addEventListener("click", () => {
+    if (!picker || busy || (attempt?.id && !terminal())) { payButton.click(); return; }
+    stopTimers();
+    picker.hidden = false;
+    picker.querySelector("[data-tip-picker-amount]").value = customAmount.value || selectedAmount;
+    panel.hidden = true;
+    retry.hidden = true;
+    total.textContent = "";
+    status.textContent = "";
+    openTipDialog();
+  }));
+  if (picker) {
+    picker.querySelectorAll("[data-tip-preset]").forEach(button => button.addEventListener("click", () => {
+      picker.querySelector("[data-tip-picker-amount]").value = button.dataset.tipPreset;
+    }));
+    picker.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!picker.reportValidity()) return;
+      customAmount.value = picker.querySelector("[data-tip-picker-amount]").value;
+      amountButtons.forEach(button => button.setAttribute("aria-pressed", "false"));
+      payButton.click();
+    });
+  }
   retry.addEventListener("click", () => {
     if (retry.textContent === "Create new invoice") {
       attempt = {key:tipIdempotencyKey(),amount:attempt.amount};
@@ -641,7 +831,11 @@ function setupTipWidget(widget) {
     } else if (attempt?.id) poll(); else create();
   });
   widget.querySelector("[data-tip-close]").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", stopTimers);
+  dialog.addEventListener("close", () => {
+    stopTimers();
+    unlockPageScroll();
+    if (fundingUnlocked) window.location.reload();
+  });
   qr.addEventListener("error", () => setTipStatus(status, "The QR code could not load. Open your wallet or copy the invoice below.", "error"));
   copyButton.addEventListener("click", async () => {
     if (!validInvoice()) return;

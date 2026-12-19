@@ -1,0 +1,61 @@
+{{define "editor-review"}}
+<aside class="editor-comments document-review" id="editor-review" data-editor-review aria-label="Suggestions and comments">
+  <script type="application/json" data-review-state>{{.EditorReview}}</script>
+  <section class="suggestion-panel" aria-label="Suggestions">
+    <header class="comment-panel-heading"><h2>Suggestions <span class="review-count">{{.OpenSuggestions}}</span></h2></header>
+    <div data-suggestion-cards>
+    {{range .EditorReview.Suggestions}}
+    <article class="document-suggestion" id="suggestion-{{.Suggestion.ID}}" data-suggestion-id="{{.Suggestion.ID}}">
+      <header><span class="comment-avatar" aria-hidden="true">{{initials .Suggestion.Author.Name}}</span><div><strong>{{.Suggestion.Author.Name}}</strong><time>{{.Suggestion.UpdatedAt.Format "Jan 2 · 15:04"}}</time></div></header>
+      {{if .Suggestion.Note}}<p class="suggestion-explanation">{{.Suggestion.Note}}</p>{{end}}
+      {{if .Conflict}}<p class="suggestion-conflict">This passage has changed. {{if .Own}}Edit your suggestion against the current draft.{{else}}The contributor needs to revise this suggestion.{{end}}</p>{{end}}
+      <div class="suggestion-changes suggestion-changes--words">{{range .Changes}}<section class="suggestion-word-change" data-card-change="{{.Number}}"><button type="button" class="change-location" data-show-change="{{.Number}}"><span class="change-number">{{.Number}}</span><span>{{.Location}}</span></button><span class="suggestion-operation">{{.Operation}}{{if not .Anchored}} · Earlier draft{{end}}</span><p class="word-change-context">{{.Leading}}{{if .Before}}<del>{{.Before}}</del>{{end}}{{if .After}}<ins>{{.After}}</ins>{{end}}{{.Trailing}}</p></section>{{else}}<p class="comment-empty">This wording is already in the draft.</p>{{end}}</div>
+      <div class="suggestion-actions"><button class="review-text-button" type="button" data-locate-suggestion="{{.Suggestion.ID}}">Show passage</button>{{if and .Own $.EditorReview.CanSuggest}}<button class="review-text-button" type="button" data-edit-suggestion="{{.Suggestion.ID}}">Edit in document</button>{{end}}</div>
+      <form class="suggestion-actions" method="post" action="/studio/articles/{{$.Publication.ID}}/reviews" data-review-form>
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="review_workspace" value="editor"><input type="hidden" name="version" value="{{editorialVersion $.Publication.UpdatedAt}}"><input type="hidden" name="review_id" value="{{.Suggestion.ID}}"><input type="hidden" name="review_version" value="{{.Suggestion.Version}}">
+        {{if $.EditorReview.CanApply}}<button class="button" name="action" value="accept" {{if .Conflict}}disabled{{end}}>✓ Accept{{if gt (len .Changes) 1}} {{len .Changes}} changes{{end}}</button><button class="button button--secondary" name="action" value="reject">Decline</button>{{end}}
+        {{if .Own}}<button class="review-text-button" name="action" value="withdraw">Withdraw</button>{{end}}
+        <button class="review-text-button" type="button" data-discuss-suggestion="{{.Suggestion.ID}}">Reply</button>
+      </form>
+    </article>
+    {{else}}<p class="comment-empty">{{if .EditorReview.CanSuggest}}Select a passage to suggest a change.{{else}}No pending suggestions.{{end}}</p>{{end}}
+    </div>
+  </section>
+  {{template "review-comments" .}}
+</aside>
+{{end}}
+
+{{define "editor-review-document"}}
+<section class="review-document" data-review-document aria-label="Article with suggested changes" hidden>
+  {{range .EditorReview.Fields}}<div class="review-document-field review-document-field--{{.Field}}" data-review-field="{{.Field}}">{{range .Blocks}}{{if .Proposals}}{{if gt (len .Proposals) 1}}<p class="review-alternatives-label">{{len .Proposals}} proposals for this passage</p>{{end}}{{range .Proposals}}{{template "review-document-proposal" (reviewProposalContext .)}}{{end}}{{else}}<div class="review-context">{{.Text}}</div>{{end}}{{end}}</div>{{end}}
+  {{if .EditorReview.Detached}}<h2 class="detached-proposals-title">Passages that changed since review</h2>{{range .EditorReview.Detached}}{{template "review-document-proposal" (reviewProposalContext .)}}{{end}}{{end}}
+</section>
+{{end}}
+
+{{define "review-document-proposal"}}
+{{$page := .Page}}{{with .Proposal}}{{$item := .Item}}
+<section class="document-diff-hunk" id="hunk-{{.Key}}" data-review-hunk="{{.Key}}" data-hunk-proposal="{{.Item.Suggestion.ID}}" data-review-changes="{{.Numbers}}" tabindex="-1" aria-label="Suggestion from {{.Item.Suggestion.Author.Name}}">
+  <header class="diff-hunk-heading"><span class="comment-avatar" aria-hidden="true">{{initials .Item.Suggestion.Author.Name}}</span><strong>{{.Item.Suggestion.Author.Name}}</strong><span>suggested this change</span></header>
+  {{if .Item.Suggestion.Note}}<p class="diff-hunk-note">{{.Item.Suggestion.Note}}</p>{{end}}
+  {{if .Item.Conflict}}<p class="suggestion-conflict">This compares the earlier draft with the suggestion. The passage has since changed; revise it against the current draft before accepting.</p>{{end}}
+  <div class="document-diff-columns" aria-hidden="true"><span>{{if .Item.Conflict}}Earlier draft{{else}}Current draft{{end}}</span><span>Suggested wording</span></div>
+  <div class="document-diff-lines">
+  {{range .Rows}}<div class="document-diff-row{{if .Context}} document-diff-row--context{{end}}">
+    {{if .Before}}<div class="document-diff-cell document-diff-cell--before"><span class="diff-line-number" aria-hidden="true">{{.Before.Number}}</span><span class="diff-line-marker" aria-hidden="true">{{if not .Context}}−{{end}}</span><span class="sr-only">{{if not .Context}}Current: {{end}}</span><span class="document-diff-text">{{range .Before.Parts}}{{if .Changed}}<del>{{.Text}}</del>{{else}}{{.Text}}{{end}}{{end}}</span></div>{{else}}<div class="document-diff-cell document-diff-cell--empty" aria-hidden="true"></div>{{end}}
+    {{if .After}}<div class="document-diff-cell document-diff-cell--after"><span class="diff-line-number" aria-hidden="true">{{.After.Number}}</span><span class="diff-line-marker" aria-hidden="true">{{if not .Context}}+{{end}}</span><span class="sr-only">{{if not .Context}}Suggested: {{end}}</span><span class="document-diff-text">{{range .After.Parts}}{{if .Changed}}<ins>{{.Text}}</ins>{{else}}{{.Text}}{{end}}{{end}}</span></div>{{else}}<div class="document-diff-cell document-diff-cell--empty" aria-hidden="true"></div>{{end}}
+  </div>{{end}}
+  </div>
+  <div class="diff-hunk-footer"><form class="suggestion-actions" method="post" action="/studio/articles/{{$page.Publication.ID}}/reviews" data-review-form>
+    <input type="hidden" name="csrf" value="{{$page.CSRF}}"><input type="hidden" name="review_workspace" value="editor"><input type="hidden" name="version" value="{{editorialVersion $page.Publication.UpdatedAt}}"><input type="hidden" name="review_id" value="{{.Item.Suggestion.ID}}"><input type="hidden" name="review_version" value="{{.Item.Suggestion.Version}}">
+    {{if $page.EditorReview.CanApply}}<button class="button" name="action" value="accept" {{if .Item.Conflict}}disabled{{end}}>✓ Accept{{if gt (len .Item.Changes) 1}} {{len .Item.Changes}} changes{{end}}</button><button class="button button--secondary" name="action" value="reject">Decline suggestion</button>{{end}}
+    {{if .Item.Own}}<button class="review-text-button" type="button" data-edit-suggestion="{{.Item.Suggestion.ID}}">Edit suggestion</button><button class="review-text-button" name="action" value="withdraw">Withdraw</button>{{end}}
+  </form>
+  <details class="inline-review-discussion" data-inline-discussion="{{.Key}}"><summary>Reply{{if .Item.Threads}} · {{len .Item.Threads}}{{end}}</summary>
+    {{range .Item.Threads}}<div class="inline-review-thread"><strong>{{.Root.Author.Name}}</strong><p>{{.Root.Body}}</p>{{range .Replies}}<div class="inline-review-reply"><strong>{{.Author.Name}}</strong><p>{{.Body}}</p></div>{{end}}</div>{{end}}
+    <form method="post" action="/studio/articles/{{$page.Publication.ID}}/reviews" data-review-form data-comment-key="inline-{{.Key}}" data-inline-comment>
+      <input type="hidden" name="csrf" value="{{$page.CSRF}}"><input type="hidden" name="review_workspace" value="editor"><input type="hidden" name="action" value="comment"><input type="hidden" name="suggestion_id" value="{{.Item.Suggestion.ID}}">
+      <textarea name="body" rows="2" maxlength="10000" required aria-label="Reply to this suggestion" placeholder="Reply to this suggestion…"></textarea><button type="submit" class="button button--secondary">Post reply</button>
+    </form>
+  </details></div>
+</section>
+{{end}}{{end}}

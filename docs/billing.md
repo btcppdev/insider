@@ -70,6 +70,24 @@ sign-in begins only after choosing payment. The prominent article paywall button
 and both header sign-in links preserve the current article. Existing access skips
 payment and returns to the article.
 
+When that article has an active open-access goal, Explore membership attributes
+the initial paid monthly or annual membership to it. Insider resolves the campaign
+from the published article; browser-supplied campaign IDs and amounts are ignored.
+The verified membership subtotal ($21 monthly or $210 annual, excluding tax)
+credits the goal once and grants membership in the same transaction. Card and
+Lightning completion wait for that access grant before returning to the full
+article, even when the public funding goal has not yet been reached. Ordinary
+account signups and articles without an active goal have no funding attribution.
+
+Shared commerce freezes the article in the Stripe checkout intent and includes
+it only on the verified subscription-create invoice, never renewals. Fixed-term
+payments freeze it in the existing fulfillment snapshot. Refunded membership
+contributions subtract the proportional pre-tax amount and honor the reviewed
+retain/revoke access decision; an article already opened remains public. Public
+recognition remains opt-in, so the ordinary membership flow counts a private reader.
+Release this with the companion payment changes, running Insider migration 029
+before the updated Insider server starts. No new credentials are needed.
+
 The focused page reuses the signed-in bitcoin++ identity and offers monthly or
 annual membership with two payment actions. Card goes directly to Stripe Checkout;
 when recurring billing is configured, the button and adjacent disclosure explicitly

@@ -3,6 +3,7 @@ package insider
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,12 +15,13 @@ const giftLinkSelect = `SELECT l.id::text,l.publication_id::text,l.person_id,l.c
   (SELECT count(*) FROM insider_gift_claims c WHERE c.link_id=l.id),
   coalesce((SELECT sum(e.quantity-(SELECT count(*) FROM insider_gift_claims c WHERE c.settlement_id=e.event_id))
     FROM insider_gift_purchase_events e WHERE e.link_id=l.id AND e.event_kind='settled'
-    AND NOT EXISTS(SELECT 1 FROM insider_gift_purchase_events r WHERE r.reverses_event_id=e.event_id)),0)
+    AND NOT EXISTS(SELECT 1 FROM insider_gift_purchase_events r WHERE r.reverses_event_id=e.event_id)),0),
+  (SELECT count(*) FROM insider_member_gift_claims c WHERE c.link_id=l.id)
   FROM insider_gift_links l JOIN insider_publications p ON p.id=l.publication_id`
 
 func scanGiftLink(row rowScanner) (*GiftLink, error) {
 	link := new(GiftLink)
-	err := row.Scan(&link.ID, &link.PublicationID, &link.PersonID, &link.CreatedAt, &link.Title, &link.Slug, &link.Purchased, &link.Claimed, &link.Remaining)
+	err := row.Scan(&link.ID, &link.PublicationID, &link.PersonID, &link.CreatedAt, &link.Title, &link.Slug, &link.Purchased, &link.Claimed, &link.Remaining, &link.MemberClaimed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -43,7 +45,13 @@ func (s *PostgresStore) GiftLink(ctx context.Context, id string) (*GiftLink, err
 	if !validUUID(id) {
 		return nil, ErrNotFound
 	}
-	return scanGiftLink(s.pool.QueryRow(ctx, giftLinkSelect+` WHERE l.id=$1::uuid`, id))
+	link, err := scanGiftLink(s.pool.QueryRow(ctx, giftLinkSelect+` WHERE l.id=$1::uuid`, id))
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.MemberGiftAllowance(ctx, link.PersonID, time.Now().UTC())
+	link.MemberRemaining = a.Remaining
+	return link, err
 }
 
 func (s *PostgresStore) GiftLinksByPerson(ctx context.Context, personID string) ([]*GiftLink, error) {
@@ -60,7 +68,15 @@ func (s *PostgresStore) GiftLinksByPerson(ctx context.Context, personID string) 
 		}
 		links = append(links, link)
 	}
-	return links, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	a, err := s.MemberGiftAllowance(ctx, personID, time.Now().UTC())
+	for _, link := range links {
+		link.MemberRemaining = a.Remaining
+	}
+	return links, err
 }
 
 func loadGiftEvents(ctx context.Context, tx pgx.Tx, linkID string) (map[string]GiftPurchaseEvent, error) {
@@ -133,8 +149,8 @@ func (s *PostgresStore) ApplyGiftPurchaseEvent(ctx context.Context, event GiftPu
 }
 
 func insertGiftGrant(ctx context.Context, tx pgx.Tx, grant *AccessGrant) error {
-	_, err := tx.Exec(ctx, `INSERT INTO insider_access_grants(id,person_id,benefit,publication_id,source_kind,source_reference,policy_key,starts_at,created_at)
-    VALUES($1::uuid,$2,'article',$3::uuid,'commerce',$4,'article_purchase',$5,$5)`, grant.ID, grant.PersonID, grant.PublicationID, grant.SourceReference, grant.StartsAt)
+	_, err := tx.Exec(ctx, `INSERT INTO insider_access_grants(id,person_id,benefit,publication_id,source_kind,source_reference,policy_key,starts_at,created_at,created_by,reason)
+    VALUES($1::uuid,$2,'article',$3::uuid,$6,$4,$7,$5,$5,$8,$9)`, grant.ID, grant.PersonID, grant.PublicationID, grant.SourceReference, grant.StartsAt, grant.SourceKind, grant.PolicyKey, grant.CreatedBy, grant.Reason)
 	return err
 }
 
@@ -147,10 +163,23 @@ func (s *PostgresStore) ClaimGiftRead(ctx context.Context, linkID, personID stri
 		return false, err
 	}
 	defer tx.Rollback(ctx)
-	// Serialize claims by this account even across different gift links, and
-	// coordinate with account deletion before granting new access.
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, personID); err != nil {
+	// Lock both accounts in a stable order. This serializes the owner's shared
+	// monthly budget across articles, prevents duplicate recipient access across
+	// links, and coordinates with deletion without reciprocal-gifting deadlocks.
+	var ownerID string
+	err = tx.QueryRow(ctx, `SELECT person_id FROM insider_gift_links WHERE id=$1::uuid`, linkID).Scan(&ownerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
 		return false, err
+	}
+	people := []string{personID, ownerID}
+	sort.Strings(people)
+	for _, id := range people {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('insider-account:'||$1,0))`, id); err != nil {
+			return false, err
+		}
 	}
 	if current := time.Now().UTC(); current.After(now) {
 		now = current
@@ -188,6 +217,22 @@ func (s *PostgresStore) ClaimGiftRead(ctx context.Context, linkID, personID stri
 	}
 	if access {
 		return false, tx.Commit(ctx)
+	}
+	allowance, err := loadMemberGiftAllowance(ctx, tx, ownerID, now)
+	if err != nil {
+		return false, err
+	}
+	if allowance.Remaining > 0 && ownerID != personID {
+		grant := memberGiftAccessGrant(publicationID, personID, ownerID, now)
+		if err = insertGiftGrant(ctx, tx, grant); err != nil {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO insider_member_gift_claims(grant_id,link_id,owner_id,person_id,period_start,slot,claimed_at)
+		  VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7)`, grant.ID, linkID, ownerID, personID, allowance.PeriodStart, allowance.Used+1, now)
+		if err != nil {
+			return false, err
+		}
+		return true, tx.Commit(ctx)
 	}
 	var settlementID string
 	err = tx.QueryRow(ctx, `SELECT e.event_id FROM insider_gift_purchase_events e WHERE e.link_id=$1::uuid AND e.event_kind='settled'

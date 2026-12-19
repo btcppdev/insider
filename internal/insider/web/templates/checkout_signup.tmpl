@@ -1,0 +1,27 @@
+{{define "content"}}
+{{with .CheckoutSignup}}
+<section class="reader-checkout checkout-email-step" aria-label="Email confirmation">
+  <a class="checkout-back" href="{{.BackURL}}">← Back to checkout</a>
+  <div class="checkout-payment">
+  {{if .Confirm}}
+    <h1>{{if .ExistingAccount}}Continue with your account.{{else}}Create your account.{{end}}</h1>
+    {{if not .ExistingAccount}}<p>Confirm your email to create your bitcoin++ account and join Insider.</p>{{end}}
+    <p class="checkout-identity">{{.Email}}</p>
+    <p>{{.Description}} · {{formatUSD .AmountCents}}{{if .Recurring}} per billing period{{end}} before applicable tax.</p>
+    {{if .Error}}<p class="checkout-error" role="alert">{{.Error}}</p>{{end}}
+    <form method="post" action="/checkout/confirm">
+      <input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="proof" value="{{.Proof}}">
+      <button class="button checkout-email-continue" type="submit">{{if .ExistingAccount}}Continue to payment{{else}}Create account &amp; continue{{end}} →</button>
+    </form>
+    {{if .Recurring}}<p class="checkout-small">Renews automatically. Cancel renewal anytime in your Insider account.</p>{{end}}
+  {{else if .Error}}
+    <h1>Let’s try that again.</h1><p class="checkout-error" role="alert">{{.Error}}</p>
+    <a class="button checkout-email-continue" href="{{.BackURL}}">Return to checkout →</a>
+  {{else}}
+    <h1>Check your inbox.</h1><p>We sent a link to <strong>{{.Email}}</strong>.</p><p>Open it to confirm your email and continue to payment.</p>
+    {{if .DemoConfirmURL}}<a class="button checkout-email-continue" href="{{.DemoConfirmURL}}">Demo: open confirmation →</a>{{end}}
+  {{end}}
+  </div>
+</section>
+{{end}}
+{{end}}

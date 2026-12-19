@@ -19,8 +19,7 @@
   <div class="archive-stories">{{range .Publications}}
     <article class="archive-story">
       {{if .CoverURL}}<a class="archive-story__image" href="/p/{{.Slug}}" aria-label="Read {{.Title}}"><img src="{{.CoverURL}}" alt="{{.CoverAlt}}" loading="lazy"></a>{{end}}
-      <div class="archive-story__copy"><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><time>{{date .PublishedAt}}</time><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div>
-      <h2><a href="/p/{{.Slug}}">{{.Title}}</a></h2><p>{{.Dek}}</p>
+      <div class="archive-story__copy"><h2><a href="/p/{{.Slug}}">{{.Title}}</a></h2><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><time>{{date .PublishedAt}}</time><span class="access-chip access-chip--{{accessClass .}}">{{accessLabel .}}</span></div><p>{{.Dek}}</p>{{template "tip-summary" .}}
       <div class="archive-byline">{{range $i, $author := .Authors}}{{if $i}}, {{end}}{{with displayAuthor $author}}<a href="{{authorURL .}}">{{.Name}}</a>{{end}}{{end}}</div></div>
     </article>
   {{else}}<p class="archive-empty">No stories in this section yet. <a href="{{if .Archive.Author}}{{authorURL .Archive.Author}}{{else}}/archive{{end}}">See all stories →</a></p>{{end}}</div>

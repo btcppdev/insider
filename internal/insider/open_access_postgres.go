@@ -158,11 +158,11 @@ func (store *PostgresStore) ApplyOpenAccessEvent(ctx context.Context, event Open
 	_, err = tx.Exec(ctx, `
 		INSERT INTO insider_open_access_contribution_events(
 		  event_id,publication_id,event_kind,source_kind,source_reference,person_id,
-		  amount_cents,reverses_event_id,public_credit,occurred_at,access_starts_at,access_ends_at
-		) VALUES($1,$2::uuid,$3,$4,$5,$6,$7,NULLIF($8,''),$9,$10,$11,$12)
+		  amount_cents,reverses_event_id,public_credit,occurred_at,access_starts_at,access_ends_at,access_action
+		) VALUES($1,$2::uuid,$3,$4,$5,$6,$7,NULLIF($8,''),$9,$10,$11,$12,$13)
 	`, event.EventID, event.PublicationID, event.Kind, event.Source, event.SourceReference,
 		event.PersonID, event.AmountCents, event.ReversesEventID, nullableJSON(publicCredit), event.OccurredAt,
-		nullableTime(event.AccessStartsAt), nullableTime(event.AccessEndsAt))
+		nullableTime(event.AccessStartsAt), nullableTime(event.AccessEndsAt), event.AccessAction)
 	if err != nil {
 		return nil, false, err
 	}
@@ -265,11 +265,11 @@ func loadOpenAccessEvent(ctx context.Context, queryer openAccessQueryer, eventID
 	err := queryer.QueryRow(ctx, `
 		SELECT event_id,publication_id::text,event_kind,source_kind,source_reference,person_id,
 		       amount_cents,coalesce(reverses_event_id,''),public_credit,occurred_at,
-		       access_starts_at,access_ends_at
+		       access_starts_at,access_ends_at,access_action
 		FROM insider_open_access_contribution_events WHERE event_id=$1
 	`, eventID).Scan(&event.EventID, &event.PublicationID, &event.Kind, &event.Source,
 		&event.SourceReference, &event.PersonID, &event.AmountCents, &event.ReversesEventID,
-		&publicCredit, &event.OccurredAt, &accessStartsAt, &accessEndsAt)
+		&publicCredit, &event.OccurredAt, &accessStartsAt, &accessEndsAt, &event.AccessAction)
 	if err != nil {
 		return event, err
 	}
@@ -292,7 +292,7 @@ func loadOpenAccessEvents(ctx context.Context, queryer openAccessQueryer, public
 	rows, err := queryer.Query(ctx, `
 		SELECT event_id,publication_id::text,event_kind,source_kind,source_reference,person_id,
 		       amount_cents,coalesce(reverses_event_id,''),public_credit,occurred_at,
-		       access_starts_at,access_ends_at
+		       access_starts_at,access_ends_at,access_action
 		FROM insider_open_access_contribution_events
 		WHERE publication_id=$1::uuid ORDER BY recorded_at,event_id
 	`, publicationID)
@@ -307,7 +307,7 @@ func loadOpenAccessEvents(ctx context.Context, queryer openAccessQueryer, public
 		var accessStartsAt, accessEndsAt *time.Time
 		if err := rows.Scan(&event.EventID, &event.PublicationID, &event.Kind, &event.Source,
 			&event.SourceReference, &event.PersonID, &event.AmountCents, &event.ReversesEventID,
-			&publicCredit, &event.OccurredAt, &accessStartsAt, &accessEndsAt); err != nil {
+			&publicCredit, &event.OccurredAt, &accessStartsAt, &accessEndsAt, &event.AccessAction); err != nil {
 			return nil, err
 		}
 		if accessStartsAt != nil {

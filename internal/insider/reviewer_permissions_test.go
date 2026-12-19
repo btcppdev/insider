@@ -86,7 +86,7 @@ func TestReviewerSuggestionOnlyHTTP(t *testing.T) {
 	server, store, p, _ := editorialFixture(t)
 	for _, reviewer := range []*User{editorialUser("contributor", "insider-contributor"), editorialUser("another-reporter", "insider-reporter")} {
 		page := editorialRequest(t, server, reviewer, "GET", "/studio/articles/owned/edit", nil)
-		if page.Code != 200 || strings.Contains(page.Body.String(), `name="edit_mode" value="edit"`) || !strings.Contains(page.Body.String(), `name="edit_mode" value="suggest"`) || !strings.Contains(page.Body.String(), ">Submit suggestion</button>") {
+		if page.Code != 200 || strings.Contains(page.Body.String(), `name="edit_mode" value="edit"`) || strings.Contains(page.Body.String(), `<option value="edit">`) || !strings.Contains(page.Body.String(), `name="edit_mode" value="suggest"`) || !strings.Contains(page.Body.String(), ">Submit suggestion</button>") {
 			t.Fatal("reviewer offered direct editing", page.Code)
 		}
 		form := editorialForm(p, "draft")
@@ -109,7 +109,7 @@ func TestReviewerSuggestionOnlyHTTP(t *testing.T) {
 	}
 	for _, author := range []*User{editorialUser("reporter", "insider-reporter"), editorialUser("editor", "insider-editor")} {
 		page := editorialRequest(t, server, author, "GET", "/studio/articles/owned/edit", nil)
-		if page.Code != 200 || !strings.Contains(page.Body.String(), `name="edit_mode" value="edit"`) {
+		if page.Code != 200 || !strings.Contains(page.Body.String(), `<select form="publication-editor" name="edit_mode" data-edit-mode>`) || !strings.Contains(page.Body.String(), `<option value="edit">Edit draft</option>`) {
 			t.Fatal("author/editor cannot edit")
 		}
 	}

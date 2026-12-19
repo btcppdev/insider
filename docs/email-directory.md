@@ -5,6 +5,26 @@ mailbox confirmation. No password or profile form is required. The confirmation
 transaction queues account provisioning durably; bitcoin++ supplies the existing
 default avatar. Imports do not silently provision accounts from unverified addresses.
 
+Paid checkout now uses the same verified-account endpoint. Anonymous readers enter
+their email alongside their membership/article and payment choice. Insider sends
+a 30-minute, single-use checkout link; GET displays the offer, and an explicit
+confirmation POST creates or links a reader account. No profile form, password,
+or OAuth consent is required. Account-service failures leave the link usable for
+retry. Newsletter preferences are not changed by checkout.
+
+The offer, payment method, original article, and idempotency key are stored in
+`insider_checkout_signups`, rather than relying on the requesting browser's
+sessionStorage. The confirmation creates a reader-only Insider session, never
+editorial roles. The authenticated checkout resumes with fresh CSRF and the saved
+key, including when email opened in another browser/tab. Without JavaScript, the
+reader clicks the payment button after confirmation. Paid access still requires
+verified commerce settlement. Existing free newsletter signup is unchanged.
+
+Apply Insider migration `030_checkout_email_signup.sql` before deploying this
+flow. It adds the checkout intents and transactional confirmation-email kind.
+No new bitcoin++ endpoint or credential is required; it uses the configured
+`EMAIL_DIRECTORY_TOKEN` and the same account attestation as free signup.
+
 Set `EMAIL_DIRECTORY_TOKEN` in the root `.env` to the separate 32+ character secret
 configured as `EMAIL_DIRECTORY_INSIDER_TOKEN` on bitcoin++. `BTCPP_BASE_URL` selects
 the central origin. Production startup requires this configuration. Apply bitcoin++

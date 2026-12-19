@@ -15,6 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store interface {
+	DeleteDraft(context.Context, string, *User, time.Time) error
 	RecordFunnelEvent(context.Context, FunnelEvent) error
 	RecordFunnelCheckout(context.Context, FunnelCheckout) error
 	RecordFunnelPayment(context.Context, FunnelPayment) error
@@ -34,6 +35,7 @@ type Store interface {
 	GiftLinksByPerson(context.Context, string) ([]*GiftLink, error)
 	ApplyGiftPurchaseEvent(context.Context, GiftPurchaseEvent) error
 	ClaimGiftRead(context.Context, string, string, time.Time) (bool, error)
+	MemberGiftAllowance(context.Context, string, time.Time) (MemberGiftAllowance, error)
 	Stories(context.Context) ([]*StoryCard, error)
 	Story(context.Context, string) (*StoryCard, error)
 	SaveStory(context.Context, *StoryCard, *User, string) error
@@ -106,6 +108,9 @@ type Store interface {
 	SubscriberByID(context.Context, string) (*Subscriber, error)
 	SubscriberByPersonID(context.Context, string) (*Subscriber, error)
 	SaveSubscriberToken(context.Context, *SubscriberToken) error
+	SaveCheckoutSignup(context.Context, *CheckoutSignup) error
+	CheckoutSignup(context.Context, []byte, time.Time) (*CheckoutSignup, error)
+	ConsumeCheckoutSignup(context.Context, []byte, time.Time) error
 	ConfirmSubscription(context.Context, []byte, time.Time) (*Subscriber, error)
 	SubscriberByPreferenceToken(context.Context, []byte, time.Time) (*Subscriber, error)
 	SaveSubscriberPreferences(context.Context, string, []SubscriptionPreference, *time.Time, string, time.Time) error
@@ -129,6 +134,7 @@ type MemoryStore struct {
 	giftLinks                 map[string]*GiftLink
 	giftEvents                map[string]GiftPurchaseEvent
 	giftClaims                []giftClaim
+	memberGiftClaims          []memberGiftClaim
 	stories                   map[string]*StoryCard
 	digestSchedules           map[string]WeeklyDigestSchedule
 	xConnection               *XConnection
@@ -165,6 +171,7 @@ type MemoryStore struct {
 	subscriberEmails          map[string]string
 	subscriberPeople          map[string]string
 	subscriberTokens          map[string]*SubscriberToken
+	checkoutSignups           map[string]*CheckoutSignup
 	subscriptionEvents        []SubscriptionEvent
 	campaignAudiences         map[string]*CampaignAudience
 	subscriberProjections     map[string]*SubscriberProjection
@@ -196,6 +203,7 @@ func NewMemoryStore(publications ...*Publication) *MemoryStore {
 		subscriberEmails:      make(map[string]string),
 		subscriberPeople:      make(map[string]string),
 		subscriberTokens:      make(map[string]*SubscriberToken),
+		checkoutSignups:       make(map[string]*CheckoutSignup),
 		campaignAudiences:     make(map[string]*CampaignAudience),
 		subscriberProjections: make(map[string]*SubscriberProjection),
 	}

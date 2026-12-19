@@ -189,7 +189,7 @@ func TestFundedOpenAccessBadgeAlwaysIncludesTheFunder(t *testing.T) {
 		minimumUse int
 	}{
 		{"/", 4},
-		{"/p/" + publication.Slug, 3},
+		{"/p/" + publication.Slug, 1}, // The access note retains the credit without repeating it in the masthead.
 		{"/search?q=relay", 1},
 	}
 	for _, test := range tests {

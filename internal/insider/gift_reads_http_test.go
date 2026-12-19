@@ -48,6 +48,80 @@ func giftFulfillment(s *Server, p openAccessFulfillmentPayload, token string) *h
 	return out
 }
 
+func TestArticleGiftSharingUsesOwnedPaidInventory(t *testing.T) {
+	ctx := context.Background()
+	p := testPublication()
+	p.Access, p.Status = AccessMembers, StatusPublished
+	store := NewMemoryStore(p)
+	s := NewServer(ServerConfig{DemoMode: true, BaseURL: "https://insider.example.test", TrackingSecret: []byte("article-gifts-test")}, store, log.New(io.Discard, "", 0))
+	owner, _ := giftSession(t, s, "gift-buyer")
+	other, _ := giftSession(t, s, "other-reader")
+	read := func(cookie *http.Cookie) string {
+		t.Helper()
+		w := giftRequest(s, "GET", "/p/"+p.Slug, cookie, nil)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal("article must render privately", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	if body := read(owner); !strings.Contains(body, "Buy gift reads →") || strings.Contains(body, "Copy gift link") {
+		t.Fatal("new reader should see gift purchase offer")
+	}
+	if links, _ := store.GiftLinksByPerson(ctx, "gift-buyer"); len(links) != 0 {
+		t.Fatal("viewing the article created a gift link")
+	}
+	if _, err := store.EnsureGiftLink(ctx, p.ID, "gift-buyer"); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(owner); !strings.Contains(body, "Buy gift reads →") || strings.Contains(body, "Copy gift link") {
+		t.Fatal("unpaid checkout was presented as usable gift reads")
+	}
+	link, payment := settleGift(t, store, p, "gift-buyer", 3, true)
+	if ok, err := store.ClaimGiftRead(ctx, link.ID, "recipient", time.Now()); err != nil || !ok {
+		t.Fatal("claim fixture", ok, err)
+	}
+	for i := 0; i < 2; i++ {
+		body := read(owner)
+		if !strings.Contains(body, "2 gift reads left") || !strings.Contains(body, "Copy gift link") || !strings.Contains(body, s.giftURL(link)) || !strings.Contains(body, "Buy more reads →") {
+			t.Fatal("paid buyer should see their remaining reads and reusable link")
+		}
+	}
+	for _, cookie := range []*http.Cookie{nil, other} {
+		body := read(cookie)
+		if !strings.Contains(body, "Buy gift reads →") || strings.Contains(body, "2 gift reads left") || strings.Contains(body, s.giftURL(link)) {
+			t.Fatal("another reader received the buyer's private balance or gift URL")
+		}
+	}
+	// Disabling new sales must not hide already purchased gift reads.
+	s.config.LegacyCheckoutDisabled = true
+	if body := read(owner); !strings.Contains(body, "Copy gift link") || strings.Contains(body, "Buy more reads →") {
+		t.Fatal("existing inventory should remain usable while sales are disabled")
+	}
+	s.config.LegacyCheckoutDisabled = false
+	if ok, err := store.ClaimGiftRead(ctx, link.ID, "second-recipient", time.Now()); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if body := read(owner); !strings.Contains(body, "1 gift read left") {
+		t.Fatal("remaining read count did not follow claims")
+	}
+	refund := payment
+	refund.EventID, refund.Kind, refund.ReversesEventID, refund.AccessAction = "refund-gifts", OpenAccessReversed, payment.EventID, "retain"
+	if err := store.ApplyGiftPurchaseEvent(ctx, refund); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(owner); !strings.Contains(body, "No gift reads left") || !strings.Contains(body, "Buy more reads →") || strings.Contains(body, "Copy gift link") || strings.Contains(body, s.giftURL(link)) {
+		t.Fatal("unavailable reads should offer a top-up without a dead gift link")
+	}
+	// A public article needs no paid gift, even for a previous buyer.
+	p.Access = AccessPublic
+	if err := store.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if body := read(owner); !strings.Contains(body, "Share this story") || strings.Contains(body, "Buy gift reads") || strings.Contains(body, "Buy more reads") || strings.Contains(body, "Copy gift link") {
+		t.Fatal("public article should use ordinary sharing")
+	}
+}
+
 func TestGiftCheckoutFulfillmentAndRecipientFlow(t *testing.T) {
 	ctx := context.Background()
 	p := testPublication()
@@ -151,7 +225,7 @@ func TestGiftCheckoutFulfillmentAndRecipientFlow(t *testing.T) {
 		t.Fatal("claimed article is still gated")
 	}
 	account := giftRequest(s, "GET", "/account", buyer, nil)
-	if account.Code != 200 || !strings.Contains(account.Body.String(), "6 reads remaining") || strings.Contains(account.Body.String(), "recipient@example.test") {
+	if account.Code != 200 || !strings.Contains(account.Body.String(), "6 purchased reads remaining") || strings.Contains(account.Body.String(), "recipient@example.test") {
 		t.Fatal("buyer account missing private aggregate inventory", account.Code)
 	}
 	// The refund preserves previously claimed access, removes unused credits,

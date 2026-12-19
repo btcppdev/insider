@@ -1,4 +1,11 @@
 (() => {
+  const overflow = document.querySelector('[data-editor-more]');
+  if (overflow) {
+    document.addEventListener('click', event => {if (!overflow.contains(event.target) || event.target.closest('a,button')) overflow.open = false;});
+    overflow.addEventListener('change', () => {overflow.open = false;});
+    overflow.addEventListener('keydown', event => {if (event.key === 'Escape') {event.preventDefault();overflow.open = false;overflow.querySelector('summary').focus();}});
+  }
+  if (document.querySelector('[data-review-workspace]')) return;
   const form = document.getElementById('publication-editor');
   const modeInputs = [...document.querySelectorAll('[data-edit-mode]')];
   const mode = () => modeInputs.find(input => input.checked || input.type === 'hidden')?.value;

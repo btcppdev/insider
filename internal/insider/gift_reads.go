@@ -25,11 +25,12 @@ func validUUID(value string) bool {
 }
 
 type GiftLink struct {
-	ID, PublicationID, PersonID   string
-	Title, Slug                   string
-	Purchased, Claimed, Remaining int
-	CreatedAt                     time.Time
-	URL                           string
+	ID, PublicationID, PersonID    string
+	Title, Slug                    string
+	Purchased, Claimed, Remaining  int
+	MemberRemaining, MemberClaimed int
+	CreatedAt                      time.Time
+	URL                            string
 }
 
 // Payment facts come only from authenticated commerce fulfillment. Quantity
@@ -155,12 +156,14 @@ func (s *MemoryStore) EnsureGiftLink(_ context.Context, publicationID, personID 
 	for _, link := range s.giftLinks {
 		if link.PersonID == personID && link.PublicationID == publicationID {
 			result, _ := giftInventory(link, s.giftEvents, s.giftClaims)
+			s.decorateMemberGiftLocked(result)
 			return result, nil
 		}
 	}
 	link := &GiftLink{ID: randomUUID(), PublicationID: publicationID, PersonID: personID, CreatedAt: time.Now().UTC()}
 	s.giftLinks[link.ID] = link
 	result := *link
+	s.decorateMemberGiftLocked(&result)
 	return &result, nil
 }
 
@@ -172,6 +175,7 @@ func (s *MemoryStore) GiftLink(_ context.Context, id string) (*GiftLink, error) 
 		return nil, ErrNotFound
 	}
 	result, _ := giftInventory(link, s.giftEvents, s.giftClaims)
+	s.decorateMemberGiftLocked(result)
 	if publication := s.publications[link.PublicationID]; publication != nil {
 		result.Title, result.Slug = publication.Title, publication.Slug
 	}
@@ -187,6 +191,7 @@ func (s *MemoryStore) GiftLinksByPerson(_ context.Context, personID string) ([]*
 			continue
 		}
 		result, _ := giftInventory(link, s.giftEvents, s.giftClaims)
+		s.decorateMemberGiftLocked(result)
 		if publication := s.publications[link.PublicationID]; publication != nil {
 			result.Title, result.Slug = publication.Title, publication.Slug
 		}
@@ -269,6 +274,13 @@ func (s *MemoryStore) ClaimGiftRead(_ context.Context, linkID, personID string, 
 		if grant.PersonID == personID && grant.activeAt(now) && (grant.Benefit == BenefitMembership || grant.Benefit == BenefitArticle && grant.PublicationID == publication.ID) {
 			return false, nil
 		}
+	}
+	allowance := s.memberGiftAllowanceLocked(link.PersonID, now)
+	if allowance.Remaining > 0 && link.PersonID != personID {
+		grant := memberGiftAccessGrant(publication.ID, personID, link.PersonID, now)
+		s.accessGrants[grant.ID] = grant
+		s.memberGiftClaims = append(s.memberGiftClaims, memberGiftClaim{LinkID: linkID, OwnerID: link.PersonID, PersonID: personID, GrantID: grant.ID, ClaimedAt: now})
+		return true, nil
 	}
 	_, available := giftInventory(link, s.giftEvents, s.giftClaims)
 	if len(available) == 0 {

@@ -1,0 +1,202 @@
+package insider
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// A local review fixture for the actual templates. All identities, receipts,
+// billing responses and mutations are synthetic and held only in memory.
+func TestLocalAccountPreview(t *testing.T) {
+	if os.Getenv("INSIDER_ACCOUNT_PREVIEW") != "1" {
+		t.Skip("local preview only")
+	}
+	const base = "http://127.0.0.1:8905"
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	paidAt := now.AddDate(0, 0, -12)
+	annualEnd, monthlyEnd := paidAt.AddDate(1, 0, 0), paidAt.AddDate(0, 1, 0)
+	p := &Publication{ID: randomUUID(), Slug: "account-preview-article", Kind: KindArticle, Series: SeriesDeepDives, Status: StatusPublished, Access: AccessMembers,
+		Title: "The people building Bitcoin’s next chapter", Dek: "A sample article for reviewing gift reads and account history.", Markdown: "## The work behind the story\n\nThis is a local demo article.", Authors: []Author{{Name: "Insider demo author"}}, CreatedAt: paidAt, UpdatedAt: paidAt, PublishedAt: &paidAt}
+	store := NewMemoryStore(p)
+	users := map[string]*User{}
+	for _, kind := range []string{"card", "lightning", "unpaid"} {
+		person := "account-preview-" + kind
+		u := &User{Author: Author{PersonID: person, Name: "Demo reader"}, Email: kind + "@example.test"}
+		users[kind] = u
+		end, product, amount := annualEnd, openAccessAnnualProduct, AnnualMembershipCents
+		if kind != "card" {
+			end, product, amount = monthlyEnd, monthlyMembershipProduct, MonthlyMembershipCents
+		}
+		start := paidAt
+		if kind == "unpaid" {
+			start = now.AddDate(0, -1, -1)
+			end = now.Add(-time.Hour)
+		}
+		if err := store.ApplyMembershipEvent(ctx, MembershipCommerceEvent{EventID: "preview-membership-" + kind, SourceReference: "preview-membership-" + kind, Kind: OpenAccessSettled, ProductCode: product, PersonID: person, AmountCents: amount, OccurredAt: start, AccessStartsAt: start, AccessEndsAt: end}); err != nil {
+			t.Fatal(err)
+		}
+		sub, err := store.GetOrCreateSubscriber(ctx, u.Email, person)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preferences := append([]SubscriptionPreference(nil), sub.Preferences...)
+		for i := range preferences {
+			if preferences[i].Stream == SeriesLastWeekInBitcoin.NewsletterStream() {
+				preferences[i].Status = SubscriptionSubscribed
+				preferences[i].DeliveryMode = DeliveryAsPublished
+			}
+			if preferences[i].Stream == SeriesDeepDives.NewsletterStream() {
+				preferences[i].Status = SubscriptionSubscribed
+				preferences[i].DeliveryMode = DeliveryWeeklyDigest
+			}
+		}
+		if err = store.SaveSubscriberPreferences(ctx, sub.ID, preferences, nil, "local-preview", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cardID := users["card"].PersonID
+	receipt := &Receipt{SourceReference: "preview-annual-receipt", OrderPublicID: "DEMO-ANNUAL-2026", PersonID: cardID, BuyerEmail: users["card"].Email, ProductCode: openAccessAnnualProduct,
+		Description: "bitcoin++ Insider yearly membership", Provider: "stripe", ProviderReference: "in_demo_not_a_real_invoice", MerchantName: "bitcoin++ Demo Merchant", AmountCents: 22260, TaxCents: 1260, Currency: "USD", QuotedAt: paidAt.Add(-time.Minute), PaidAt: paidAt, AccessEndsAt: &annualEnd}
+	if _, err := store.SaveReceipt(ctx, receipt); err != nil {
+		t.Fatal(err)
+	}
+	lightningReceipt := &Receipt{SourceReference: "preview-lightning-receipt", OrderPublicID: "DEMO-LIGHTNING-2026", PersonID: users["lightning"].PersonID, BuyerEmail: users["lightning"].Email, ProductCode: monthlyMembershipProduct,
+		Description: "bitcoin++ Insider one-month membership", Provider: "opennode", ProviderReference: "demo_not_a_real_charge", MerchantName: "bitcoin++ Demo Merchant", AmountCents: 2100, SettledSats: 21000, Currency: "USD", QuotedAt: paidAt.Add(-time.Minute), PaidAt: paidAt, AccessEndsAt: &monthlyEnd}
+	if _, err := store.SaveReceipt(ctx, lightningReceipt); err != nil {
+		t.Fatal(err)
+	}
+	link, err := store.EnsureGiftLink(ctx, p.ID, cardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err = store.ClaimGiftRead(ctx, link.ID, fmt.Sprintf("sample-recipient-%d", i), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = store.ApplyGiftPurchaseEvent(ctx, GiftPurchaseEvent{EventID: "preview-gift-purchase", LinkID: link.ID, PublicationID: p.ID, PersonID: cardID, SourceReference: "preview-gift-order", Kind: OpenAccessSettled, Quantity: 5, AmountCents: 1050, OccurredAt: paidAt}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	cancelled := map[string]bool{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var in billingRequest
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			http.Error(w, "invalid demo request", 400)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/ticket-benefit" {
+			if in.PersonID != cardID {
+				http.NotFound(w, r)
+				return
+			}
+			json.NewEncoder(w).Encode(ticketBenefit{Status: "available", Code: "INSIDER-0123456789ABCDEF", EndsAt: annualEnd, Events: []ticketBenefitEvent{}})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/status") {
+			if in.PersonID == users["lightning"].PersonID {
+				http.NotFound(w, r)
+				return
+			}
+			status := billingStatus{CheckoutID: "preview-checkout-" + in.PersonID, ProductCode: openAccessAnnualProduct, Revision: 1}
+			status.Subscription.State = "active"
+			status.Subscription.PeriodEnd = annualEnd.Unix()
+			status.Subscription.CancelAtPeriodEnd = cancelled[in.PersonID]
+			if in.PersonID == users["unpaid"].PersonID {
+				status.ProductCode = monthlyMembershipProduct
+				status.Subscription.State = "renewal_unpaid"
+				status.Subscription.PeriodEnd = monthlyEnd.Unix()
+			}
+			json.NewEncoder(w).Encode(status)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/cancel") {
+			cancelled[in.PersonID] = true
+			json.NewEncoder(w).Encode(map[string]string{"request_id": in.RequestID, "state": "confirmed"})
+			return
+		}
+		http.Error(w, "No real checkout is available in this preview.", 503)
+	}))
+	defer backend.Close()
+	s := NewServer(ServerConfig{BaseURL: base, BitcoinPlusPlus: base, DemoMode: true, TrackingSecret: []byte("account-preview-only"), CommerceCheckoutEndpoint: backend.URL + "/checkouts", CommerceManagementEndpoint: backend.URL + "/subscriptions", CommerceToken: "local-preview-only"}, store, log.New(io.Discard, "", 0))
+	routes := s.Routes()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /__preview/account.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		io.WriteString(w, `.account-preview-toolbar{padding:14px 24px;background:#28241c;color:#f4f0e7;font:14px/1.5 system-ui;display:flex;gap:18px;flex-wrap:wrap}.account-preview-toolbar strong{color:#ffae68}.account-preview-toolbar a{color:inherit}`)
+	})
+	mux.HandleFunc("GET /demo/{view}", func(w http.ResponseWriter, r *http.Request) {
+		view := r.PathValue("view")
+		kind := view
+		if kind != "lightning" && kind != "unpaid" {
+			kind = "card"
+		}
+		s.sessions.Create(w, users[kind])
+		target := "/account"
+		switch view {
+		case "receipt":
+			target = "/account/receipts/" + receipt.ID
+		case "gifts":
+			target = "/account/gifts/" + link.ID
+		case "preferences":
+			sub, _ := store.SubscriberByPersonID(ctx, cardID)
+			target = "/preferences/" + signedSubscriberLink(s.config.TrackingSecret, subscriberLinkPreferences, sub.ID, "", now.Add(24*time.Hour))
+		case "checkout":
+			s.sessions.Logout(w, r)
+			target = "/checkout"
+		case "card", "lightning", "unpaid":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, target, 303)
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			serveAccountPreviewPage(w, r, routes)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Insider account previews</title><style>body{margin:0;background:#101010;color:#f4f0e7;font:18px/1.5 system-ui}main{max-width:1100px;margin:56px auto;padding:0 24px}img{width:220px}h1{font-size:clamp(32px,5vw,54px);line-height:1.1}p{color:#bcb8ad;max-width:760px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:36px}a{display:block;padding:24px;color:inherit;text-decoration:none;border:1px solid #444}a:hover{border-color:#ff6719}h2{font-size:23px;margin:0 0 10px}.grid p{font-size:16px;margin:0}.flag{color:#ffae68}</style><main><img src="/static/insider_white.png" alt="Insider Edition"><h1>Your account, from every angle.</h1><p class="flag">Local preview · Synthetic accounts · No real payments or emails</p><p>These pages use the current application templates. Amounts, taxes, receipts and billing status are sample data. The cancellation button changes this demo only. Card management and failed-payment recovery are not implemented here.</p><div class="grid"><a href="/demo/card"><h2>Paid yearly account →</h2><p>Membership, renewal cancellation, event discount, gift allowance and receipts.</p></a><a href="/demo/receipt"><h2>Payment receipt →</h2><p>Printable membership receipt with a sample tax breakdown.</p></a><a href="/demo/preferences"><h2>Email preferences →</h2><p>Choose publications, delivery cadence, or pause email.</p></a><a href="/demo/gifts"><h2>Gift reads →</h2><p>18 included reads left this month and 5 purchased reads for an article.</p></a><a href="/demo/lightning"><h2>Lightning member →</h2><p>Prepaid member account. Notice that the expiry is only visible in the receipt.</p></a><a href="/demo/unpaid"><h2>Unpaid renewal →</h2><p>Current failure state. It shows status, but has no update-card or retry-payment action yet.</p></a><a href="/demo/checkout"><h2>Membership checkout →</h2><p>The public offer and email-first signup entry point.</p></a></div></main></html>`)
+	})
+	mux.HandleFunc("POST /", func(w http.ResponseWriter, r *http.Request) { serveAccountPreviewPage(w, r, routes) })
+	t.Fatal(http.ListenAndServe("127.0.0.1:8905", mux))
+}
+
+func serveAccountPreviewPage(w http.ResponseWriter, r *http.Request, routes http.Handler) {
+	rec := httptest.NewRecorder()
+	routes.ServeHTTP(rec, r)
+	for key, values := range rec.Header() {
+		for _, value := range values {
+			w.Header().Add(key, value)
+		}
+	}
+	body := rec.Body.String()
+	if strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+		toolbar := `<nav class="account-preview-toolbar" aria-label="Account preview"><strong>Local demo · Sample data</strong><a href="/">All previews</a><a href="/demo/card">Yearly account</a><a href="/demo/receipt">Receipt</a><a href="/demo/preferences">Email preferences</a><a href="/demo/gifts">Gift reads</a></nav>`
+		body = strings.Replace(body, "</head>", `<link rel="stylesheet" href="/__preview/account.css"></head>`, 1)
+		if at := strings.Index(body, "<body"); at >= 0 {
+			if end := strings.Index(body[at:], ">"); end >= 0 {
+				at += end + 1
+				body = body[:at] + toolbar + body[at:]
+			}
+		}
+	}
+	w.Header().Del("Content-Length")
+	w.WriteHeader(rec.Code)
+	io.WriteString(w, body)
+}

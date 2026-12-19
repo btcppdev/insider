@@ -1,4 +1,20 @@
 {{define "content"}}
-<section class="search-page"><h1>Find the signal.</h1><form class="search-form" action="/search"><label class="sr-only" for="q">Search stories</label><input id="q" name="q" value="{{.Query}}" type="search" autofocus placeholder="Try “wallet security” or “relay policy”"><button>Search</button></form>
-{{if .Query}}<p class="result-count">{{len .Publications}} result{{if ne (len .Publications) 1}}s{{end}} for “{{.Query}}”</p><div class="search-results">{{range .Publications}}<article><div><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><span>{{accessLabel .}}</span><span>{{date .PublishedAt}}</span></div><h2><a href="/p/{{.Slug}}">{{.Title}}</a></h2><p>{{.Dek}}</p></div><span class="search-arrow">→</span></article>{{else}}<div class="empty-state"><h2>No stories found.</h2><p>Try a broader topic, a person’s name, or one word from the title.</p></div>{{end}}</div>{{else}}<nav class="archive-breadcrumbs" aria-label="Browse Insider"><a href="/archive">All stories</a><a href="/sections">Sections</a><a href="/authors">Authors</a></nav><div class="search-prompts"><p>Try a topic:</p><a href="/search?q=bitcoin+core">Bitcoin Core</a><a href="/search?q=security">Security</a><a href="/search?q=weekly">Weekly briefing</a><a href="/podcasts">Podcasts</a></div>{{end}}</section>
+<section class="search-page search-browse" aria-labelledby="search-title">
+  <header class="search-heading"><h1 id="search-title">Explore Insider</h1><p>Search stories or choose a section.</p></header>
+  <form class="search-form" action="/search" role="search">
+    <label class="sr-only" for="q">Search stories</label>
+    <input id="q" name="q" value="{{.Query}}" type="search" placeholder="Search by topic or title">
+    {{if .Search.Section}}<input type="hidden" name="section" value="{{.Search.Section}}">{{end}}
+    <button type="submit">Search <span aria-hidden="true">→</span></button>
+  </form>
+  <nav class="search-sections" aria-label="Filter by section">
+    <a href="{{.Search.AllURL}}"{{if not .Search.Section}} aria-current="page"{{end}}>All stories <small>{{.Search.AllCount}}</small></a>
+    {{range .Search.Sections}}<a href="{{.URL}}"{{if eq $.Search.Section .Series}} aria-current="page"{{end}}>{{.Series.Label}} <small>{{.Count}}</small></a>{{end}}
+  </nav>
+  <div class="search-result-heading"><p class="result-count">{{.Search.Count}} {{if .Query}}result{{if ne .Search.Count 1}}s{{end}} for “{{.Query}}”{{else}}{{if eq .Search.Count 1}}story{{else}}stories{{end}}{{end}}{{if .Search.Section}} · {{.Search.Section.Label}}{{end}}</p>{{if .Query}}<a href="{{.Search.ClearQueryURL}}">Clear search</a>{{end}}{{if eq .Search.Section "podcasts"}}<a href="/podcast/feed.xml">Podcast RSS ↗</a>{{end}}</div>
+  <div class="search-results">{{range .Publications}}
+    <article><div class="search-result-copy"><h2><a href="/p/{{.Slug}}">{{.Title}}</a></h2><div class="story-meta"><a href="{{sectionURL .}}">{{seriesLabel .}}</a><span>{{accessLabel .}}</span><time>{{date .PublishedAt}}</time></div><p>{{.Dek}}</p>{{template "tip-summary" .}}</div><a class="search-arrow" href="/p/{{.Slug}}" aria-label="Read {{.Title}}">→</a></article>
+  {{else}}<div class="empty-state"><h2>No stories found.</h2><p>{{if .Query}}Try another search or choose a different section.{{else}}The first stories in this section are on their way.{{end}}</p><a href="/search">Browse all stories →</a></div>{{end}}</div>
+  {{if or .Search.PreviousURL .Search.NextURL}}<nav class="archive-pagination" aria-label="Search pages">{{if .Search.PreviousURL}}<a class="button button--secondary" href="{{.Search.PreviousURL}}">← Previous</a>{{end}}{{if .Search.NextURL}}<a class="button button--secondary" href="{{.Search.NextURL}}">Next →</a>{{end}}</nav>{{end}}
+</section>
 {{end}}
